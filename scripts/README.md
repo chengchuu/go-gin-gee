@@ -1,66 +1,101 @@
 # Scripts
 
-Use this catalog to find a command. For worked examples, including workflows that combine tools, see [Examples and workflows](./PLAYGROUND.read.md).
+Use this CLI reference to choose a script and build a command for your shell. After you run the command and confirm it meets your goal, record the case in the [script playground](./PLAYGROUND.read.md).
 
 Run commands from the repository root unless noted. Replace quoted placeholders such as `"<directory>"` with your own paths.
 
 [Go](#go) · [TypeScript](#typescript) · [PowerShell](#powershell) · [Bash](#bash)
+
+**When generating a command:** identify the shell, target path or URL, desired result, and whether changes should be recursive. If a missing detail could change which files or repositories are affected, ask for it. Quote paths and literal replacement values for the user's shell. Show the command without running it. For renames or deletion, give the documented preview first; if the tool has no preview, say so. Do not invent a dry-run flag or silently choose a destructive alternative.
 
 ## Go
 
 Use the repository’s [Go version](../go.mod).
 
 - **Pull child repositories:** `go run ./scripts/batch-git-pull -path="<parent-directory>"` runs `git pull` in immediate child repositories with an origin. This can update branches and working files. [Original guide](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.1.0) · [简体中文](http://blog.mazey.net/3035.html).
+  - Required: `-path` is the parent of the clones, not a single clone. Optional: `-commands` replaces `git pull` with shell text executed once per eligible repository. Supply only trusted commands. For inspection, `-commands="git status --short"` reports working-tree changes without pulling.
 - **Check deployed links:** `go run ./scripts/check-web-links -url="https://example.com/"` checks pages and assets under the project URL. It writes a report only when requested. See [scope, flags, and report format](./check-web-links/README.md).
+  - Required: `-url` is an absolute HTTP(S) project root. Only URLs within that origin and path are requested. Set a positive per-request `-timeout` (default `15s`), `-concurrency` (default `8`), or `-maxURLs` (default `10000`).
+  - Optional switches: `-showSkipped` lists skipped URLs; `-checkFragments` validates HTML anchors. Both are off by default.
+  - `-reportPath` writes or replaces a text report; its parent must exist. Only with that flag, use `-reportTypes="HTML,CSS"` to limit checked-URL details in the file, not the crawl, failures, or counts. Omitted or empty means all. Allowed: AUDIO, CSS, FONT, HTML, IMAGE, JAVASCRIPT, JSON, MANIFEST, OTHER, PDF, SITEMAP, TEXT, UNKNOWN, VIDEO, XML (case-insensitive).
+  - Output: live results and a final summary. Checker exit codes: 0 passed, 1 failed or incomplete, 2 invalid arguments (these are the executable's codes, not necessarily those of the `go run` launcher).
 - **Crawl pages for warnings:** `go run ./scripts/crawl-web-naruto -allowedDomain=example.com -firstURL=https://example.com/` crawls the configured domain and stops on bold text containing “warning.” See the [Colly background guide (Chinese)](./crawl-web-naruto/README.md).
+  - Supply `-allowedDomain` as a hostname and at least one seed: `-firstURL` or comma-separated `-extraURLs`. `-isFoundURLs` defaults to true; use `-isFoundURLs=false` for seed pages only. Leave `-isBlogDev` off unless you want its project-specific HTTP and `.html` URL rewrites.
 - **Extract missing filesystem paths:** `go run ./scripts/extract-nginx-missing-files -in "<error-log>"` prints distinct paths from matching Nginx errors. See [input format and filtering](./extract-nginx-missing-files/README.md).
+  - `-in` and `-out` are optional: stdin and stdout by default. `-out` creates or replaces a file; input and output cannot be the same file. Output is one path per line in first-seen order. Add `-sort` for natural sorting or `-since="2026/09/09 09:00:00"` for an inclusive local start time through command startup.
 - **Decode and deduplicate URL paths:** `go run ./scripts/dedupe-decode -in "<path-list>"` prints first-seen decoded paths, skipping protocol-relative URLs and PHP/JSP paths. See [filtering rules](./dedupe-decode/README.md).
+  - Both `-in` and `-out` are optional; omitted means stdin and stdout respectively. Input and output are one path per line. If writing with `-out`, choose a different path from the input: it opens the output for replacement.
 - **Lint selected files:** `go run ./scripts/eslint-files -files="file1.js,file2.js"` invokes `npx eslint` through Bash; use a project with ESLint configured. Use only trusted inputs. Adding `-esCom="--fix"` can rewrite files. [English guide](./eslint-files/README.md) · [简体中文](./eslint-files/README.zh-CN.md).
+  - Select inputs with `-files` (comma-separated paths), `-folders` (comma-separated directories to walk), or both. `-ext` filters folder discovery by exact comma-separated extensions, including the dots (default `.js`). `-root` prefixes input paths by string concatenation and changes the command working directory; do not assume a separator is inserted.
+  - `-esConf` selects an ESLint config; `-esCom` appends ESLint arguments. `-befCom` and `-aftCom` execute shell commands before and after linting. `-filesRang` (spelled exactly so) scans a directory for the comparison count; it does not select lint targets. These string options default to empty except `-ext`. Paths and commands are interpolated into Bash: do not use untrusted input or assume outer quoting will protect paths containing shell metacharacters.
 - **Initialize runtime files:** `go run ./scripts/init -copyData=config.json` copies the named asset into `data/` and overwrites an existing file. Without that flag the list also includes the database and template. Use a fresh destination, never an existing application database.
+  - `-copyData` takes one comma-separated list of asset filenames (no spaces after commas). The default is `config.json,database.db,index.tmpl`. Source: `assets/data/`; destination: `data/` relative to the working directory. There is no preview or skip-existing switch.
 
 **Tests:** Run `go test ./scripts/...` for Go utility tests.
 
 ## TypeScript
 
-See the [TypeScript setup and input formats](./typescript/README.md) for Node.js versions and npm dependencies.
+See the [TypeScript setup and input formats](./typescript/README.md) for installation. Use Node.js 22.18+ in the 22.x series or 24.11+. The calculators and Excel reader require `npm --prefix scripts/typescript ci`; the Git and Duolingo CLIs use Node built-ins. Each CLI accepts `-h` or `--help`.
 
 - **Count elapsed days:** `node scripts/typescript/src/calc-datediff.ts 2025-10-01 2025-10-31` prints 30 days between UTC midnights; it does not count both endpoints.
+  - Pass exactly two positional dates **or** `--start YYYY-MM-DD --end YYYY-MM-DD`, not both. Dates must be valid UTC calendar dates. Equal dates yield zero; reversed dates give a notice and the absolute difference.
 - **Calculate annualized return:** `node scripts/typescript/src/calc-annual-return.ts --start 2022-04-01 --end 2025-10-01 --return=20.20%` annualizes a total percentage return over the given dates.
+  - Required: `--start` and `--end` in `YYYY-MM-DD` format (end strictly later), and `--return` as a total percentage greater than `-100%`. `20` and `20%` both mean 20 percent; for a loss use `--return=-15.5%`. Prints elapsed days, total return, and annualized return using a 365-day year.
 - **Compare Duolingo exports:** `node scripts/typescript/src/calc-mutuals.ts --following "<following-json>" --followers "<followers-json>"` lists accounts you follow that do not follow you back.
+  - Required: `--following` and `--followers`, each a UTF-8 JSON array. Each record needs a safe integer `userId` and strings `username` and `displayName`. Compares IDs, prints totals and non-mutual accounts in following-file order; writes neither file.
 - **Count URL parameters in Excel:** `node scripts/typescript/src/parse-excel-xlsx.ts --file "<workbook.xlsx>" --sheet "<sheet-name>"` reads the worksheet’s `url` column and reports counts for `exampleName` and `exampleId` without modifying the workbook.
+  - Required: `--file` is an existing XLSX workbook and `--sheet` is the worksheet name. The first populated row must contain exactly one `url` header. Reads cell text, skips empty URLs, and writes values and counts to stderr, not stdout. There are no flags for arbitrary columns or query keys.
 - **Fetch complete origin branch history:** `node scripts/typescript/src/fetch-complete-branches.ts --path "<clone>"`. Requires Git 2.36+. This can download substantial history. Avoid other Git operations in the clone while it runs. It updates remote refs, not the checked-out branch, and verifies objects before clearing partial-clone settings. Git LFS payloads and submodule repositories are excluded. See the [fetch options](./typescript/README.md#fetch-complete-git-branch-history) or the [Bash alternative](#bash).
+  - Required: `--path` is a local clone with an `origin`. Optional: `--batch-size` is the number of missing objects per batch (1–10000; default 500); `--retries` is the retry count for recognized network failures (0–10; default 3). Rerun the same command after interruption to use already downloaded objects.
 
 **Tests:** After npm setup, run `npm --prefix scripts/typescript test` for the suite.
 
 ## PowerShell
 
-Run these commands in PowerShell. Use `pwsh` for PowerShell 7 or `powershell.exe` for Windows PowerShell. The [playground](./PLAYGROUND.read.md) includes Windows 10 command lines.
+Run these commands in PowerShell. Use `pwsh` for PowerShell 7 or `powershell.exe` for Windows PowerShell. The [playground](./PLAYGROUND.read.md) includes Windows 10 command lines. From outside a PowerShell session, invoke the script with `pwsh -NoProfile -File` or, on Windows 10, `powershell.exe -NoProfile -File`, followed by the script path and its arguments.
+
+For the six parameterized tools below, `-Path` is a required directory and `-Recurse` is optional (off by default). Supply switches by name, without a value. The two hard-coded Windows helpers accept none of these parameters.
 
 - **Convert name case:** `./scripts/powershell/batch-convert-filename-case.ps1 -Path "<directory>" -Mode Lower -WhatIf` previews changes to English letters in filenames. Extensions stay unchanged unless requested.
+  - `-Mode Upper|Lower` defaults to `Upper`; `-TargetType File|Directory` defaults to `File`. For files, `-FileType All|Video|Image` defaults to `All`; add `-IncludeExtension` to convert extension case too. Directory mode ignores file presets. `-WhatIf` previews; without it the script renames.
 - **Replace text in names:** `./scripts/powershell/batch-replace-filename-text.ps1 -Path "<directory>" -Replace "_=-" -WhatIf` previews literal substitutions. Repeat `-Replace` to apply rules in order. Add `-FileType Video` to select files by their original extension, case-insensitively (including `.ts`); rules still apply to the entire filename. The default is `All`. Directory renames ignore this filter.
+  - Required: at least one `-Replace "from=to"`. Matching is literal and case-sensitive, not a regex. The first `=` separates the nonempty source from its replacement; an empty replacement deletes the matched text. Repeat the flag (not a comma-separated list). For example, `-Replace "_=-" -Replace " ="` changes underscores to hyphens, then removes spaces.
+  - `-TargetType File|Directory` defaults to `File`; `-FileType All|Video` does not accept `Image`. For either rename tool, Video matches mp4, mov, mkv, avi, wmv, flv, webm, m4v, mpeg, mpg, 3gp, ts, m2ts, mts, ogv. Image (case converter only) matches jpg, jpeg, png, gif, webp, bmp, tif, tiff, heic, heif, svg, avif. These are extension tests, not media-content checks.
 - **Normalize leading dates:** `./scripts/powershell/batch-format-date-filenames.ps1 -Path "<directory>" -WhatIf` previews changes such as `25_0714.md` to `20250714.md`. These three name helpers default to immediate files; use `-TargetType Directory` for directories or `-Recurse` for descendants.
+  - `-Century` is an integer base added to the two-digit year (default `2000`). Recognizes valid leading `YY-MMDD` or `YY_MMDD` dates and preserves the remaining suffix. `-TargetType File|Directory` defaults to `File`. No `-FileType` parameter.
 - **Pad numeric prefixes:** `./scripts/powershell/batch-pad-filenames.ps1 -Path "<directory>" -Separator S -Length 3 -WhatIf` previews changes such as `1S_A.mp3` to `001S_A.mp3`. Operates on files only and checks for conflicting targets before renaming.
+  - Required: `-Separator` is nonempty literal text (case-sensitive); `-Length` is the desired minimum width, a positive integer. `-PadChar` defaults to `0` and must be one filename-safe character. Only ASCII digits before the first separator qualify; existing longer prefixes are not shortened. No `-TargetType` or `-FileType`.
 - **Find empty directories:** `./scripts/powershell/batch-remove-empty-directories.ps1 -Path "<directory>"` lists candidates without deleting them. Add `-Recurse -IncludeEmptySubtrees` to include parents that become empty. Only `-IncludePlaceholderFiles` permits removing `.gitkeep` and `.DS_Store`; only `-Delete` enables deletion. The root is preserved.
+  - `-IncludeEmptySubtrees` requires `-Recurse`. Other hidden files and directory links count as contents. To preview the exact deletion invocation use `-Delete -WhatIf`. Actual deletion bypasses Trash/Recycle Bin.
 - **Find orphan lyrics:** `./scripts/powershell/batch-remove-orphan-lrc.ps1 -Path "<directory>" -WhatIf` previews LRC files with no matching audio filename in the same directory. **Without `-WhatIf`, it permanently deletes them.**
+  - Only `-Path`, optional `-Recurse`, and PowerShell preview/confirmation switches are needed; there is **no `-Delete` switch**. Basenames match case-insensitively in the same folder, not across descendants. Hidden entries are considered; directory links are not traversed. Supported audio extensions: mp3, ogg, oga, opus, flac, wav, wave, m4a, aac, wma, aif, aiff, aifc, ape, alac, wv, dsf, dff.
 - **Copy a list of assets (Windows):** `.\scripts\powershell\batch-copy-files.ps1` reads a UTF-8 file list, creates target directories, and overwrites matching files. Review the three hard-coded paths and use only a trusted list of relative paths. There is no preview switch.
+  - No CLI options. The source root, destination root, and input list are settings inside the script; do not generate `-Path`, `-Destination`, or `-WhatIf` for it.
 - **Number video files (Windows):** `.\scripts\powershell\batch-rename-files.ps1` immediately renames videos in the hard-coded `E:\VIDEO` folder to names such as `VID0001.mp4`, ordered by modification time then name. Review the settings and work on a copy; this script has no preview switch.
+  - No CLI options. The path, prefix, starting number, and video extensions are settings inside the script. It uses temporary names before assigning the final numbers; do not use it for a user-selected path without changing the settings first.
 
 **Tests:** Select a matching `test-*.ps1` in the [test directory](./powershell/test/) and run it, for example `pwsh -NoProfile -File scripts/powershell/test/test-batch-pad-filenames.ps1`.
 
 ## Bash
 
 - **Set local Git identity:** `bash scripts/bash/batch-set-git-identity.sh --path "<parent-directory>" --username "<name>" --useremail "<email>"` sets Git author information in child repositories, not in global config. [Original guide](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.0.0) · [简体中文](http://blog.mazey.net/2956.html).
+  - All three options are required. `--path` means the parent directory, not the repo itself. `--username` is the Git author name (not a hosting-service login). Both `--option value` and `--option=value` work. It verifies each local setting; exit 1 means no repositories or at least one failure, 2 means invalid usage. `-h`/`--help` prints usage.
 - **Convert GitHub remotes to SSH:** `bash scripts/bash/batch-convert-https-to-ssh.sh` rewrites matching remote URLs in place. Review the hard-coded search root (by default `$HOME/web`) before running; there is no path argument.
-- **Fetch complete origin branch history:** `bash scripts/bash/fetch-complete-branches.sh --path "<clone>"` (Bash 3.2+). Requires Git 2.36+. This can download substantial history. Avoid other Git operations in the clone while it runs. It updates remote refs, not the checked-out branch, and verifies objects before clearing partial-clone settings. Git LFS payloads and submodule repositories are excluded. See also the [TypeScript alternative](#typescript).
+  - No CLI options or preview mode. It searches recursively for `.git` directories under its configured root and rewrites matching `https://github.com/` remote URLs; it does not test SSH access.
+- **Fetch complete origin branch history:** `bash scripts/bash/fetch-complete-branches.sh --path "<clone>"` (Bash 3.2+). Requires Git 2.36+. This can download substantial history. Avoid other Git operations in the clone while it runs. It updates remote refs, not the checked-out branch, and verifies objects before clearing partial-clone settings. Git LFS payloads and submodule repositories are excluded. `--path` is required and names one local clone, not its parent; `-h`/`--help` displays usage. This Bash script has no `--batch-size` or `--retries` options. Use the [TypeScript alternative](#typescript) for those controls.
 
 ### Application and container helpers
 
 These are maintenance tools, not general-purpose utilities.
 
 - **Clean local assets:** `bash scripts/bash/clean-assets.sh` permanently removes both `./data` and `./log` relative to the working directory. Use only in a disposable checkout.
+  - No CLI options or preview. Supplying a path does not redirect the cleanup.
 - **Build an API image (Docker):** inspect `bash scripts/bash/docker-build.sh --help` first. Both build modes stop and remove **all containers on the selected daemon**. The default builds and runs; `--build` builds **and pushes** a tagged image.
+  - `-r`/`--run` (default) builds and starts the container on port 3000. `-b`/`--build` selects the publishing branch, **not** a local-only build. Other arguments are treated as environment assignments for the run. Use `-h`/`--help` only to inspect usage; do not propose this wrapper for an isolated, non-publishing build.
 - **Run an API image (Docker):** `bash scripts/bash/docker-run.sh "<image-tag>"` stops and removes containers matching the `go-gin-gee` name filter, pulls the image, and starts a container on port 3000. Both Docker wrappers print extra environment arguments; do not pass secrets.
+  - Required: one image tag, followed optionally by `NAME=value` arguments for the container. Host and container ports are fixed at 3000; there is no option for a different port or container name. `-h`/`--help` prints usage.
 - **Start the container process:** the image invokes `scripts/bash/docker-entrypoint.sh` with the configured command. The entrypoint logs startup and replaces itself with that command; it is not a separate service to launch locally.
+  - Arguments are the executable followed by its arguments. The entrypoint passes them through with `exec`; it does not parse API options or choose the server binary itself.
 
 ### Tests
 

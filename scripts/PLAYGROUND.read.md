@@ -1,6 +1,8 @@
 # Script playground
 
-Start with the [script catalog](./README.md) for command syntax and prerequisites. Run these recipes from the repository root. Each recipe stands on its own.
+Use the [CLI reference](./README.md) to build a command. Use this playground to record what worked. The examples below assume the repository root unless noted.
+
+After a successful run, append a case under a heading that names the goal and link it in the table of contents. Include the situation, OS and shell, command you ran, and result you observed. Redact credentials and private paths. If you ran only a preview, record what it showed, not what an actual run would change.
 
 ## Table of contents
 

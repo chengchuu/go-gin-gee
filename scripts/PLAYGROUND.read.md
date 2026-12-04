@@ -2,6 +2,16 @@
 
 Start with the [script catalog](./README.md) for command syntax and prerequisites. Run these recipes from the repository root. Each recipe stands on its own.
 
+## Table of contents
+
+- [Extract missing assets since a timestamp](#extract-missing-assets-since-a-timestamp)
+- [Normalize names in a sample directory](#normalize-names-in-a-sample-directory)
+- [Pad track numbers](#pad-track-numbers)
+- [Preview a music library cleanup](#preview-a-music-library-cleanup)
+- [Find empty directory trees](#find-empty-directory-trees)
+- [Restore assets from an access-log path list](#restore-assets-from-an-access-log-path-list)
+- [Save a deployed site's link report](#save-a-deployed-sites-link-report)
+
 ## Extract missing assets since a timestamp
 
 Use Bash or zsh. This sample reads Nginx error lines from standard input and writes the result to the terminal; it does not need a live server or a log file.

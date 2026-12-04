@@ -1,6 +1,6 @@
 # Scripts
 
-Use this catalog to find a command. For worked examples, including workflows that combine tools, see [Examples and workflows](./PLAYGROUND.md).
+Use this catalog to find a command. For worked examples, including workflows that combine tools, see [Examples and workflows](./PLAYGROUND.read.md).
 
 Run commands from the repository root unless noted. Replace quoted placeholders such as `"<directory>"` with your own paths.
 
@@ -34,10 +34,10 @@ See the [TypeScript setup and input formats](./typescript/README.md) for Node.js
 
 ## PowerShell
 
-Run these commands in PowerShell. Use `pwsh` for PowerShell 7 or `powershell.exe` for Windows PowerShell. The [playground](./PLAYGROUND.md) includes Windows 10 command lines.
+Run these commands in PowerShell. Use `pwsh` for PowerShell 7 or `powershell.exe` for Windows PowerShell. The [playground](./PLAYGROUND.read.md) includes Windows 10 command lines.
 
 - **Convert name case:** `./scripts/powershell/batch-convert-filename-case.ps1 -Path "<directory>" -Mode Lower -WhatIf` previews changes to English letters in filenames. Extensions stay unchanged unless requested.
-- **Replace text in names:** `./scripts/powershell/batch-replace-filename-text.ps1 -Path "<directory>" -Replace "_=-" -WhatIf` previews literal substitutions. Repeat `-Replace` to apply rules in order.
+- **Replace text in names:** `./scripts/powershell/batch-replace-filename-text.ps1 -Path "<directory>" -Replace "_=-" -WhatIf` previews literal substitutions. Repeat `-Replace` to apply rules in order. Add `-FileType Video` to select files by their original extension, case-insensitively (including `.ts`); rules still apply to the entire filename. The default is `All`. Directory renames ignore this filter.
 - **Normalize leading dates:** `./scripts/powershell/batch-format-date-filenames.ps1 -Path "<directory>" -WhatIf` previews changes such as `25_0714.md` to `20250714.md`. These three name helpers default to immediate files; use `-TargetType Directory` for directories or `-Recurse` for descendants.
 - **Pad numeric prefixes:** `./scripts/powershell/batch-pad-filenames.ps1 -Path "<directory>" -Separator S -Length 3 -WhatIf` previews changes such as `1S_A.mp3` to `001S_A.mp3`. Operates on files only and checks for conflicting targets before renaming.
 - **Find empty directories:** `./scripts/powershell/batch-remove-empty-directories.ps1 -Path "<directory>"` lists candidates without deleting them. Add `-Recurse -IncludeEmptySubtrees` to include parents that become empty. Only `-IncludePlaceholderFiles` permits removing `.gitkeep` and `.DS_Store`; only `-Delete` enables deletion. The root is preserved.

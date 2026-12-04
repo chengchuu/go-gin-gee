@@ -23,6 +23,9 @@ param(
   [ValidateSet("File", "Directory")]
   [string]$TargetType = "File",
 
+  [ValidateSet("All", "Video")]
+  [string]$FileType = "All",
+
   [switch]$Recurse,
 
   [Parameter(ValueFromRemainingArguments = $true)]
@@ -160,6 +163,10 @@ $root = (Resolve-Path -LiteralPath $Path).Path
 if ($TargetType -eq "File") {
   $items = Get-ChildItem -LiteralPath $root -File -Recurse:$Recurse |
     Sort-Object FullName
+  if ($FileType -eq "Video") {
+    $videoExtensions = ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".flv", ".webm", ".m4v", ".mpeg", ".mpg", ".3gp", ".ts", ".m2ts", ".mts", ".ogv"
+    $items = $items | Where-Object { $videoExtensions -icontains $_.Extension }
+  }
 } else {
   $items = Get-ChildItem -LiteralPath $root -Directory -Recurse:$Recurse |
     Sort-Object FullName -Descending

@@ -1,0 +1,193 @@
+# Script playground
+
+Use the [CLI reference](./README.md) to build a command. Use this playground to record what worked. The examples below assume the repository root unless noted.
+
+After a successful run, append a case under a heading that names the goal and link it in the table of contents. Include the situation, OS and shell, command you ran, and result you observed. Redact credentials and private paths. If you ran only a preview, record what it showed, not what an actual run would change.
+
+## Table of contents
+
+- [Extract missing assets since a timestamp](#extract-missing-assets-since-a-timestamp)
+- [Normalize names in a sample directory](#normalize-names-in-a-sample-directory)
+- [Pad track numbers](#pad-track-numbers)
+- [Preview a music library cleanup](#preview-a-music-library-cleanup)
+- [Find empty directory trees](#find-empty-directory-trees)
+- [Restore assets from an access-log path list](#restore-assets-from-an-access-log-path-list)
+- [Save a deployed site's link report](#save-a-deployed-sites-link-report)
+
+## Extract missing assets since a timestamp
+
+Use Bash or zsh. This sample reads Nginx error lines from standard input and writes the result to the terminal; it does not need a live server or a log file.
+
+```bash
+printf '%s\n' \
+  '2025/09/08 12:00:00 [error] open() "/assets/old.png" failed (2: No such file or directory)' \
+  '2025/09/09 09:00:00 [error] open() "/assets/icon-10.png" failed (2: No such file or directory)' \
+  '2025/09/09 10:00:00 [error] open() "/assets/icon-2.png" failed (2: No such file or directory)' |
+  go run ./scripts/extract-nginx-missing-files -sort -since="2025/09/09 09:00:00"
+```
+
+Expected output:
+
+```text
+/assets/icon-2.png
+/assets/icon-10.png
+```
+
+The start time is inclusive and local. For a real error log, use `-in nginx-error.log` instead of the pipeline. Add `-out missing-files.log` only if you intend to write or replace that file.
+
+## Normalize names in a sample directory
+
+Use Windows PowerShell or PowerShell 7. This recipe creates a uniquely named temporary directory and an empty sample file. Only apply the changes to that directory. Stop after any unexpected result: each pass operates on the names left by the preceding pass.
+
+```powershell
+$sample = New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString()))
+New-Item -ItemType File -Path (Join-Path $sample.FullName '25_0714-notes draft.md') | Out-Null
+```
+
+1. Preview the case conversion. After checking the preview, apply it to the sample:
+
+   ```powershell
+   ./scripts/powershell/batch-convert-filename-case.ps1 -Path $sample.FullName -Mode Upper -WhatIf
+   ./scripts/powershell/batch-convert-filename-case.ps1 -Path $sample.FullName -Mode Upper
+   ```
+
+2. Replace the space in the resulting name with a hyphen:
+
+   ```powershell
+   ./scripts/powershell/batch-replace-filename-text.ps1 -Path $sample.FullName -Replace " =-" -WhatIf
+   ./scripts/powershell/batch-replace-filename-text.ps1 -Path $sample.FullName -Replace " =-"
+   ```
+
+3. Expand the leading date, then list the result. The final name should be `20250714-NOTES-DRAFT.md`; the extension stays lowercase.
+
+   ```powershell
+   ./scripts/powershell/batch-format-date-filenames.ps1 -Path $sample.FullName -WhatIf
+   ./scripts/powershell/batch-format-date-filenames.ps1 -Path $sample.FullName
+   Get-ChildItem -LiteralPath $sample.FullName -Name
+   ```
+
+For directory names use `-TargetType Directory` on each pass. Omit `-Recurse` for immediate children. Other literal rules include `-Replace "_=-"` (underscore to hyphen) and `-Replace "PLACEHOLDER="` (remove that word). For an en dash between underscores, build the rule with `'_{0}_=_' -f [char]0x2013`.
+
+## Pad track numbers
+
+Use `batch-pad-filenames.ps1` to left-pad ASCII digits before the first literal,
+case-sensitive separator. For example, `1S_A.mp3` becomes `001S_A.mp3` with
+`-Separator S -Length 3`. Non-numeric prefixes are skipped. Longer prefixes,
+extensions, and the remaining filename are preserved. Only files are renamed.
+
+Windows PowerShell preview:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\powershell\batch-pad-filenames.ps1" -Path "E:\Music" -Separator S -Length 3 -Recurse -WhatIf
+```
+
+macOS preview:
+
+```bash
+pwsh -NoProfile -File "./scripts/powershell/batch-pad-filenames.ps1" -Path "/path/to/music" -Separator S -Length 3 -Recurse -WhatIf
+```
+
+Remove `-WhatIf` to rename files. `-PadChar` defaults to `0` and accepts one
+filename-safe character. Omit `-Recurse` to process immediate files only.
+Before any rename, the script checks the entire batch for duplicate targets
+(case-insensitively) and existing targets. A conflict reports the paths and exits
+with status `1`, including during previews. Runtime failures also exit with `1`;
+renames completed before a runtime failure are not rolled back.
+
+## Preview a music library cleanup
+
+`batch-remove-orphan-lrc.ps1` permanently deletes LRC files without a matching
+audio filename in the same directory. Matching ignores case and the final
+extension, but preserves spaces and punctuation. Audio contents are not inspected.
+Supported extensions: `mp3`, `ogg`, `oga`, `opus`, `flac`, `wav`, `wave`, `m4a`,
+`aac`, `wma`, `aif`, `aiff`, `aifc`, `ape`, `alac`, `wv`, `dsf`, and `dff`.
+
+Preview in Windows PowerShell:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\powershell\batch-remove-orphan-lrc.ps1" -Path "E:\Musics" -Recurse -WhatIf
+```
+
+Preview on macOS:
+
+```bash
+pwsh -NoProfile -File "./scripts/powershell/batch-remove-orphan-lrc.ps1" -Path "/path/to/music" -Recurse -WhatIf
+```
+
+Remove `-WhatIf` to permanently delete the listed files, bypassing Trash/Recycle Bin.
+Omit `-Recurse` to inspect only immediate files. Hidden files are included.
+Each directory is matched independently; audio in another directory does not keep
+an LRC file. Directory links are not traversed, a linked root is rejected, and LRC
+symbolic links are left untouched. Audio files and directories are never deleted.
+
+The full scan finishes before deletion begins. Each deleted path and a final count
+are logged. Success (including no orphans) returns `0`; scanning or deletion errors
+return `1`. Deletion is not atomic: runtime failures can leave partial progress.
+Do not change the directory contents while cleanup is running.
+
+## Find empty directory trees
+
+`batch-remove-empty-directories.ps1` lists eligible directories by default. It
+checks immediate child directories and always preserves the directory passed to
+`-Path`.
+
+Replace `<directory>` with the path to scan.
+
+Preview in Windows PowerShell on Windows 10.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\powershell\batch-remove-empty-directories.ps1" -Path "<directory>" -Recurse -IncludeEmptySubtrees -IncludePlaceholderFiles
+```
+
+Preview on macOS or Linux.
+
+```bash
+pwsh -NoProfile -File ./scripts/powershell/batch-remove-empty-directories.ps1 -Path "<directory>" -Recurse -IncludeEmptySubtrees -IncludePlaceholderFiles
+```
+
+- `-Recurse` checks all descendants.
+- `-IncludeEmptySubtrees` requires `-Recurse`. It includes parents that become
+  empty after eligible child directories are removed. The script processes
+  the deepest directories first.
+- `-IncludePlaceholderFiles` treats files named exactly `.gitkeep` or
+  `.DS_Store` as removable when the directory otherwise qualifies. All other
+  files count as contents, including hidden files. Symlinks and junctions count
+  as contents and are skipped during traversal.
+- `-Delete` permanently removes the listed files and directories, bypassing
+  Trash and Recycle Bin. Use `-Delete -WhatIf` to preview that invocation.
+
+The scan finishes before any deletion. The script rechecks each candidate before
+deleting it. A scan or deletion error returns status `1`. Deletions completed
+before an error remain in effect. Keep the directory tree stable during cleanup.
+
+## Restore assets from an access-log path list
+
+Use this workflow for **request paths** from an access log, not the absolute filesystem paths produced by the error-log recipe. Work on a copy of the log. In VS Code, capture the part after `/asset` or `/assets` with this expression; keep only the first capture from matching lines, one path per line, in `log/in-asset.log`:
+
+```regex
+^.*?"(?:GET|POST|PUT|DELETE|HEAD|OPTIONS|PATCH)\s+//?assets?([^"\s]+)\s+HTTP/[\d.]+" .*$
+```
+
+Decode and deduplicate the paths. This writes or replaces `log/out-asset.log`:
+
+```bash
+go run ./scripts/dedupe-decode -in log/in-asset.log -out log/out-asset.log
+```
+
+Inspect the list before copying. Every entry must identify a file under the intended source tree; reject drive-qualified paths and parent-directory segments. On Windows, review the hard-coded list, source, and destination in [batch-copy-files.ps1](./powershell/batch-copy-files.ps1). It has no dry run and overwrites files. Point it at a disposable destination first, then run it and compare the copied paths with your list:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\powershell\batch-copy-files.ps1"
+```
+
+## Save a deployed site's link report
+
+From Bash or zsh, use a site you maintain. This example assumes `log/` already exists. The command prints results while checking and replaces the named report after the crawl:
+
+```bash
+go run ./scripts/check-web-links \
+  -url="https://blog.mazey.net/" \
+  -reportPath="log/MAZEY_LINKS_09.log"
+```
+
+Read the final summary in the report and inspect any failed URLs. See the [link checker reference](./check-web-links/README.md) to filter reported resource types or include skipped URLs.

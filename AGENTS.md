@@ -53,15 +53,15 @@ or use an existing application database for validation.
     Default initialization copies it to `data/config.json`, also used for local
     development. Set `Server.Mode` in the local copy when debug mode is needed.
 - `docs/`
-  - Generated Swagger artifacts.
+  - Contains both generated Swagger artifacts and hand-maintained API and dependency guides. For documented endpoint changes, update the controller annotations and regenerate Swagger using the command in the [project README](./README.md); do not hand-edit generated output.
 - `Dockerfile`
   - Multi-stage build for packaging the API.
 
 ### Utility scripts
 
-- `scripts/`
-  - Independent CLI tools, each usually with its own `main.go`.
-  - These are not part of the normal API request path.
+- Use the [script CLI reference](./scripts/README.md) to select a command by task and runtime. Go commands live under `scripts/<tool>/` in the root Go module; TypeScript entry points are in `scripts/typescript/src/`; PowerShell and Bash utilities are in their respective language directories. These tools are outside the API request path.
+- When asked for a command, use the actual script parameters and the user's shell. Ask if the target or recursive scope is unclear. Show a supported preview first for renames or deletions; some scripts have no preview. A request for a command is not permission to execute it.
+- The [script playground](./scripts/PLAYGROUND.read.md) records worked cases, not the CLI contract. Add a case after a confirmed successful run, with its goal, shell/OS, redacted command, observed result, and table-of-contents link. Distinguish a successful preview from actual changes.
 
 ## Primary Entry Points
 
@@ -78,7 +78,7 @@ or use an existing application database for validation.
 
 - Logger is initialized first.
 - Process timezone is set to `UTC` in `internal/api/api.go`.
-- If `config.Data.Sites` is populated, a scheduled health check is started before the HTTP server begins serving traffic.
+- If `Data.Sites` is populated, startup schedules a daily check for 10:00 Shanghai time before serving traffic; it does not run an immediate check.
 
 ### Access-log lifecycle
 
@@ -89,15 +89,7 @@ passes the writer to `router.Setup`, restores the previous Gin writer and closes
 the lifecycle returns, and returns errors to `cmd/api` for nonzero process exit. No new graceful
 shutdown behavior is provided; process termination releases descriptors through the OS.
 
-The file retains the existing Gin request format. Application stdout/stderr and recovery output
-are unchanged. `log/robot.html` keeps its existing replacement behavior. Webmazey also builds this
-application; its mounts and deployment policy are not changed by the logging fix.
-
-The separate server repository's `websg` Compose configuration mounts `/web/log-webgee:/web/log`
-on `go-gin-gee`, not Nginx `webgee`. Activation requires a verified append-safe API image, writable
-host storage for its runtime identity, approved retention, and separately authorized API-only
-recreation. The pinned production image is not updated automatically. A bind mount does not
-recover old container-local logs, and Docker log limits do not bound `api.log`.
+The access log is separate from application stdout/stderr and from `log/robot.html`, which is replaced on each report. Deployment mounts, retention, and service recreation are managed outside this repository. Do not infer or change live deployment settings from the Dockerfile.
 
 ## Request Flow
 
@@ -130,6 +122,7 @@ Flow:
 - `set` uses upsert semantics.
 - `increment` uses atomic database arithmetic and a dedicated counter table.
 - The key-value endpoints follow the project API response convention.
+- Writes require `X-API-Key` from `Data.KVAPIKeys` (401 if missing, 403 if invalid). Public entries allow anonymous reads; unauthorized reads of private entries return the same 404 as missing keys. See the [KV contract](./docs/KEY_VALUE.md).
 
 ### Short links
 
@@ -151,7 +144,7 @@ Flow:
 5. The numeric ID is converted into a short key.
 6. If the generated key matches `SpecialLinks`, convert the new candidate into that direct, reusable special link and retry the original request with a fresh ID in the same transaction. Use a loop without an arbitrary retry limit. No underscore suffix is added.
 7. The final `data` response value is computed at runtime from the base URL and short key.
-8. `/t/:link_key` resolves the stored policy and redirects directly or through the Go-configured warning page. Resolution consumes one-time visits before the warning page is shown.
+8. `GET /t/:link_key` resolves the stored policy and redirects directly or through the configured warning page.
 
 Special behavior:
 
@@ -159,13 +152,13 @@ Special behavior:
 - Fixed aliases use `fixed:<key>` in `dedup_hash`; ordinary links retain SHA-256 fingerprints. Different aliases may share a destination.
 - Special-link records are inserted only on generated-key collisions. Conversion replaces the candidate fingerprint with `fixed:<key>` and sets the configured destination, direct redirection, and `OneTime: false`. Existing deduplicated records are never converted. All inserts and updates roll back together on failure.
 - There is no startup provisioning or snapshot verification. Configuration overrides stored destinations; removing an alias can expose its previously stored destination, and adding one can shadow a generated link.
-- Supports one-time links by checking and incrementing `VisitCount`.
+- Both the JSON lookup and the redirect call `ResolveLink`. For persisted links it rejects an already-visited one-time link, then starts the visit-count update asynchronously on successful resolution. A lookup can therefore count as a visit; concurrent requests are not guaranteed atomic single-use consumption.
 - Lookup reads only the `link_key` query parameter. Creation binds `link.CreateRequest`, not the persistence entity; clients cannot set policy, keys, or visit counts.
 - `data` contains the generated URL, not persisted model state. `tiny_link` is a deprecated, identical response alias; callers should use `data`. The response preserves `errors` and does not include a `link` field.
 - `LinkRepository` is accessed through `GetLinkRepository()` and logs with `[Link]`.
 - The `link.Link` model uses `gee_link`, with unique indexes `uk_link_dedup_hash` and `uk_link_key`. This is a new-database schema, not a migration from the old MD5 model. Never reset a user's database as validation.
 - `ResolveLink` returns a destination and policy. `Data.LinkRedirectPageURL` is the sole warning URL source; request headers are ignored. Missing/invalid configuration fails closed with 503. Preserve `Cache-Control: no-store` on redirect responses.
-- `EnableCORS` is independent of warning configuration. Webmazey sets it to `off`, with Nginx owning API CORS and Go handling OPTIONS. Standalone Go can enable its own CORS middleware.
+- `EnableCORS` is independent of warning configuration. With `on`, Gin installs the CORS middleware; with `off`, it still installs the preflight handler.
 - Common keys authorize creation only. Removing a key does not revoke existing direct links. No key is persisted, logged, returned, or included in a fingerprint or generated URL. Keep secrets out of public frontend bundles and request-body logs.
 
 ### Site health checks
@@ -190,13 +183,13 @@ Flow:
 - The private webhook API uses config-file-based keys from `Data.WebhookAPIKeys`.
 - Common feature keys use the separate `Data.CommonAPIKeys` list and the JSON `common_api_key` field. Currently only short-link creation uses them; they do not authorize Webhook or KV operations.
 - `POST /api/gee/webhook-message` validates the `X-Webhook-API-Key` header in `internal/api/controllers/webhook-controller.go`.
-- Other routes are not protected by this API-key check unless their handlers explicitly implement it.
+- Webhook, KV, and short-link controllers use `internal/api/auth.ValidAPIKey` with separate key lists. Do not substitute one header or key list for another.
 
 ### Agent/server utilities
 
 - Routes:
-  - `/server/mock`
-  - `/server/agent/record`
+  - `POST /server/mock`
+  - `GET /server/agent/record`
 - Main files:
   - `internal/api/controllers/agent-controller.go`
   - `internal/pkg/persistence/agent-repository.go`
@@ -227,6 +220,8 @@ Flow:
 
 Database setup creates the fresh schema and never deletes an existing database.
 
+Do not confuse startup migration with `scripts/init/main.go`: the initializer **overwrites** the selected files under `data/`. Its default copy list includes `database.db`; never use it to prepare fixtures in an existing application data directory.
+
 If no database driver is configured, repository helpers will generally fail early through `checkDBDriver()`.
 
 ## Configuration Notes
@@ -238,6 +233,8 @@ Sources:
 - `--config-path` flag, defaulting to `data/config.json`
 - `BASE_URL`, the only application configuration environment override
 - fallback defaults in code
+
+An empty server port or mode falls back to `3000` or `release`, respectively. The shipped example explicitly enables CORS; the code default below is not the example's effective setting.
 
 `Data.EnableCORS` and `Data.EnableWebhookAPI` default to `off`, including when
 the config file is missing. Other `Data` strings default to empty and lists to
@@ -316,12 +313,19 @@ This convention applies to the key-value API and future newly added JSON APIs. E
 - Keep external side effects in repositories or dedicated service-style code, not directly in router setup.
 - Be aware that some runtime files are expected under `data/`, while source examples currently live under `assets/data/`.
 
+### Validation
+
+- The root [Go module](./go.mod) requires Go 1.25.0 and suggests toolchain 1.25.13. The [Go and Docker workflow](./.github/workflows/docker-publish.yml) runs tests, builds, race tests, vet, module consistency, and whitespace checks with CGO enabled and automatic toolchain switching disabled.
+- Database-backed regressions use [isolated fixtures](./internal/testutil/database.go): temporary SQLite by default, or a randomly named database on a dedicated loopback MySQL/PostgreSQL instance. See [dependency maintenance](./docs/DEPENDENCY_MAINTENANCE.md) for test-only settings. CI covers MySQL 8.4.6 and PostgreSQL 17.6; it does not establish MySQL 5.5 compatibility.
+- PRs targeting `main` build AMD64 and ARM64 images without pushing. The publishing workflow pushes on `release/v1` branch pushes. The separate [native ARM64 smoke workflow](./.github/workflows/arm64-smoke.yml) loads a local image and tests startup and persistence across restart without publishing.
+- Go tests do not exercise the other script runtimes. For TypeScript, use the [package scripts](./scripts/typescript/package.json) for tests, type checking, and linting. For PowerShell or Bash, run the matching regression script under `scripts/powershell/test/` or `scripts/bash/test/`. Report which shell/platform was actually tested.
+
 ## Quick Mental Model
 
 If you are changing:
 
 - an endpoint: start in `internal/api/router` and `internal/api/controllers`
 - DB-backed behavior: continue into `internal/pkg/persistence` and `internal/pkg/models`
-- API-key access control: inspect `internal/api/controllers/webhook-controller.go` and `internal/pkg/config`
+- API-key access control: inspect the affected controller, `internal/api/auth/`, and `internal/pkg/config/`
 - startup or environment behavior: inspect `internal/api/api.go` and `internal/pkg/config`
-- a CLI utility: work inside the relevant `scripts/<name>/main.go`
+- a CLI utility: start with its language section in the [script CLI reference](./scripts/README.md), then inspect the entry point and its tests

@@ -97,7 +97,7 @@ try {
   Assert-DirectoryHasName -Directory $testRoot -Name "preview_file.md"
   Assert-DirectoryDoesNotHaveName -Directory $testRoot -Name "preview-file.md"
 
-  & $scriptPath -Path $testRoot -Replace "_=-" -TargetType Directory -Recurse
+  & $scriptPath -Path $testRoot -Replace "_=-" -TargetType Directory -FileType Video -Recurse
 
   $renamedDirModeRoot = Join-Path $testRoot "dir-mode"
   Assert-DirectoryHasName -Directory $testRoot -Name "dir-mode"
@@ -110,6 +110,28 @@ try {
 
   Assert-DirectoryHasName -Directory $hyphenRoot -Name "project_topic.md"
   Assert-DirectoryDoesNotHaveName -Directory $hyphenRoot -Name "project-topic.md"
+
+  $media = New-Item -ItemType Directory -Path (Join-Path $testRoot "media")
+  $nested = New-Item -ItemType Directory -Path (Join-Path $media.FullName "nested")
+  foreach ($name in "clip_one.Mp4", "note_one.md", "part_one.ts") {
+    New-Item -ItemType File -Path (Join-Path $nested.FullName $name) | Out-Null
+  }
+  & $scriptPath -Path $media.FullName -Replace "_=-" -FileType Video -Replace ".Mp4=.txt" -Recurse -WhatIf
+  Assert-DirectoryHasName $nested.FullName "clip_one.Mp4"
+  Assert-DirectoryHasName $nested.FullName "part_one.ts"
+
+  New-Item -ItemType File -Path (Join-Path $nested.FullName "clip-one.txt") | Out-Null
+  Assert-Throws -ScriptBlock {
+    & $scriptPath -Path $media.FullName -Replace "_=-" -FileType Video -Replace ".Mp4=.txt" -Recurse
+  } -Message "Expected a collision with an excluded file to block all renames."
+  Assert-DirectoryHasName $nested.FullName "part_one.ts"
+  Assert-DirectoryHasName $nested.FullName "clip_one.Mp4"
+
+  Remove-Item -LiteralPath (Join-Path $nested.FullName "clip-one.txt")
+  & $scriptPath -Path $media.FullName -Replace "_=-" -FileType Video -Replace ".Mp4=.txt" -Recurse
+  Assert-DirectoryHasName $nested.FullName "clip-one.txt"
+  Assert-DirectoryHasName $nested.FullName "part-one.ts"
+  Assert-DirectoryHasName $nested.FullName "note_one.md"
 
   Assert-Throws -ScriptBlock {
     & $scriptPath -Path $testRoot -Replace -TargetType File

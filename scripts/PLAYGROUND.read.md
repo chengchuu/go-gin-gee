@@ -7,6 +7,7 @@ After a successful run, append a case under a heading that names the goal and li
 <!-- omit from toc -->
 ## Table of contents
 
+- [Replace hyphens in immediate directory names](#replace-hyphens-in-immediate-directory-names)
 - [Normalize video filenames recursively](#normalize-video-filenames-recursively)
   - [Set the target directory](#set-the-target-directory)
   - [Convert filename stems to uppercase](#convert-filename-stems-to-uppercase)
@@ -20,6 +21,47 @@ After a successful run, append a case under a heading that names the goal and li
 - [Find empty directory trees](#find-empty-directory-trees)
 - [Restore assets from an access-log path list](#restore-assets-from-an-access-log-path-list)
 - [Save a deployed site's link report](#save-a-deployed-sites-link-report)
+
+## Replace hyphens in immediate directory names
+
+Use Windows PowerShell on Windows 10 to replace hyphens (`-`) with underscores (`_`) in immediate child directory names while preserving their original letter case.
+
+Run the command from the repository root.
+
+Preview:
+
+```powershell
+$path = "C:\Example\Directories"
+
+./scripts/powershell/batch-replace-filename-text.ps1 `
+    -Path $path `
+    -TargetType Directory `
+    -Replace "-=_" `
+    -WhatIf
+```
+
+The preview completed successfully on Windows 10.
+
+Expected transformations:
+
+| Before     | After       |
+|:-----------|:------------|
+| `AA-BB`    | `AA_BB`     |
+| `aa-bb`    | `aa_bb`     |
+| `AA-BB-CC` | `AA_BB_CC`  |
+| `AA_BB`    | Unchanged   |
+| `.git`     | Unchanged   |
+| `.vscode`  | Unchanged   |
+
+Remove `-WhatIf` to apply the changes after reviewing the preview.
+
+- `-TargetType Directory` limits processing to directories.
+- Omitting `-Recurse` limits processing to immediate children.
+- The replacement preserves the original letter case.
+- `.git` and `.vscode` remain unchanged because neither name contains a hyphen.
+- The target directory itself, nested directory names, and filenames remain unchanged.
+
+Only the preview was confirmed successful. Actual renaming has not been verified.
 
 ## Normalize video filenames recursively
 

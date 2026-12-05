@@ -56,11 +56,17 @@ Run these commands in PowerShell. Use `pwsh` for PowerShell 7 or `powershell.exe
 
 For the six parameterized tools below, `-Path` is a required directory and `-Recurse` is optional (off by default). Supply switches by name, without a value. The two hard-coded Windows helpers accept none of these parameters.
 
+Case conversion and text replacement check for collisions before making changes, including in previews. `-WhatIf` shows one original-to-final operation per item without renaming anything. `-Confirm` asks once per logical rename; declined items are not renamed.
+
+If a rename fails, the batch stops and attempts to restore items still at temporary names. Completed renames stay in place. If a restore fails, the script reports the temporary, original, and intended final paths. This is not a transaction and cannot recover from forced termination or power loss.
+
 - **Convert name case:** `./scripts/powershell/batch-convert-filename-case.ps1 -Path "<directory>" -Mode Lower -WhatIf` previews changes to English letters in filenames. Extensions stay unchanged unless requested.
-  - `-Mode Upper|Lower` defaults to `Upper`; `-TargetType File|Directory` defaults to `File`. For files, `-FileType All|Video|Image` defaults to `All`; add `-IncludeExtension` to convert extension case too. Directory mode ignores file presets. `-WhatIf` previews; without it the script renames.
-- **Replace text in names:** `./scripts/powershell/batch-replace-filename-text.ps1 -Path "<directory>" -Replace "_=-" -WhatIf` previews literal substitutions. Repeat `-Replace` to apply rules in order. Add `-FileType Video` to select files by their original extension, case-insensitively (including `.ts`); rules still apply to the entire filename. The default is `All`. Directory renames ignore this filter.
+  - `-Mode Upper|Lower` defaults to `Upper`; `-TargetType File|Directory` defaults to `File`. Add `-IncludeExtension` to convert extension case too. `-WhatIf` previews; without it the script renames.
+- **Replace text in names:** `./scripts/powershell/batch-replace-filename-text.ps1 -Path "<directory>" -Replace "_=-" -WhatIf` previews literal substitutions. Repeat `-Replace` to apply rules in order. Add `-FileType Video` to select files by their original extension, case-insensitively (including `.ts`). The default is `All`. Directory renames ignore this filter.
   - Required: at least one `-Replace "from=to"`. Matching is literal and case-sensitive, not a regex. The first `=` separates the nonempty source from its replacement; an empty replacement deletes the matched text. Repeat the flag (not a comma-separated list). For example, `-Replace "_=-" -Replace " ="` changes underscores to hyphens, then removes spaces.
-  - `-TargetType File|Directory` defaults to `File`; `-FileType All|Video` does not accept `Image`. For either rename tool, Video matches mp4, mov, mkv, avi, wmv, flv, webm, m4v, mpeg, mpg, 3gp, ts, m2ts, mts, ogv. Image (case converter only) matches jpg, jpeg, png, gif, webp, bmp, tif, tiff, heic, heif, svg, avif. These are extension tests, not media-content checks.
+  - By default, rules apply to the entire filename, including its extension. Use `-ExcludeExtension` to apply rules only to the stem and preserve the last extension, including its period and case. Directory mode ignores the switch and applies rules to the whole directory name.
+  - Preview extension-preserving normalization: `./scripts/powershell/batch-replace-filename-text.ps1 -Path "<directory>" -FileType Video -Recurse -ExcludeExtension -Replace "-=_" -Replace ".=" -Replace " =_" -WhatIf`. For example, `EXAMPLE-VIDEO.TEST 1080P.MOV` would become `EXAMPLE_VIDEOTEST_1080P.MOV`.
+  - `-TargetType File|Directory` defaults to `File`.
 - **Normalize leading dates:** `./scripts/powershell/batch-format-date-filenames.ps1 -Path "<directory>" -WhatIf` previews changes such as `25_0714.md` to `20250714.md`. These three name helpers default to immediate files; use `-TargetType Directory` for directories or `-Recurse` for descendants.
   - `-Century` is an integer base added to the two-digit year (default `2000`). Recognizes valid leading `YY-MMDD` or `YY_MMDD` dates and preserves the remaining suffix. `-TargetType File|Directory` defaults to `File`. No `-FileType` parameter.
 - **Pad numeric prefixes:** `./scripts/powershell/batch-pad-filenames.ps1 -Path "<directory>" -Separator S -Length 3 -WhatIf` previews changes such as `1S_A.mp3` to `001S_A.mp3`. Operates on files only and checks for conflicting targets before renaming.
@@ -75,6 +81,40 @@ For the six parameterized tools below, `-Path` is a required directory and `-Rec
   - No CLI options. The path, prefix, starting number, and video extensions are settings inside the script. It uses temporary names before assigning the final numbers; do not use it for a user-selected path without changing the settings first.
 
 **Tests:** Select a matching `test-*.ps1` in the [test directory](./powershell/test/) and run it, for example `pwsh -NoProfile -File scripts/powershell/test/test-batch-pad-filenames.ps1`.
+
+### Filter files by media type
+
+Both case conversion and text replacement accept `-FileType All|Video|Image|Audio`. The default, `All`, does not filter files. Presets match the original extension case-insensitively, without inspecting file contents. Directory mode ignores the preset.
+
+- **Video:** mp4, mov, mkv, avi, wmv, flv, webm, m4v, mpeg, mpg, 3gp, ts, m2ts, mts, ogv.
+- **Image:** jpg, jpeg, png, gif, webp, bmp, tif, tiff, heic, heif, svg, avif.
+- **Audio:** mp3, ogg, oga, opus, flac, wav, wave, m4a, aac, wma, aif, aiff, aifc, ape, alac, wv, dsf, dff.
+
+```powershell
+./scripts/powershell/batch-convert-filename-case.ps1 -Path "<directory>" -Mode Lower -FileType Audio -Recurse -WhatIf
+./scripts/powershell/batch-replace-filename-text.ps1 -Path "<directory>" -FileType Image -Recurse -ExcludeExtension -Replace " =_" -WhatIf
+```
+
+### Exclude directory names
+
+Both case conversion and text replacement accept `-ExcludeNames` with `-TargetType Directory`. The list matches exact original directory names case-insensitively, with no wildcard expansion. Hidden and visible directories are protected, and an excluded directory can still block a rename if it occupies the destination. Omitting the parameter leaves the default behavior unchanged.
+
+Pass a PowerShell array such as `-ExcludeNames '.git','.vscode'`; quoting the whole list passes one name containing a comma. Run these commands inside PowerShell (or use the engine's `-Command` option), since `-File` cannot pass a native array. Empty lists, blank names, paths, `.`, and `..` are rejected. Duplicate names are accepted. File mode rejects the parameter.
+
+With `-Recurse`, descendants reachable under the normal traversal rules can still be renamed even if their parent name is excluded. Omit `-Recurse` to process immediate children only. The target directory itself is never renamed.
+
+```powershell
+$path = "C:\Example\Directories"
+$excluded = '.git', '.vscode'
+
+# Preview, then apply case conversion after reviewing the output.
+./scripts/powershell/batch-convert-filename-case.ps1 -Path $path -TargetType Directory -Mode Upper -ExcludeNames $excluded -WhatIf
+./scripts/powershell/batch-convert-filename-case.ps1 -Path $path -TargetType Directory -Mode Upper -ExcludeNames $excluded
+
+# Preview text replacement against the current names, then apply it.
+./scripts/powershell/batch-replace-filename-text.ps1 -Path $path -TargetType Directory -ExcludeNames $excluded -Replace "-=_" -WhatIf
+./scripts/powershell/batch-replace-filename-text.ps1 -Path $path -TargetType Directory -ExcludeNames $excluded -Replace "-=_"
+```
 
 ## Bash
 

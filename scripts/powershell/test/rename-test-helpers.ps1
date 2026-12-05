@@ -1,0 +1,180 @@
+function Assert-RenamePreview {
+  param([string[]]$Arguments, [string[]]$OriginalNames, [string[]]$FinalNames, [string]$TargetType = "File", [string]$Command)
+
+  # ShouldProcess writes directly to the host, not to the information stream.
+  $engine = (Get-Process -Id $PID).Path
+  $output = if ($Command) {
+    @(& $engine -NoProfile -Command "$Command -WhatIf")
+  } else {
+    @(& $engine -NoProfile -File @Arguments -WhatIf)
+  }
+  if ($LASTEXITCODE -ne 0) {
+    throw "Preview exited with status ${LASTEXITCODE}: $($output -join ' ')"
+  }
+  $operations = @($output | Where-Object { $_ -like '*Rename to *' })
+  if ($operations.Count -ne $OriginalNames.Count -or
+      ($output -join ' ') -match '__tmp_|Renamed:' -or
+      ($output -join ' ') -notmatch "Would rename $($OriginalNames.Count) $TargetType") {
+    throw "Unexpected preview output: $($output -join ' ')"
+  }
+  for ($i = 0; $i -lt $OriginalNames.Count; $i++) {
+    if (!($operations | Where-Object { $_.Contains($OriginalNames[$i]) -and $_.Contains("Rename to $($FinalNames[$i])") })) {
+      throw "Missing preview for '$($OriginalNames[$i])' -> '$($FinalNames[$i])'."
+    }
+  }
+}
+
+function Assert-ExclusionError {
+  param([scriptblock]$Invoke, [string]$Expected)
+
+  try {
+    & $Invoke
+  } catch {
+    if ($_.Exception.Message -like $Expected) { return }
+    throw
+  }
+  throw "Expected error matching '$Expected'."
+}
+
+function Test-DirectoryExclusions {
+  param([string]$Root, [string]$ScriptPath, [switch]$Replace)
+
+  $fixture = Join-Path $Root "exclusions"
+  $nested = Join-Path $fixture "keep-me"
+  $originalNames = ".git", ".vscode", "keep-me", "hold-me", "rename-me", "wild-card", "literal[1]-name", "comma,name-here"
+  foreach ($name in $originalNames) {
+    $null = [IO.Directory]::CreateDirectory((Join-Path $fixture $name))
+  }
+  $null = [IO.Directory]::CreateDirectory((Join-Path $nested "child-name"))
+  $hidden = Get-Item -LiteralPath (Join-Path $fixture ".git") -Force
+  if ($env:OS -eq "Windows_NT") {
+    $hidden.Attributes = $hidden.Attributes -bor [IO.FileAttributes]::Hidden
+  }
+  if (!($hidden.Attributes -band [IO.FileAttributes]::Hidden)) {
+    throw "Expected a hidden fixture."
+  }
+  $exclusions = ".GIT", ".vscode", "KEEP-ME", "hold-me", "HOLD-ME", "wild*", "literal[1]-name", "comma,name-here"
+  $expected = if ($Replace) { "rename_me", "wild_card", "child_name" } else { "RENAME-ME", "WILD-CARD", "CHILD-NAME" }
+
+  $quotedPath = $fixture.Replace("'", "''")
+  $quotedScript = $ScriptPath.Replace("'", "''")
+  $names = ($exclusions | ForEach-Object { "'$_'" }) -join ","
+  $operation = if ($Replace) { "-Replace '-=_' -Replace '.=dot-'" } else { "-Mode Upper" }
+  Assert-RenamePreview -Command "& '$quotedScript' -Path '$quotedPath' -TargetType Directory -ExcludeNames $names $operation" `
+    -OriginalNames @("rename-me", "wild-card") -FinalNames $expected[0..1] -TargetType Directory
+  foreach ($name in $originalNames) { Assert-DirectoryHasName $fixture $name }
+  Assert-DirectoryHasName $nested "child-name"
+  if (@(Get-ChildItem -LiteralPath $fixture -Force).Count -ne $originalNames.Count) {
+    throw "Preview changed the fixture directory contents."
+  }
+  if ($Replace) {
+    & $ScriptPath -Path $fixture -TargetType Directory -ExcludeNames $exclusions -Replace "-=_" -Replace ".=dot-"
+  } else {
+    & $ScriptPath -Path $fixture -TargetType Directory -ExcludeNames $exclusions -Mode Upper
+  }
+  Assert-DirectoryHasName $nested "child-name"
+  if ($Replace) {
+    & $ScriptPath -Path $fixture -TargetType Directory -ExcludeNames $exclusions -Replace "-=_" -Recurse
+  } else {
+    & $ScriptPath -Path $fixture -TargetType Directory -ExcludeNames $exclusions -Mode Upper -Recurse
+  }
+  foreach ($name in (@(".git", ".vscode", "keep-me", "hold-me", "literal[1]-name", "comma,name-here") + $expected[0..1])) {
+    Assert-DirectoryHasName $fixture $name
+  }
+  Assert-DirectoryHasName $nested $expected[2]
+  Assert-DirectoryHasName $Root "exclusions"
+
+  Assert-ExclusionError { & $ScriptPath -Path $fixture -ExcludeNames "keep-me" } '*requires -TargetType Directory*'
+  Assert-ExclusionError { & $ScriptPath -Path $fixture -TargetType Directory -ExcludeNames @() } '*requires at least one*'
+  foreach ($invalid in "", " ", ".", "..", "dir/child", "dir\child", "C:child") {
+    Assert-ExclusionError { & $ScriptPath -Path $fixture -TargetType Directory -ExcludeNames @("keep-me", $invalid) } '*Invalid -ExcludeNames value*'
+  }
+
+  # A soft hyphen can compare equal to nothing in a linguistic comparison.
+  $literalFixture = Join-Path $fixture "literal-comparison"
+  $distinctName = "sample" + [char]0x00AD + "-dir"
+  $null = [IO.Directory]::CreateDirectory((Join-Path $literalFixture $distinctName))
+  if ($Replace) {
+    & $ScriptPath -Path $literalFixture -TargetType Directory -ExcludeNames "sample-dir" -Replace "-=_"
+    Assert-DirectoryHasName $literalFixture ($distinctName.Replace("-", "_"))
+  } else {
+    & $ScriptPath -Path $literalFixture -TargetType Directory -ExcludeNames "sample-dir" -Mode Upper
+    Assert-DirectoryHasName $literalFixture ($distinctName.ToUpperInvariant())
+  }
+}
+
+function Assert-RenameFailure {
+  param(
+    [string]$Directory, [string[]]$Original, [string[]]$Final,
+    [scriptblock]$Invoke, [int]$FailAt, [string[]]$Expected,
+    [switch]$BlockRestore, [string]$NestedFinal
+  )
+
+  $state = @{ Calls = 0; Temporary = $null }
+  $output = [System.Collections.Generic.List[object]]::new()
+  function Rename-Item {
+    [CmdletBinding(SupportsShouldProcess = $true)]
+    param([string]$LiteralPath, [string]$NewName)
+
+    $state.Calls++
+    if ($state.Calls -eq $FailAt) {
+      $state.Temporary = $LiteralPath
+      if ($BlockRestore) {
+        Set-Content -LiteralPath (Join-Path $Directory $Original[-1]) -Value "Do not overwrite"
+      }
+      Write-Error "Injected rename failure"
+      return
+    }
+    Microsoft.PowerShell.Management\Rename-Item @PSBoundParameters
+  }
+
+  $errorMessage = try {
+    & $Invoke 3>&1 6>&1 | ForEach-Object { $output.Add($_) }
+  } catch {
+    $_.Exception.Message
+  }
+
+  $combined = $output -join ' '
+  if ($errorMessage -notlike '*Injected rename failure*' -or
+      $errorMessage -cnotlike "*$($Original[-1])*" -or
+      $errorMessage -cnotlike "*$($Final[-1])*" -or
+      $combined -like '*Task Complete!*' -or
+      $combined -clike "*Renamed: $($Original[-1]) ->*") {
+    throw "Unexpected failure diagnostics: $errorMessage $combined"
+  }
+  if ($BlockRestore) {
+    if ($combined -notlike '*Could not restore temporary item:*' -or
+        !$combined.Contains($state.Temporary) -or
+        !$combined.Contains($Original[-1]) -or !$combined.Contains($Final[-1])) {
+      throw "Missing restore failure diagnostics: $combined"
+    }
+    if ((Get-Content -LiteralPath (Join-Path $Directory $Original[-1])) -ne "Do not overwrite") {
+      throw "Rollback overwrote the occupied original path."
+    }
+    $Expected += @($Original[-1], (Split-Path -Leaf $state.Temporary))
+  }
+
+  $names = @(Get-ChildItem -LiteralPath $Directory -Force | ForEach-Object Name)
+  if ($names.Count -ne $Expected.Count -or (Compare-Object $Expected $names -CaseSensitive)) {
+    throw "Unexpected entries after failure: $($names -join ', ')"
+  }
+  if ($NestedFinal) {
+    $parent = Join-Path $Directory $Expected[0]
+    Assert-DirectoryHasName -Directory $parent -Name $NestedFinal
+  }
+}
+
+function Assert-RenameConfirmation {
+  param([string[]]$Arguments, [string[]]$FinalNames)
+
+  $engine = (Get-Process -Id $PID).Path
+  $output = @("n", "y" | & $engine -NoProfile -File @Arguments -Confirm)
+  $operations = @($output | Where-Object { $_ -like '*Rename to *' })
+  if ($LASTEXITCODE -ne 0 -or $operations.Count -ne 2 -or
+      $operations[0] -cnotlike "*Rename to $($FinalNames[0])*" -or
+      $operations[1] -cnotlike "*Rename to $($FinalNames[1])*" -or
+      ($output -join ' ') -match '__tmp_' -or
+      ($output -join ' ') -notlike '*Task Complete! Renamed 1 file*') {
+    throw "Unexpected confirmation output: $($output -join ' ')"
+  }
+}

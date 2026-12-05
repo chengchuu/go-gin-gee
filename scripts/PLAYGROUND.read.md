@@ -63,6 +63,8 @@ Remove `-WhatIf` to apply the changes after reviewing the preview.
 
 Only the preview was confirmed successful. Actual renaming has not been verified.
 
+For explicit protection against other rename rules, see [Exclude directory names](./README.md#exclude-directory-names). The Windows 10 preview above did not use `-ExcludeNames`.
+
 ## Normalize video filenames recursively
 
 Use Windows PowerShell on Windows 10 to normalize video filenames in a directory and its subdirectories.
@@ -106,7 +108,7 @@ Apply:
     -Recurse
 ```
 
-The script uses temporary filenames internally for two-pass renaming. Temporary filename references in the `-WhatIf` output are expected and do not indicate actual filesystem changes.
+The current script uses temporary filenames when applying changes, but `-WhatIf` shows only the original path and final name for each item.
 
 ### Replace hyphens and spaces
 
@@ -155,7 +157,8 @@ Example transformations:
 - Multiple replacement rules are applied in the specified order.
 - Consecutive spaces produce consecutive underscores.
 - Stop after any unexpected result before proceeding to the next operation.
-- The scripts do not provide automatic rollback.
+- The current scripts try to restore unfinished renames after a caught error. Completed renames are not undone; see the [recovery limits](./README.md#powershell).
+- For a separate preview that removes periods from stems without changing extensions, see `-ExcludeExtension` in the [CLI reference](./README.md#powershell). That operation was not part of this Windows 10 run.
 
 The current text replacement script applies rules to the entire filename,
 including the extension. Do not use `-Replace ".="` to remove periods,

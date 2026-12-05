@@ -11,6 +11,7 @@
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot "rename-test-helpers.ps1")
 
 function Assert-Exists {
   param(
@@ -113,7 +114,7 @@ try {
   & $scriptPath -Path $testRoot -Mode Upper -WhatIf
 
   Assert-DirectoryHasName -Directory $testRoot -Name "preview.txt"
-  Assert-DirectoryDoesNotHaveName -Directory $testRoot -Name "PREVIEW.TXT"
+  Assert-DirectoryDoesNotHaveName -Directory $testRoot -Name "PREVIEW.txt"
 
   New-Item -ItemType File -Path (Join-Path $filterRoot "VIDEO_SAMPLE.MKV") | Out-Null
   New-Item -ItemType File -Path (Join-Path $filterRoot "IMAGE_SAMPLE.PNG") | Out-Null
@@ -132,12 +133,107 @@ try {
   Assert-DirectoryHasName -Directory $filterRoot -Name "NOTE_SAMPLE.TXT"
   Assert-DirectoryDoesNotHaveName -Directory $filterRoot -Name "IMAGE_SAMPLE.PNG"
 
-  & $scriptPath -Path $testRoot -Mode Lower -TargetType Directory -FileType Video -Recurse
+  $audioRoot = New-Item -ItemType Directory -Path (Join-Path $filterRoot "audio")
+  foreach ($name in "TRACK.Mp3", "ALBUM.FlAc", "ART.PnG", "CLIP.MkV", "LYRICS.LrC") {
+    New-Item -ItemType File -Path (Join-Path $audioRoot.FullName $name) | Out-Null
+  }
+  Assert-RenamePreview -Arguments @($scriptPath, "-Path", $filterRoot, "-Mode", "Lower", "-FileType", "Audio", "-Recurse") `
+    -OriginalNames @("TRACK.Mp3", "ALBUM.FlAc") -FinalNames @("track.Mp3", "album.FlAc")
+  Assert-DirectoryHasName $audioRoot.FullName "TRACK.Mp3"
+  Assert-DirectoryHasName $audioRoot.FullName "ALBUM.FlAc"
+  & $scriptPath -Path $filterRoot -Mode Lower -FileType Audio -Recurse
+  foreach ($name in "track.Mp3", "album.FlAc", "ART.PnG", "CLIP.MkV", "LYRICS.LrC") {
+    Assert-DirectoryHasName $audioRoot.FullName $name
+  }
+  & $scriptPath -Path $audioRoot.FullName -Mode Lower -FileType Audio -IncludeExtension
+  Assert-DirectoryHasName $audioRoot.FullName "track.mp3"
+  Assert-DirectoryHasName $audioRoot.FullName "album.flac"
+  Assert-DirectoryHasName $audioRoot.FullName "ART.PnG"
+
+  Assert-RenamePreview -Arguments @($scriptPath, "-Path", $testRoot, "-Mode", "Lower", "-TargetType", "Directory", "-FileType", "Audio", "-Recurse") `
+    -OriginalNames @("Child_Dir", "Dir_Mode") -FinalNames @("child_dir", "dir_mode") -TargetType Directory
+  Assert-DirectoryHasName $testRoot "Dir_Mode"
+  Assert-DirectoryHasName $dirModeRoot "Child_Dir"
+  & $scriptPath -Path $testRoot -Mode Lower -TargetType Directory -FileType Audio -Recurse
 
   $lowerDirModeRoot = Join-Path $testRoot "dir_mode"
   Assert-DirectoryHasName -Directory $testRoot -Name "dir_mode"
   Assert-DirectoryHasName -Directory $lowerDirModeRoot -Name "child_dir"
   Assert-DirectoryDoesNotHaveName -Directory $testRoot -Name "Dir_Mode"
+
+  $previewRoot = New-Item -ItemType Directory -Path (Join-Path $testRoot "preview-fixtures")
+  $original = "aa.txt", "zz.txt"
+  $final = "AA.txt", "ZZ.txt"
+  foreach ($name in $original) {
+    New-Item -ItemType File -Path (Join-Path $previewRoot.FullName $name) | Out-Null
+  }
+  Assert-RenamePreview -Arguments @($scriptPath, "-Path", $previewRoot.FullName) -OriginalNames $original -FinalNames $final
+  foreach ($name in $original) {
+    Assert-DirectoryHasName $previewRoot.FullName $name
+  }
+  if (@(Get-ChildItem -LiteralPath $previewRoot.FullName -Force).Count -ne $original.Count) {
+    throw "Preview changed the fixture directory contents."
+  }
+  Assert-RenameConfirmation -Arguments @($scriptPath, "-Path", $previewRoot.FullName) -FinalNames $final
+  Assert-DirectoryHasName $previewRoot.FullName $original[0]
+  Assert-DirectoryHasName $previewRoot.FullName $final[1]
+  Assert-DirectoryDoesNotHaveName $previewRoot.FullName $original[1]
+  Assert-DirectoryDoesNotHaveName $previewRoot.FullName $final[0]
+  if (@(Get-ChildItem -LiteralPath $previewRoot.FullName -Force).Count -ne 2) {
+    throw "Confirmation left unexpected fixture entries."
+  }
+  Write-Host ("Case-insensitive fixture lookup: {0}" -f (Test-Path -LiteralPath (Join-Path $previewRoot.FullName $final[0])))
+
+  $collisionRoot = New-Item -ItemType Directory -Path (Join-Path $testRoot "collision")
+  New-Item -ItemType File -Path (Join-Path $collisionRoot.FullName "blocked.txt") | Out-Null
+  $output = @(& (Get-Process -Id $PID).Path -NoProfile -File $scriptPath -Path $collisionRoot.FullName -Mode Upper -WhatIf)
+  if ($LASTEXITCODE -ne 0 -or ($output -join ' ') -notlike '*Would rename 1 file*') {
+    throw "Case-only preview should not mistake the original file for a collision."
+  }
+  if (!(Test-Path -LiteralPath (Join-Path $collisionRoot.FullName "BLOCKED.txt"))) {
+    New-Item -ItemType Directory -Path (Join-Path $collisionRoot.FullName "BLOCKED.txt") | Out-Null
+    try {
+      & $scriptPath -Path $collisionRoot.FullName -Mode Upper -WhatIf
+      throw "Expected an existing-target collision."
+    } catch {
+      if ($_.Exception.Message -notlike '*Target already exists*') { throw }
+    }
+    Assert-DirectoryHasName $collisionRoot.FullName "blocked.txt"
+    Assert-DirectoryHasName $collisionRoot.FullName "BLOCKED.txt"
+  }
+
+  foreach ($scenario in "stage", "finalize", "restore") {
+    $fixture = New-Item -ItemType Directory -Path (Join-Path $testRoot $scenario)
+    foreach ($name in $original) {
+      New-Item -ItemType File -Path (Join-Path $fixture.FullName $name) | Out-Null
+    }
+    $failAt = if ($scenario -eq "stage") { 2 } else { 4 }
+    $expected = switch ($scenario) {
+      "stage" { $original }
+      "finalize" { $final[0]; $original[1] }
+      "restore" { $final[0] }
+    }
+    Assert-RenameFailure -Directory $fixture.FullName -Original $original -Final $final `
+      -Invoke { & $scriptPath -Path $fixture.FullName -Mode Upper -ErrorAction Continue } `
+      -FailAt $failAt -Expected $expected -BlockRestore:($scenario -eq "restore")
+  }
+
+  $fixture = New-Item -ItemType Directory -Path (Join-Path $testRoot "nested-failure")
+  $original = "child", "parent"
+  $final = "CHILD", "PARENT"
+  New-Item -ItemType Directory -Path (Join-Path (Join-Path $fixture.FullName $original[1]) $original[0]) | Out-Null
+  Assert-RenameFailure -Directory $fixture.FullName -Original $original -Final $final `
+    -Invoke { & $scriptPath -Path $fixture.FullName -Mode Upper -TargetType Directory -Recurse } `
+    -FailAt 4 -Expected $original[1] -NestedFinal $final[0]
+
+  Test-DirectoryExclusions -Root $testRoot -ScriptPath $scriptPath
+  $lowerFixture = Join-Path $testRoot "lower-exclusions"
+  foreach ($name in "KEEP-ME", "CHANGE-ME") {
+    $null = [IO.Directory]::CreateDirectory((Join-Path $lowerFixture $name))
+  }
+  & $scriptPath -Path $lowerFixture -TargetType Directory -Mode Lower -ExcludeNames "keep-me"
+  Assert-DirectoryHasName $lowerFixture "KEEP-ME"
+  Assert-DirectoryHasName $lowerFixture "change-me"
 
   Write-Host "All regression checks passed." -ForegroundColor Green
 } finally {

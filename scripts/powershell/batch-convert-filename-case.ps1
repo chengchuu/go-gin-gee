@@ -24,12 +24,14 @@ param(
   [ValidateSet("File", "Directory")]
   [string]$TargetType = "File",
 
-  [ValidateSet("All", "Video", "Image")]
+  [ValidateSet("All", "Video", "Image", "Audio")]
   [string]$FileType = "All",
 
   [switch]$IncludeExtension,
 
-  [switch]$Recurse
+  [switch]$Recurse,
+
+  [string[]]$ExcludeNames
 )
 
 [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
@@ -75,7 +77,7 @@ function New-TemporaryFileName {
 function Get-PresetExtensions {
   param(
     [Parameter(Mandatory = $true)]
-    [ValidateSet("All", "Video", "Image")]
+    [ValidateSet("All", "Video", "Image", "Audio")]
     [string]$FileType
   )
 
@@ -85,6 +87,10 @@ function Get-PresetExtensions {
 
   if ($FileType -eq "Image") {
     return @("jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif", "svg", "avif")
+  }
+
+  if ($FileType -eq "Audio") {
+    return @("mp3", "ogg", "oga", "opus", "flac", "wav", "wave", "m4a", "aac", "wma", "aif", "aiff", "aifc", "ape", "alac", "wv", "dsf", "dff")
   }
 
   return @()
@@ -107,6 +113,25 @@ function Convert-FileNameCase {
   }
 
   return ("{0}{1}" -f (Convert-EnglishCase -Value $Item.BaseName -Mode $Mode), $Item.Extension)
+}
+
+function Invoke-RenameStep {
+  param($Entry, [string]$Source, [string]$Destination)
+
+  try {
+    Rename-Item -LiteralPath $Source -NewName $Destination -ErrorAction Stop -Confirm:$false -WhatIf:$false
+  } catch {
+    $destinationPath = Join-Path $Entry.ParentPath $Destination
+    throw "Rename failed: '$Source' -> '$destinationPath' (original: '$($Entry.Item.FullName)', final: '$($Entry.TargetPath)'). $($_.Exception.Message)"
+  }
+}
+
+function Complete-PlannedRename {
+  param($Entry)
+
+  Invoke-RenameStep -Entry $Entry -Source $Entry.TempPath -Destination $Entry.NewName
+  $Entry.TempPath = $null
+  Write-Host ("Renamed: {0} -> {1}" -f $Entry.Item.Name, $Entry.NewName)
 }
 
 function Test-SameFilesystemPath {
@@ -145,6 +170,23 @@ function Test-SameFilesystemPath {
   return ($LASTEXITCODE -eq 0 -and $leftIdentity -eq $rightIdentity)
 }
 
+$hasExclusions = $PSBoundParameters.ContainsKey("ExcludeNames")
+if ($hasExclusions) {
+  $excludedNamesSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+  if ($TargetType -ne "Directory") {
+    throw "-ExcludeNames requires -TargetType Directory."
+  }
+  if ($ExcludeNames.Count -eq 0) {
+    throw "-ExcludeNames requires at least one directory name."
+  }
+  foreach ($name in $ExcludeNames) {
+    if ([string]::IsNullOrWhiteSpace($name) -or $name -in ".", ".." -or $name -match '[/\\\x00]|^[a-zA-Z]:') {
+      throw "Invalid -ExcludeNames value '$name'. Supply a directory name, not a path."
+    }
+    $null = $excludedNamesSet.Add($name)
+  }
+}
+
 if (!(Test-Path -LiteralPath $Path -PathType Container)) {
   throw "Path not found or not a directory: $Path"
 }
@@ -165,12 +207,16 @@ if ($TargetType -eq "File") {
 
 $renamePlan = @()
 foreach ($item in $items) {
+  if ($hasExclusions -and $excludedNamesSet.Contains($item.Name)) {
+    continue
+  }
+
   $newName = if ($TargetType -eq "File") {
     Convert-FileNameCase -Item $item -Mode $Mode -IncludeExtension:$IncludeExtension
   } else {
     Convert-EnglishCase -Value $item.Name -Mode $Mode
   }
-  if ($newName -ceq $item.Name) {
+  if ([string]::Equals($newName, $item.Name, [System.StringComparison]::Ordinal)) {
     continue
   }
 
@@ -179,7 +225,7 @@ foreach ($item in $items) {
   $renamePlan += [pscustomobject]@{
     Item       = $item
     ParentPath = $parentPath
-    TempName   = New-TemporaryFileName -Directory $parentPath
+    TempPath   = $null
     NewName    = $newName
     TargetPath = $targetPath
   }
@@ -206,46 +252,56 @@ if ($collisions.Count -gt 0) {
 }
 
 foreach ($item in $renamePlan) {
-  $existingTarget = Get-Item -LiteralPath $item.TargetPath -ErrorAction SilentlyContinue
+  $existingTarget = Get-Item -LiteralPath $item.TargetPath -Force -ErrorAction SilentlyContinue
   if ($null -ne $existingTarget -and !(Test-SameFilesystemPath -Left $existingTarget.FullName -Right $item.Item.FullName)) {
     Write-Error ("Target already exists, skipping all renames: {0}" -f $item.TargetPath)
     exit 1
   }
 }
 
-# Pass 1: move every file to a temporary unique name. This makes case-only
-# renames reliable on case-insensitive filesystems.
-if ($TargetType -eq "File") {
+$approved = @(
   foreach ($item in $renamePlan) {
-    if ($PSCmdlet.ShouldProcess($item.Item.FullName, "Rename to temporary name $($item.TempName)")) {
-      Rename-Item -LiteralPath $item.Item.FullName -NewName $item.TempName
+    if ($PSCmdlet.ShouldProcess($item.Item.FullName, "Rename to $($item.NewName)")) {
+      $item
     }
   }
-
-  # Pass 2: move temporary names to final names.
-  foreach ($item in $renamePlan) {
-    $tempPath = Join-Path $item.ParentPath $item.TempName
-    if ($PSCmdlet.ShouldProcess($tempPath, "Rename to $($item.NewName)")) {
-      Rename-Item -LiteralPath $tempPath -NewName $item.NewName
-      Write-Host ("Renamed: {0} -> {1}" -f $item.Item.Name, $item.NewName)
-    }
-  }
-} else {
-  foreach ($item in $renamePlan) {
-    if ($PSCmdlet.ShouldProcess($item.Item.FullName, "Rename to temporary name $($item.TempName)")) {
-      Rename-Item -LiteralPath $item.Item.FullName -NewName $item.TempName
-    }
-
-    $tempPath = Join-Path $item.ParentPath $item.TempName
-    if ($PSCmdlet.ShouldProcess($tempPath, "Rename to $($item.NewName)")) {
-      Rename-Item -LiteralPath $tempPath -NewName $item.NewName
-      Write-Host ("Renamed: {0} -> {1}" -f $item.Item.Name, $item.NewName)
-    }
-  }
-}
+)
 
 if ($WhatIfPreference) {
   Write-Host ("Preview Complete! Would rename {0} {1}(s) to {2}case." -f $renamePlan.Count, $TargetType.ToLowerInvariant(), $Mode.ToLowerInvariant()) -ForegroundColor Yellow
-} else {
-  Write-Host ("Task Complete! Renamed {0} {1}(s) to {2}case." -f $renamePlan.Count, $TargetType.ToLowerInvariant(), $Mode.ToLowerInvariant()) -ForegroundColor Green
+  return
 }
+
+# Stage files before finalizing them. Finalize directories deepest first so
+# renaming a parent cannot invalidate the original paths of its descendants.
+try {
+  foreach ($item in $approved) {
+    $tempName = New-TemporaryFileName -Directory $item.ParentPath
+    $tempPath = Join-Path $item.ParentPath $tempName
+    Invoke-RenameStep -Entry $item -Source $item.Item.FullName -Destination $tempName
+    $item.TempPath = $tempPath
+    if ($TargetType -eq "Directory") {
+      Complete-PlannedRename -Entry $item
+    }
+  }
+  if ($TargetType -eq "File") {
+    foreach ($item in $approved) {
+      Complete-PlannedRename -Entry $item
+    }
+  }
+} catch {
+  foreach ($item in $approved) {
+    if ($null -eq $item.TempPath) {
+      continue
+    }
+
+    try {
+      Invoke-RenameStep -Entry $item -Source $item.TempPath -Destination $item.Item.Name
+    } catch {
+      Write-Warning "Could not restore temporary item: $($_.Exception.Message)" -WarningAction Continue
+    }
+  }
+  throw
+}
+
+Write-Host ("Task Complete! Renamed {0} {1}(s) to {2}case." -f $approved.Count, $TargetType.ToLowerInvariant(), $Mode.ToLowerInvariant()) -ForegroundColor Green

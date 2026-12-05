@@ -4,8 +4,15 @@ Use the [CLI reference](./README.md) to build a command. Use this playground to 
 
 After a successful run, append a case under a heading that names the goal and link it in the table of contents. Include the situation, OS and shell, command you ran, and result you observed. Redact credentials and private paths. If you ran only a preview, record what it showed, not what an actual run would change.
 
+<!-- omit from toc -->
 ## Table of contents
 
+- [Normalize video filenames recursively](#normalize-video-filenames-recursively)
+  - [Set the target directory](#set-the-target-directory)
+  - [Convert filename stems to uppercase](#convert-filename-stems-to-uppercase)
+  - [Replace hyphens and spaces](#replace-hyphens-and-spaces)
+  - [Results](#results)
+  - [Notes](#notes)
 - [Extract missing assets since a timestamp](#extract-missing-assets-since-a-timestamp)
 - [Normalize names in a sample directory](#normalize-names-in-a-sample-directory)
 - [Pad track numbers](#pad-track-numbers)
@@ -13,6 +20,107 @@ After a successful run, append a case under a heading that names the goal and li
 - [Find empty directory trees](#find-empty-directory-trees)
 - [Restore assets from an access-log path list](#restore-assets-from-an-access-log-path-list)
 - [Save a deployed site's link report](#save-a-deployed-sites-link-report)
+
+## Normalize video filenames recursively
+
+Use Windows PowerShell on Windows 10 to normalize video filenames in a directory and its subdirectories.
+
+The following operations were successfully applied:
+
+- Convert filename stems to uppercase.
+- Replace hyphens (`-`) with underscores (`_`).
+- Replace spaces with underscores (`_`).
+- Preserve file extensions and directory names.
+- Leave non-video files unchanged.
+
+Run the commands from the repository root.
+
+### Set the target directory
+
+```powershell
+$path = "C:\Example\Videos"
+```
+
+### Convert filename stems to uppercase
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-convert-filename-case.ps1 `
+    -Path $path `
+    -Mode Upper `
+    -FileType Video `
+    -Recurse `
+    -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-convert-filename-case.ps1 `
+    -Path $path `
+    -Mode Upper `
+    -FileType Video `
+    -Recurse
+```
+
+The script uses temporary filenames internally for two-pass renaming. Temporary filename references in the `-WhatIf` output are expected and do not indicate actual filesystem changes.
+
+### Replace hyphens and spaces
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-replace-filename-text.ps1 `
+    -Path $path `
+    -FileType Video `
+    -Recurse `
+    -Replace "-=_" `
+    -Replace " =_" `
+    -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-replace-filename-text.ps1 `
+    -Path $path `
+    -FileType Video `
+    -Recurse `
+    -Replace "-=_" `
+    -Replace " =_"
+```
+
+### Results
+
+Both rename operations completed successfully on Windows 10.
+
+Example transformations:
+
+| Before | After |
+|:-------|:------|
+| `sample-video.mp4` | `SAMPLE_VIDEO.mp4` |
+| `sample video.mkv` | `SAMPLE_VIDEO.mkv` |
+| `sample-video 1080p.mp4` | `SAMPLE_VIDEO_1080P.mp4` |
+| `sample.video-test.mov` | `SAMPLE.VIDEO_TEST.mov` |
+| `sample-image.jpg` | Unchanged |
+
+### Notes
+
+- `-FileType Video` limits processing to supported video extensions.
+- `-Recurse` includes files in subdirectories.
+- `-WhatIf` previews changes without renaming files.
+- Multiple replacement rules are applied in the specified order.
+- Consecutive spaces produce consecutive underscores.
+- Stop after any unexpected result before proceeding to the next operation.
+- The scripts do not provide automatic rollback.
+
+The current text replacement script applies rules to the entire filename,
+including the extension. Do not use `-Replace ".="` to remove periods,
+because it would also remove the extension separator.
+
+The `-ExcludeExtension` parameter is not currently supported.
+Removing periods from filename stems remains outside this verified case.
 
 ## Extract missing assets since a timestamp
 

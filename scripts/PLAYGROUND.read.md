@@ -7,13 +7,19 @@ After a successful run, append a case under a heading that names the goal and li
 <!-- omit from toc -->
 ## Table of contents
 
+- [Create and verify a directory manifest](#create-and-verify-a-directory-manifest)
+  - [Set the paths](#set-the-paths)
+  - [Create the manifest](#create-the-manifest)
+  - [Verify the directory](#verify-the-directory)
+  - [Results](#results)
+  - [Notes](#notes)
 - [Replace hyphens in immediate directory names](#replace-hyphens-in-immediate-directory-names)
 - [Normalize video filenames recursively](#normalize-video-filenames-recursively)
   - [Set the target directory](#set-the-target-directory)
   - [Convert filename stems to uppercase](#convert-filename-stems-to-uppercase)
   - [Replace hyphens and spaces](#replace-hyphens-and-spaces)
-  - [Results](#results)
-  - [Notes](#notes)
+  - [Results](#results-1)
+  - [Notes](#notes-1)
 - [Extract missing assets since a timestamp](#extract-missing-assets-since-a-timestamp)
 - [Normalize names in a sample directory](#normalize-names-in-a-sample-directory)
 - [Pad track numbers](#pad-track-numbers)
@@ -21,6 +27,84 @@ After a successful run, append a case under a heading that names the goal and li
 - [Find empty directory trees](#find-empty-directory-trees)
 - [Restore assets from an access-log path list](#restore-assets-from-an-access-log-path-list)
 - [Save a deployed site's link report](#save-a-deployed-sites-link-report)
+
+## Create and verify a directory manifest
+
+Use Windows PowerShell on Windows 10 to create a recursive directory manifest and verify file integrity against the saved baseline.
+
+Run the commands from the repository root.
+
+### Set the paths
+
+```powershell
+$path = "C:\Example\Directory"
+$manifestPath = "C:\Example\Directory-$(Get-Date -Format 'yyyyMMdd-HHmmss').manifest.json"
+```
+
+The timestamp includes the date, hours, minutes, and seconds to reduce filename conflicts when creating multiple manifests on the same day.
+
+### Create the manifest
+
+```powershell
+./scripts/powershell/directory-manifest.ps1 `
+    -Mode Create `
+    -Path $path `
+    -ManifestPath $manifestPath
+
+$LASTEXITCODE
+```
+
+### Verify the directory
+
+```powershell
+./scripts/powershell/directory-manifest.ps1 `
+    -Mode Verify `
+    -Path $path `
+    -ManifestPath $manifestPath
+
+$LASTEXITCODE
+```
+
+Reuse the original `$manifestPath` when verifying the directory.
+
+### Results
+
+Both manifest creation and verification completed successfully on Windows 10.
+
+| Metric                 | Result |
+|:-----------------------|-------:|
+| Files inventoried      | 3424   |
+| Excluded directories   | 2      |
+| Skipped items          | 0      |
+| Missing files          | 0      |
+| Unexpected files       | 0      |
+| Changed files          | 0      |
+| Timestamp-only changes | 0      |
+| Create exit code       | 0      |
+| Verify exit code       | 0      |
+
+Verification output:
+
+```text
+Summary: files=3424 missing=0 unexpected=0 changed=0 timestampOnly=0 skipped=0 excludedDirectories=2
+OK: regular file paths and contents match.
+```
+
+### Notes
+
+- Scanning is always recursive.
+- The default directory exclusion policy applies automatically.
+- Excluded directory subtrees are not scanned or hashed.
+- The manifest records relative file paths, file sizes, UTC modification timestamps, SHA-256 hashes, total file size, and effective exclusions.
+- Verification reuses the exclusions recorded in the manifest.
+- Existing manifests are never overwritten.
+- Store the manifest outside the target directory.
+- Verification is read-only and does not repair files.
+- Keep the directory contents stable during scanning.
+- Both creation and verification read every in-scope regular file in full.
+- See [Exclude directory names](./README.md#exclude-directory-names) for default exclusions and customization options.
+
+The successful run used the `yyyyMMdd` timestamp format. The examples above use the improved `yyyyMMdd-HHmmss` format, which has not yet been verified in a subsequent run.
 
 ## Replace hyphens in immediate directory names
 

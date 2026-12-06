@@ -1,9 +1,17 @@
 # Number immediate video files by modification time, then name.
 [CmdletBinding(SupportsShouldProcess = $true)]
-param([Parameter(Mandatory = $true)][string]$Path)
+param(
+  [Parameter(Mandatory = $true)][string]$Path,
+  [string[]]$ExcludeNames,
+  [switch]$NoDefaultExclusions
+)
+
+. (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+$exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
 $ErrorActionPreference = 'Stop'
 if (!(Test-Path -LiteralPath $Path -PathType Container)) { throw "Expected directory: $Path" }
+Assert-IncludedDirectory (Get-Item -LiteralPath $Path -Force) $exclusions
 $extensions = '.mp4','.mov','.mkv','.avi','.wmv','.flv','.webm','.m4v','.mpeg','.mpg','.3gp','.ts'
 $files = @(Get-ChildItem -LiteralPath $Path -File | Where-Object { $extensions -contains $_.Extension } |
   Sort-Object LastWriteTime, Name)

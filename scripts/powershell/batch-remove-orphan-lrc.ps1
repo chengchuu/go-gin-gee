@@ -7,8 +7,13 @@ param(
   [Parameter(Mandatory = $true)]
   [string]$Path,
 
-  [switch]$Recurse
+  [switch]$Recurse,
+  [string[]]$ExcludeNames,
+  [switch]$NoDefaultExclusions
 )
+
+. (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+$exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
 $ErrorActionPreference = 'Stop'
 $audioExtensions = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -24,6 +29,7 @@ if ($root.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
   throw "Use a real directory, not a directory link: $Path"
 }
 
+Assert-IncludedDirectory $root $exclusions
 $directories = [System.Collections.Generic.Queue[string]]::new()
 $directories.Enqueue($root.FullName)
 $orphans = [System.Collections.Generic.List[string]]::new()
@@ -34,7 +40,7 @@ while ($directories.Count -gt 0) {
   $audioNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
   foreach ($entry in $entries) {
     if ($entry.PSIsContainer) {
-      if ($Recurse -and !($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+      if ($Recurse -and !$exclusions.Contains($entry.Name) -and !($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
         $directories.Enqueue($entry.FullName)
       }
     } elseif ($audioExtensions.Contains($entry.Extension)) {

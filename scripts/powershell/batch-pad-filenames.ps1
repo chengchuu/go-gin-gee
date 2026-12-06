@@ -18,8 +18,13 @@ param(
   [ValidateScript({ $_ -notmatch '[<>:"/\\|?*\x00-\x1f]' })]
   [char]$PadChar = '0',
 
-  [switch]$Recurse
+  [switch]$Recurse,
+  [string[]]$ExcludeNames,
+  [switch]$NoDefaultExclusions
 )
+
+. (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+$exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
 $ErrorActionPreference = 'Stop'
 
@@ -28,7 +33,8 @@ try {
     throw "Path not found or not a directory: $Path"
   }
 
-  $files = @(Get-ChildItem -LiteralPath $Path -File -Recurse:$Recurse | Sort-Object FullName)
+  Assert-IncludedDirectory (Get-Item -LiteralPath $Path -Force) $exclusions
+  $files = @(Get-IncludedRenameItems $Path $exclusions 'File' $Recurse | Sort-Object FullName)
   $plan = @(
     foreach ($file in $files) {
       $index = $file.BaseName.IndexOf($Separator, [System.StringComparison]::Ordinal)

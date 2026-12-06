@@ -59,6 +59,7 @@ or use an existing application database for validation.
 
 ### Utility scripts
 
+- PowerShell filesystem utilities share [directory exclusions](./scripts/README.md#exclude-directory-names) via `scripts/powershell/lib/directory-exclusions.ps1`. Prune before traversal and preserve protected descendants during mutations. Manifest verification must use the baseline’s scope.
 - Use the [script CLI reference](./scripts/README.md) to select a command by task and runtime. Go commands live under `scripts/<tool>/` in the root Go module; TypeScript entry points are in `scripts/typescript/src/`; PowerShell and Bash utilities are in their respective language directories. These tools are outside the API request path.
 - When asked for a command, use the actual script parameters and the user's shell. Ask if the target or recursive scope is unclear. Show a supported preview first for renames or deletions; some scripts have no preview. A request for a command is not permission to execute it.
 - The [script playground](./scripts/PLAYGROUND.read.md) records worked cases, not the CLI contract. Add a case after a confirmed successful run, with its goal, shell/OS, redacted command, observed result, and table-of-contents link. Distinguish a successful preview from actual changes.

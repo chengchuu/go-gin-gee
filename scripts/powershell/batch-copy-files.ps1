@@ -4,8 +4,13 @@ param(
   [Parameter(Mandatory = $true)][string]$SourceRoot,
   [Parameter(Mandatory = $true)][string]$DestinationRoot,
   [Parameter(Mandatory = $true)][string]$FileList,
-  [switch]$Force
+  [switch]$Force,
+  [string[]]$ExcludeNames,
+  [switch]$NoDefaultExclusions
 )
+
+. (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+$exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
 $ErrorActionPreference = 'Stop'
 function Get-RootDirectory([string]$Path) {
@@ -16,17 +21,22 @@ function Get-RootDirectory([string]$Path) {
       throw "Use a directory path without links: $($parent.FullName)"
     }
   }
+  Assert-IncludedDirectory $dir $exclusions
   return $dir.FullName
 }
 
 function Resolve-AssetPath([string]$Root, [string[]]$Parts) {
   $path = $Root
   for ($i = 0; $i -lt $Parts.Count; $i++) {
+    if ($i -lt $Parts.Count - 1 -and $exclusions.Contains($Parts[$i])) { throw "Excluded directory in asset path: $($Parts -join '/')" }
     $path = [IO.Path]::Combine($path, $Parts[$i])
     try { $attributes = [IO.File]::GetAttributes($path) }
     catch [IO.FileNotFoundException] { continue }
     catch [IO.DirectoryNotFoundException] { continue }
     if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked path not allowed: $path" }
+    if ($i -eq $Parts.Count - 1 -and ($attributes -band [IO.FileAttributes]::Directory) -and $exclusions.Contains($Parts[$i])) {
+      throw "Excluded directory in asset path: $path"
+    }
     if ($i -lt $Parts.Count - 1 -and !($attributes -band [IO.FileAttributes]::Directory)) {
       throw "Not a directory: $path"
     }

@@ -63,7 +63,7 @@ Remove `-WhatIf` to apply the changes after reviewing the preview.
 
 Only the preview was confirmed successful. Actual renaming has not been verified.
 
-For explicit protection against other rename rules, see [Exclude directory names](./README.md#exclude-directory-names). The Windows 10 preview above did not use `-ExcludeNames`.
+This Windows 10 preview predates default subtree protection and did not use `-ExcludeNames`. For new runs, see [Exclude directory names](./README.md#exclude-directory-names) for the current defaults and overrides.
 
 ## Normalize video filenames recursively
 

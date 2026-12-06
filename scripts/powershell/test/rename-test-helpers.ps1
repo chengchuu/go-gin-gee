@@ -54,14 +54,14 @@ function Test-DirectoryExclusions {
     throw "Expected a hidden fixture."
   }
   $exclusions = ".GIT", ".vscode", "KEEP-ME", "hold-me", "HOLD-ME", "wild*", "literal[1]-name", "comma,name-here"
-  $expected = if ($Replace) { "rename_me", "wild_card", "child_name" } else { "RENAME-ME", "WILD-CARD", "CHILD-NAME" }
+  $expected = if ($Replace) { "rename_me", "wild_card" } else { "RENAME-ME", "WILD-CARD" }
 
   $quotedPath = $fixture.Replace("'", "''")
   $quotedScript = $ScriptPath.Replace("'", "''")
   $names = ($exclusions | ForEach-Object { "'$_'" }) -join ","
   $operation = if ($Replace) { "-Replace '-=_' -Replace '.=dot-'" } else { "-Mode Upper" }
   Assert-RenamePreview -Command "& '$quotedScript' -Path '$quotedPath' -TargetType Directory -ExcludeNames $names $operation" `
-    -OriginalNames @("rename-me", "wild-card") -FinalNames $expected[0..1] -TargetType Directory
+    -OriginalNames @("rename-me", "wild-card") -FinalNames $expected -TargetType Directory
   foreach ($name in $originalNames) { Assert-DirectoryHasName $fixture $name }
   Assert-DirectoryHasName $nested "child-name"
   if (@(Get-ChildItem -LiteralPath $fixture -Force).Count -ne $originalNames.Count) {
@@ -78,13 +78,12 @@ function Test-DirectoryExclusions {
   } else {
     & $ScriptPath -Path $fixture -TargetType Directory -ExcludeNames $exclusions -Mode Upper -Recurse
   }
-  foreach ($name in (@(".git", ".vscode", "keep-me", "hold-me", "literal[1]-name", "comma,name-here") + $expected[0..1])) {
+  foreach ($name in (@(".git", ".vscode", "keep-me", "hold-me", "literal[1]-name", "comma,name-here") + $expected)) {
     Assert-DirectoryHasName $fixture $name
   }
-  Assert-DirectoryHasName $nested $expected[2]
+  Assert-DirectoryHasName $nested "child-name"
   Assert-DirectoryHasName $Root "exclusions"
 
-  Assert-ExclusionError { & $ScriptPath -Path $fixture -ExcludeNames "keep-me" } '*requires -TargetType Directory*'
   Assert-ExclusionError { & $ScriptPath -Path $fixture -TargetType Directory -ExcludeNames @() } '*requires at least one*'
   foreach ($invalid in "", " ", ".", "..", "dir/child", "dir\child", "C:child") {
     Assert-ExclusionError { & $ScriptPath -Path $fixture -TargetType Directory -ExcludeNames @("keep-me", $invalid) } '*Invalid -ExcludeNames value*'

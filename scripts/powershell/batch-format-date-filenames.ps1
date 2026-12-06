@@ -26,8 +26,13 @@ param(
   [ValidateSet("File", "Directory")]
   [string]$TargetType = "File",
 
-  [switch]$Recurse
+  [switch]$Recurse,
+  [string[]]$ExcludeNames,
+  [switch]$NoDefaultExclusions
 )
+
+. (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+$exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
 [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -134,11 +139,12 @@ if (!(Test-Path -LiteralPath $Path -PathType Container)) {
 }
 
 $root = (Resolve-Path -LiteralPath $Path).Path
+Assert-IncludedDirectory (Get-Item -LiteralPath $root -Force) $exclusions
 if ($TargetType -eq "File") {
-  $items = Get-ChildItem -ErrorAction Stop -LiteralPath $root -File -Recurse:$Recurse |
+  $items = Get-IncludedRenameItems $root $exclusions 'File' $Recurse |
     Sort-Object FullName
 } else {
-  $items = Get-ChildItem -ErrorAction Stop -LiteralPath $root -Directory -Recurse:$Recurse |
+  $items = Get-IncludedRenameItems $root $exclusions 'Directory' $Recurse |
     Sort-Object FullName -Descending
 }
 
@@ -148,6 +154,8 @@ foreach ($item in $items) {
   if ($newName -ceq $item.Name) {
     continue
   }
+
+  if ($TargetType -eq 'Directory' -and (Test-ProtectedDescendant $item $exclusions)) { continue }
 
   $parentPath = if ($TargetType -eq "File") { $item.DirectoryName } else { $item.Parent.FullName }
   $targetPath = Join-Path $parentPath $newName

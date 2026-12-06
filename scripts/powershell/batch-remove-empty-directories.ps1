@@ -9,8 +9,13 @@ param(
   [switch]$Recurse,
   [switch]$IncludePlaceholderFiles,
   [switch]$IncludeEmptySubtrees,
-  [switch]$Delete
+  [switch]$Delete,
+  [string[]]$ExcludeNames,
+  [switch]$NoDefaultExclusions
 )
+
+. (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+$exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
 $ErrorActionPreference = 'Stop'
 
@@ -31,6 +36,7 @@ try {
   }
 
   $root = Get-RealDirectory $Path
+  Assert-IncludedDirectory $root $exclusions
   $rootNode = [pscustomobject]@{ Path = $root.FullName; Parent = $null; Eligible = $false; Blocked = $false }
   $pending = [System.Collections.Generic.Queue[object]]::new()
   $scanned = [System.Collections.Generic.List[object]]::new()
@@ -46,6 +52,7 @@ try {
       if ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
         $node.Eligible = $false
       } elseif ($entry -is [System.IO.DirectoryInfo]) {
+        if ($exclusions.Contains($entry.Name)) { $node.Eligible = $false; continue }
         if ($Recurse -or $isRoot) {
           $pending.Enqueue([pscustomobject]@{
             Path = $entry.FullName

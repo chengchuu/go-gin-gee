@@ -54,6 +54,8 @@ See the [TypeScript setup and input formats](./typescript/README.md) for install
 
 Run these commands in PowerShell. Use `pwsh` for PowerShell 7 or `powershell.exe` for Windows PowerShell. The [playground](./PLAYGROUND.read.md) includes Windows 10 command lines. From outside a PowerShell session, invoke the script with `pwsh -NoProfile -File` or, on Windows 10, `powershell.exe -NoProfile -File`, followed by the script path and its arguments.
 
+All nine utilities protect [excluded directory names](#exclude-directory-names) by default. Keep `powershell/lib/directory-exclusions.ps1` alongside the scripts in its `lib` directory when copying tools elsewhere.
+
 For case conversion, text replacement, date formatting, prefix padding, and both cleanup tools, `-Path` is a required directory and `-Recurse` is optional (off by default). Supply switches by name, without a value. Video numbering only processes immediate files; asset copying uses an explicit path list.
 
 Case conversion and text replacement check for collisions before making changes, including in previews. `-WhatIf` shows one original-to-final operation per item without renaming anything. `-Confirm` asks once per logical rename; declined items are not renamed.
@@ -89,13 +91,15 @@ Use [directory-manifest.ps1](./powershell/directory-manifest.ps1) to record a di
 ./scripts/powershell/directory-manifest.ps1 -Mode Verify -Path "./Restored/Photos" -ManifestPath "./Photos.manifest.json"
 ```
 
-- **Create:** Without `-ManifestPath`, creates a sibling named `<directory>-yyyyMMdd.manifest.json` using the local date. An explicit output needs an existing parent directory outside the scanned tree. Existing baselines are never overwritten. A failed scan does not publish a partial manifest.
-- **Contents:** Version 1 UTF-8 JSON stores an ordinally sorted `files` array. Each entry has `path` (including filename, relative to the root, with a `./` prefix and `/` separators), `sizeBytes`, `modifiedUtc`, and `sha256`. Scanning is always recursive and includes hidden regular files. Links, junctions, and special files are reported as skipped, never followed or hashed. Empty directories, permissions, and file contents are not stored.
+- **Create:** Without `-ManifestPath`, creates a sibling named `<directory>-yyyyMMdd.manifest.json` using the local date. Keep the manifest in an existing, non-excluded directory outside the scanned tree. Existing baselines are never overwritten. A failed scan does not publish a partial manifest.
+- **Contents:** Version 2 UTF-8 JSON records the effective `excludeNames` array and stores an ordinally sorted `files` array. Each entry has `path` (including filename, relative to the root, with a `./` prefix and `/` separators), `sizeBytes`, `modifiedUtc`, and `sha256`. Scanning is always recursive and includes hidden regular files outside excluded subtrees. Links, junctions, and special files are reported as skipped, never followed or hashed. Empty directories, permissions, and file contents are not stored.
 - **Total size:** New manifests include `totalSizeBytes`, the integer sum of the listed files’ logical sizes, not allocated disk space. An empty inventory totals zero; hard-linked files count once per listed path. Version 1 baselines without this field still verify. An invalid or inconsistent total makes the baseline invalid (exit 2).
 - **Verify:** Requires an explicit baseline; writes no files and performs no repairs. Missing, unexpected, and content-changed files fail the check. A timestamp-only change is informational. A rename appears as one missing and one unexpected path. Exact spelling matters.
-- **Exit codes:** `0` = baseline created or regular files match; `1` = differences; `2` = incomplete operation (for example, invalid manifest, unreadable file, or a detected change during hashing). Read `$LASTEXITCODE` immediately after the command. Skips are counted separately.
+- **Exit codes:** `0` = baseline created or regular files match; `1` = differences; `2` = incomplete operation (for example, invalid manifest, unreadable file, or a detected change during hashing). Read `$LASTEXITCODE` immediately after the command. `excludedDirectories` counts pruned subtree roots; `skipped` counts encountered links and special files.
 
-Both modes read every regular file in full. Scan a quiet tree: this is not a filesystem snapshot, disk-health test, or backup. Keep a trusted copy of the baseline separately if tampering is a concern.
+Verification uses the baseline’s recorded exclusions. Version 1 has no exclusions, even for directories protected by today’s defaults. If you specify either exclusion parameter during verification, the effective set must match the baseline or verification exits with `2`.
+
+Both modes read every in-scope regular file in full. Scan a quiet tree: this is not a filesystem snapshot, disk-health test, or backup. Keep a trusted copy of the baseline separately if tampering is a concern.
 
 **Tests:** Select a matching `test-*.ps1` in the [test directory](./powershell/test/) and run it, for example `pwsh -NoProfile -File scripts/powershell/test/test-batch-pad-filenames.ps1`.
 
@@ -114,23 +118,25 @@ Both case conversion and text replacement accept `-FileType All|Video|Image|Audi
 
 ### Exclude directory names
 
-Both case conversion and text replacement accept `-ExcludeNames` with `-TargetType Directory`. The list matches exact original directory names case-insensitively, with no wildcard expansion. Hidden and visible directories are protected, and an excluded directory can still block a rename if it occupies the destination. Omitting the parameter leaves the default behavior unchanged.
+All nine PowerShell utilities above share these defaults: `.git`, `.svn`, `.hg`, `.bzr`, `.jj`, `.sl`, `.vscode`, `.idea`, `.vs`, and `node_modules`.
 
-Pass a PowerShell array such as `-ExcludeNames '.git','.vscode'`; quoting the whole list passes one name containing a comma. Run these commands inside PowerShell (or use the engine's `-Command` option), since `-File` cannot pass a native array. Empty lists, blank names, paths, `.`, and `..` are rejected. Duplicate names are accepted. File mode rejects the parameter.
+| Arguments | Directories excluded |
+|:---|:---|
+| Neither | Defaults |
+| `-ExcludeNames 'dist','build'` | Defaults plus `dist` and `build` |
+| `-NoDefaultExclusions` | None |
+| `-NoDefaultExclusions -ExcludeNames 'dist'` | Only `dist` |
 
-With `-Recurse`, descendants reachable under the normal traversal rules can still be renamed even if their parent name is excluded. Omit `-Recurse` to process immediate children only. The target directory itself is never renamed.
+Matching uses the exact original directory name, case-insensitively, at any depth. Hidden and visible directories are equally protected; wildcards are literal. A file with the same name remains eligible. Pass multiple names as a native PowerShell array, not a single comma-separated string. Use a PowerShell session or `-Command` for arrays. Duplicate names are ignored; empty lists, blank names, paths, `.`, and `..` are invalid.
+
+Preview and execution both reject a root at or below an excluded directory. Neither enters an excluded subtree. Directory rename and cleanup preserve ancestors of protected directories, even when only immediate children are candidates. An occupied rename destination still blocks the operation. Copy rejects a protected source or destination root, or a listed path containing a protected directory component, before copying **any** files. Video numbering still processes immediate files only.
+
+Previously, case conversion and text replacement accepted exclusions only in directory mode and could rename descendants of excluded directories. Exclusions now protect whole subtrees in both modes. To inventory everything for a new baseline, explicitly disable the defaults; verification reuses that decision.
 
 ```powershell
-$path = "C:\Example\Directories"
-$excluded = '.git', '.vscode'
-
-# Preview, then apply case conversion after reviewing the output.
-./scripts/powershell/batch-convert-filename-case.ps1 -Path $path -TargetType Directory -Mode Upper -ExcludeNames $excluded -WhatIf
-./scripts/powershell/batch-convert-filename-case.ps1 -Path $path -TargetType Directory -Mode Upper -ExcludeNames $excluded
-
-# Preview text replacement against the current names, then apply it.
-./scripts/powershell/batch-replace-filename-text.ps1 -Path $path -TargetType Directory -ExcludeNames $excluded -Replace "-=_" -WhatIf
-./scripts/powershell/batch-replace-filename-text.ps1 -Path $path -TargetType Directory -ExcludeNames $excluded -Replace "-=_"
+./scripts/powershell/batch-replace-filename-text.ps1 -Path './sample' -Recurse -ExcludeNames 'dist','build' -Replace '-=_' -WhatIf
+./scripts/powershell/directory-manifest.ps1 -Mode Create -Path './sample' -ManifestPath './sample.json' -NoDefaultExclusions
+./scripts/powershell/directory-manifest.ps1 -Mode Verify -Path './sample' -ManifestPath './sample.json'
 ```
 
 ## Bash

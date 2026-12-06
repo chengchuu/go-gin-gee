@@ -30,9 +30,12 @@ param(
   [switch]$IncludeExtension,
 
   [switch]$Recurse,
-
-  [string[]]$ExcludeNames
+  [string[]]$ExcludeNames,
+  [switch]$NoDefaultExclusions
 )
+
+. (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+$exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
 [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -170,30 +173,14 @@ function Test-SameFilesystemPath {
   return ($LASTEXITCODE -eq 0 -and $leftIdentity -eq $rightIdentity)
 }
 
-$hasExclusions = $PSBoundParameters.ContainsKey("ExcludeNames")
-if ($hasExclusions) {
-  $excludedNamesSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-  if ($TargetType -ne "Directory") {
-    throw "-ExcludeNames requires -TargetType Directory."
-  }
-  if ($ExcludeNames.Count -eq 0) {
-    throw "-ExcludeNames requires at least one directory name."
-  }
-  foreach ($name in $ExcludeNames) {
-    if ([string]::IsNullOrWhiteSpace($name) -or $name -in ".", ".." -or $name -match '[/\\\x00]|^[a-zA-Z]:') {
-      throw "Invalid -ExcludeNames value '$name'. Supply a directory name, not a path."
-    }
-    $null = $excludedNamesSet.Add($name)
-  }
-}
-
 if (!(Test-Path -LiteralPath $Path -PathType Container)) {
   throw "Path not found or not a directory: $Path"
 }
 
 $root = (Resolve-Path -LiteralPath $Path).Path
+Assert-IncludedDirectory (Get-Item -LiteralPath $root -Force) $exclusions
 if ($TargetType -eq "File") {
-  $items = Get-ChildItem -LiteralPath $root -File -Recurse:$Recurse |
+  $items = Get-IncludedRenameItems $root $exclusions 'File' $Recurse |
     Sort-Object FullName
   $presetExtensions = Get-PresetExtensions -FileType $FileType
   if ($presetExtensions.Count -gt 0) {
@@ -201,16 +188,12 @@ if ($TargetType -eq "File") {
       Where-Object { $presetExtensions -contains $_.Extension.TrimStart(".").ToLowerInvariant() }
   }
 } else {
-  $items = Get-ChildItem -LiteralPath $root -Directory -Recurse:$Recurse |
+  $items = Get-IncludedRenameItems $root $exclusions 'Directory' $Recurse |
     Sort-Object FullName -Descending
 }
 
 $renamePlan = @()
 foreach ($item in $items) {
-  if ($hasExclusions -and $excludedNamesSet.Contains($item.Name)) {
-    continue
-  }
-
   $newName = if ($TargetType -eq "File") {
     Convert-FileNameCase -Item $item -Mode $Mode -IncludeExtension:$IncludeExtension
   } else {
@@ -219,6 +202,8 @@ foreach ($item in $items) {
   if ([string]::Equals($newName, $item.Name, [System.StringComparison]::Ordinal)) {
     continue
   }
+
+  if ($TargetType -eq 'Directory' -and (Test-ProtectedDescendant $item $exclusions)) { continue }
 
   $parentPath = if ($TargetType -eq "File") { $item.DirectoryName } else { $item.Parent.FullName }
   $targetPath = Join-Path $parentPath $newName

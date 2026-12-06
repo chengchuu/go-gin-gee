@@ -71,6 +71,12 @@ try {
   if ((Invoke-Check Verify 1) -notmatch 'missing=1 unexpected=1 changed=1') { throw 'Wrong difference categories' }
   if ([IO.File]::ReadAllText($manifest) -cne $original) { throw 'Baseline was overwritten' }
   $invalid = Join-Path $fixture.FullName 'invalid.json'
+  foreach ($scope in 'null','"album"','[null]','[1]','["../album"]','["ALBUM"]') {
+    # The final scope is valid by itself, but contradicts the stored album entry.
+    $bad = $original -replace '("excludeNames"\s*:\s*)\[[^\]]*\]', ('${1}' + $scope)
+    [IO.File]::WriteAllText($invalid, $bad)
+    $null = Invoke-Check Verify 2 $invalid
+  }
   foreach ($badTotal in '4','"5"','null','5.5') {
     [IO.File]::WriteAllText($invalid, ($original -replace '("totalSizeBytes"\s*:\s*)5', ('${1}' + $badTotal)))
     $null = Invoke-Check Verify 2 $invalid

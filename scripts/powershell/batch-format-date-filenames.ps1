@@ -74,6 +74,25 @@ function New-TemporaryFileName {
   return $name
 }
 
+function Invoke-RenameStep {
+  param($Entry, [string]$Source, [string]$Destination)
+
+  try {
+    Rename-Item -LiteralPath $Source -NewName $Destination -ErrorAction Stop -Confirm:$false -WhatIf:$false
+  } catch {
+    $destinationPath = Join-Path $Entry.ParentPath $Destination
+    throw "Rename failed: '$Source' -> '$destinationPath' (original: '$($Entry.Item.FullName)', final: '$($Entry.TargetPath)'). $($_.Exception.Message)"
+  }
+}
+
+function Complete-PlannedRename {
+  param($Entry)
+
+  Invoke-RenameStep -Entry $Entry -Source $Entry.TempPath -Destination $Entry.NewName
+  $Entry.TempPath = $null
+  Write-Host ("Renamed: {0} -> {1}" -f $Entry.Item.Name, $Entry.NewName)
+}
+
 function Test-SameFilesystemPath {
   param(
     [Parameter(Mandatory = $true)]
@@ -116,10 +135,10 @@ if (!(Test-Path -LiteralPath $Path -PathType Container)) {
 
 $root = (Resolve-Path -LiteralPath $Path).Path
 if ($TargetType -eq "File") {
-  $items = Get-ChildItem -LiteralPath $root -File -Recurse:$Recurse |
+  $items = Get-ChildItem -ErrorAction Stop -LiteralPath $root -File -Recurse:$Recurse |
     Sort-Object FullName
 } else {
-  $items = Get-ChildItem -LiteralPath $root -Directory -Recurse:$Recurse |
+  $items = Get-ChildItem -ErrorAction Stop -LiteralPath $root -Directory -Recurse:$Recurse |
     Sort-Object FullName -Descending
 }
 
@@ -135,7 +154,7 @@ foreach ($item in $items) {
   $renamePlan += [pscustomobject]@{
     Item       = $item
     ParentPath = $parentPath
-    TempName   = New-TemporaryFileName -Directory $parentPath
+    TempPath   = $null
     NewName    = $newName
     TargetPath = $targetPath
   }
@@ -162,43 +181,56 @@ if ($collisions.Count -gt 0) {
 }
 
 foreach ($item in $renamePlan) {
-  $existingTarget = Get-Item -LiteralPath $item.TargetPath -ErrorAction SilentlyContinue
+  $existingTarget = Get-Item -LiteralPath $item.TargetPath -Force -ErrorAction SilentlyContinue
   if ($null -ne $existingTarget -and !(Test-SameFilesystemPath -Left $existingTarget.FullName -Right $item.Item.FullName)) {
     Write-Error ("Target already exists, skipping all renames: {0}" -f $item.TargetPath)
     exit 1
   }
 }
 
-if ($TargetType -eq "File") {
+$approved = @(
   foreach ($item in $renamePlan) {
-    if ($PSCmdlet.ShouldProcess($item.Item.FullName, "Rename to temporary name $($item.TempName)")) {
-      Rename-Item -LiteralPath $item.Item.FullName -NewName $item.TempName
+    if ($PSCmdlet.ShouldProcess($item.Item.FullName, "Rename to $($item.NewName)")) {
+      $item
     }
   }
-
-  foreach ($item in $renamePlan) {
-    $tempPath = Join-Path $item.ParentPath $item.TempName
-    if ($PSCmdlet.ShouldProcess($tempPath, "Rename to $($item.NewName)")) {
-      Rename-Item -LiteralPath $tempPath -NewName $item.NewName
-      Write-Host ("Renamed: {0} -> {1}" -f $item.Item.Name, $item.NewName)
-    }
-  }
-} else {
-  foreach ($item in $renamePlan) {
-    if ($PSCmdlet.ShouldProcess($item.Item.FullName, "Rename to temporary name $($item.TempName)")) {
-      Rename-Item -LiteralPath $item.Item.FullName -NewName $item.TempName
-    }
-
-    $tempPath = Join-Path $item.ParentPath $item.TempName
-    if ($PSCmdlet.ShouldProcess($tempPath, "Rename to $($item.NewName)")) {
-      Rename-Item -LiteralPath $tempPath -NewName $item.NewName
-      Write-Host ("Renamed: {0} -> {1}" -f $item.Item.Name, $item.NewName)
-    }
-  }
-}
+)
 
 if ($WhatIfPreference) {
   Write-Host ("Preview Complete! Would rename {0} {1}(s)." -f $renamePlan.Count, $TargetType.ToLowerInvariant()) -ForegroundColor Yellow
-} else {
-  Write-Host ("Task Complete! Renamed {0} {1}(s)." -f $renamePlan.Count, $TargetType.ToLowerInvariant()) -ForegroundColor Green
+  return
 }
+
+# Stage files before finalizing them. Finalize directories deepest first so
+# renaming a parent cannot invalidate the original paths of its descendants.
+try {
+  foreach ($item in $approved) {
+    $tempName = New-TemporaryFileName -Directory $item.ParentPath
+    $tempPath = Join-Path $item.ParentPath $tempName
+    Invoke-RenameStep -Entry $item -Source $item.Item.FullName -Destination $tempName
+    $item.TempPath = $tempPath
+    if ($TargetType -eq "Directory") {
+      Complete-PlannedRename -Entry $item
+    }
+  }
+  if ($TargetType -eq "File") {
+    foreach ($item in $approved) {
+      Complete-PlannedRename -Entry $item
+    }
+  }
+} catch {
+  foreach ($item in $approved) {
+    if ($null -eq $item.TempPath) {
+      continue
+    }
+
+    try {
+      Invoke-RenameStep -Entry $item -Source $item.TempPath -Destination $item.Item.Name
+    } catch {
+      Write-Warning "Could not restore temporary item: $($_.Exception.Message)" -WarningAction Continue
+    }
+  }
+  throw
+}
+
+Write-Host ("Task Complete! Renamed {0} {1}(s)." -f $approved.Count, $TargetType.ToLowerInvariant()) -ForegroundColor Green

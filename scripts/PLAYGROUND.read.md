@@ -327,10 +327,10 @@ Decode and deduplicate the paths. This writes or replaces `log/out-asset.log`:
 go run ./scripts/dedupe-decode -in log/in-asset.log -out log/out-asset.log
 ```
 
-Inspect the list before copying. Every entry must identify a file under the intended source tree; reject drive-qualified paths and parent-directory segments. On Windows, review the hard-coded list, source, and destination in [batch-copy-files.ps1](./powershell/batch-copy-files.ps1). It has no dry run and overwrites files. Point it at a disposable destination first, then run it and compare the copied paths with your list:
+Inspect the list before copying. Choose existing source and destination directories and preview the relative paths with [batch-copy-files.ps1](./powershell/batch-copy-files.ps1). If a target exists, leave it untouched unless you intend to replace it; preview again with `-Force` for that case. Remove `-WhatIf` only after reviewing the preview, then compare the copied paths with your list.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\powershell\batch-copy-files.ps1"
+powershell.exe -NoProfile -File ".\scripts\powershell\batch-copy-files.ps1" -SourceRoot "<source>" -DestinationRoot "<destination>" -FileList ".\log\out-asset.log" -WhatIf
 ```
 
 ## Save a deployed site's link report

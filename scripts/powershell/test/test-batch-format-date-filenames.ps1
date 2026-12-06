@@ -132,6 +132,23 @@ try {
   Assert-DirectoryHasName -Directory $collisionRoot -Name "25_0721.md"
   Assert-DirectoryDoesNotHaveName -Directory $collisionRoot -Name "20250721.md"
 
+  . (Join-Path $PSScriptRoot "rename-test-helpers.ps1")
+  $original = "25-0101.md", "25-0102.md"
+  $final = "20250101.md", "20250102.md"
+  foreach ($scenario in "confirm", "finalize", "restore") {
+    $fixture = New-Item -ItemType Directory -Path (Join-Path $testRoot $scenario)
+    foreach ($name in $original) { New-Item -ItemType File -Path (Join-Path $fixture.FullName $name) | Out-Null }
+    if ($scenario -eq "confirm") {
+      Assert-RenamePreview -Arguments @($scriptPath, "-Path", $fixture.FullName) -OriginalNames $original -FinalNames $final
+      Assert-RenameConfirmation -Arguments @($scriptPath, "-Path", $fixture.FullName) -FinalNames $final
+      Assert-DirectoryHasName $fixture.FullName $original[0]
+      Assert-DirectoryHasName $fixture.FullName $final[1]
+    } else {
+      $expected = if ($scenario -eq "restore") { $final[0] } else { $final[0]; $original[1] }
+      Assert-RenameFailure -Directory $fixture.FullName -Original $original -Final $final -Expected $expected `
+        -Invoke { & $scriptPath -Path $fixture.FullName } -FailAt 4 -BlockRestore:($scenario -eq "restore")
+    }
+  }
   Write-Host "All regression checks passed." -ForegroundColor Green
 } finally {
   if (Test-Path -LiteralPath $testRoot) {

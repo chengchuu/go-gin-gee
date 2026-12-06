@@ -7,6 +7,13 @@ After a successful run, append a case under a heading that names the goal and li
 <!-- omit from toc -->
 ## Table of contents
 
+- [Normalize image filenames recursively](#normalize-image-filenames-recursively)
+  - [Set the image directory](#set-the-image-directory)
+  - [Convert image filename stems to uppercase](#convert-image-filename-stems-to-uppercase)
+  - [Normalize separators and abbreviate common names](#normalize-separators-and-abbreviate-common-names)
+  - [Verify consecutive underscores](#verify-consecutive-underscores)
+  - [Image normalization results](#image-normalization-results)
+  - [Image normalization notes](#image-normalization-notes)
 - [Normalize audio filenames recursively](#normalize-audio-filenames-recursively)
   - [Set the target directory](#set-the-target-directory)
   - [Convert filename stems to uppercase](#convert-filename-stems-to-uppercase)
@@ -34,6 +41,190 @@ After a successful run, append a case under a heading that names the goal and li
 - [Find empty directory trees](#find-empty-directory-trees)
 - [Restore assets from an access-log path list](#restore-assets-from-an-access-log-path-list)
 - [Save a deployed site's link report](#save-a-deployed-sites-link-report)
+
+## Normalize image filenames recursively
+
+Use Windows PowerShell on Windows 10 to normalize image filenames in a directory and its subdirectories.
+
+The following operations were successfully applied:
+
+- Convert filename stems to uppercase.
+- Replace hyphens (`-`) with underscores (`_`).
+- Replace spaces (` `) with underscores (`_`).
+- Replace opening parentheses (`(`) with underscores (`_`).
+- Replace closing parentheses (`)`) with underscores (`_`).
+- Abbreviate selected filename substrings.
+- Verify that no consecutive underscores remain.
+- Preserve original file extensions and directory names.
+- Leave non-image files unchanged.
+- Respect the default directory exclusion policy.
+
+Run the commands from the repository root.
+
+### Set the image directory
+
+```powershell
+$path = "C:\Example\Images"
+```
+
+### Convert image filename stems to uppercase
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-convert-filename-case.ps1 `
+    -Path $path `
+    -Mode Upper `
+    -FileType Image `
+    -Recurse `
+    -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-convert-filename-case.ps1 `
+    -Path $path `
+    -Mode Upper `
+    -FileType Image `
+    -Recurse
+```
+
+### Normalize separators and abbreviate common names
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-replace-filename-text.ps1 `
+    -Path $path `
+    -FileType Image `
+    -Recurse `
+    -ExcludeExtension `
+    -Replace "-=_" `
+    -Replace " =_" `
+    -Replace "(=_" `
+    -Replace ")=_" `
+    -Replace "SCREENSHOT=S" `
+    -Replace "PHOTO=P" `
+    -Replace "ALPHA=A" `
+    -Replace "BETA=B" `
+    -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-replace-filename-text.ps1 `
+    -Path $path `
+    -FileType Image `
+    -Recurse `
+    -ExcludeExtension `
+    -Replace "-=_" `
+    -Replace " =_" `
+    -Replace "(=_" `
+    -Replace ")=_" `
+    -Replace "SCREENSHOT=S" `
+    -Replace "PHOTO=P" `
+    -Replace "ALPHA=A" `
+    -Replace "BETA=B"
+```
+
+Replacement rules are applied sequentially in the specified order.
+
+### Verify consecutive underscores
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-replace-filename-text.ps1 `
+    -Path $path `
+    -FileType Image `
+    -Recurse `
+    -ExcludeExtension `
+    -Replace "__=_" `
+    -WhatIf
+```
+
+If the preview identifies remaining consecutive underscores, apply the replacement:
+
+```powershell
+./scripts/powershell/batch-replace-filename-text.ps1 `
+    -Path $path `
+    -FileType Image `
+    -Recurse `
+    -ExcludeExtension `
+    -Replace "__=_"
+```
+
+Repeat the preview and apply commands as necessary until the preview reports:
+
+```text
+No file names need changes.
+```
+
+In the verified case, the final preview reported no remaining consecutive underscores, so no additional cleanup execution was necessary at that stage.
+
+### Image normalization results
+
+The uppercase conversion and text replacement operations completed successfully on Windows 10.
+
+The original text replacement batch renamed 967 files. That execution included additional project-specific abbreviation rules that have been omitted from this reusable example.
+
+Actual execution output:
+
+```text
+Task Complete! Renamed 967 file(s).
+```
+
+Final underscore verification output:
+
+```text
+No file names need changes.
+```
+
+| Operation | Result |
+|:----------|:-------|
+| Uppercase conversion | Successful |
+| Separator normalization | Successful |
+| Custom abbreviation rules | Successful |
+| Original text replacement batch | 967 files renamed |
+| Final underscore preview | 0 files requiring changes |
+
+Example transformations using synthetic filenames:
+
+| Before | Expected after |
+|:-------|:---------------|
+| `alpha-20240708-0936-61.jpg` | `A_20240708_0936_61.jpg` |
+| `2021-03-01 015043.jpg` | `2021_03_01_015043.jpg` |
+| `screenshot 001.png` | `S_001.png` |
+| `photo_123456_Y.jpg` | `P_123456_Y.jpg` |
+| `beta-001.webp` | `B_001.webp` |
+| `sample(1).png` | `SAMPLE_1_.png` |
+| `sample___image.jpg` | `SAMPLE_IMAGE.jpg` |
+| `sample-audio.mp3` | Unchanged |
+
+### Image normalization notes
+
+- `-FileType Image` selects files by their supported image extensions, case-insensitively.
+- Supported extensions include `jpg`, `jpeg`, `png`, `gif`, `webp`, `bmp`, `tif`, `tiff`, `heic`, `heif`, `svg`, and `avif`.
+- `-Recurse` includes files in non-excluded subdirectories.
+- `-WhatIf` previews changes without renaming files.
+- `-ExcludeExtension` preserves the original file extension, including its period and case.
+- Case conversion affects English letters without modifying Chinese characters.
+- Uppercase conversion must precede the abbreviation rules because text replacement is case-sensitive.
+- Text replacement is literal substring matching, not whole-word or regular expression matching.
+- Review abbreviation rules carefully because they may also modify parts of longer words.
+- Internal periods remain unchanged.
+- Leading and trailing underscores are not removed.
+- Consecutive underscores may require multiple replacement passes.
+- Stop after any unexpected result before proceeding to the next operation.
+- The default directory exclusion policy protects excluded subtrees automatically. See [Exclude directory names](./README.md#exclude-directory-names).
+- The scripts check for destination collisions before renaming, including during previews.
+- The scripts attempt to restore unfinished renames after a caught error. Completed renames are not undone.
+- Renaming files changes their relative paths and can cause verification against an earlier directory manifest to report missing and unexpected files.
+- Preserve previous manifests and create a new timestamped baseline after completing filename normalization if needed.
+
+The original filename normalization commands and final underscore verification were confirmed successful. The examples above retain a reduced set of replacement rules for general reuse. This reduced command has not been independently executed. File-content integrity verification was not part of this verified case.
 
 ## Normalize audio filenames recursively
 

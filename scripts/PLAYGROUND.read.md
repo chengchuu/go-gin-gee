@@ -7,19 +7,26 @@ After a successful run, append a case under a heading that names the goal and li
 <!-- omit from toc -->
 ## Table of contents
 
+- [Normalize audio filenames recursively](#normalize-audio-filenames-recursively)
+  - [Set the target directory](#set-the-target-directory)
+  - [Convert filename stems to uppercase](#convert-filename-stems-to-uppercase)
+  - [Replace hyphens, spaces, and parentheses](#replace-hyphens-spaces-and-parentheses)
+  - [Collapse consecutive underscores](#collapse-consecutive-underscores)
+  - [Results](#results)
+  - [Notes](#notes)
 - [Create and verify a directory manifest](#create-and-verify-a-directory-manifest)
   - [Set the paths](#set-the-paths)
   - [Create the manifest](#create-the-manifest)
   - [Verify the directory](#verify-the-directory)
-  - [Results](#results)
-  - [Notes](#notes)
-- [Replace hyphens in immediate directory names](#replace-hyphens-in-immediate-directory-names)
-- [Normalize video filenames recursively](#normalize-video-filenames-recursively)
-  - [Set the target directory](#set-the-target-directory)
-  - [Convert filename stems to uppercase](#convert-filename-stems-to-uppercase)
-  - [Replace hyphens and spaces](#replace-hyphens-and-spaces)
   - [Results](#results-1)
   - [Notes](#notes-1)
+- [Replace hyphens in immediate directory names](#replace-hyphens-in-immediate-directory-names)
+- [Normalize video filenames recursively](#normalize-video-filenames-recursively)
+  - [Set the target directory](#set-the-target-directory-1)
+  - [Convert filename stems to uppercase](#convert-filename-stems-to-uppercase-1)
+  - [Replace hyphens and spaces](#replace-hyphens-and-spaces)
+  - [Results](#results-2)
+  - [Notes](#notes-2)
 - [Extract missing assets since a timestamp](#extract-missing-assets-since-a-timestamp)
 - [Normalize names in a sample directory](#normalize-names-in-a-sample-directory)
 - [Pad track numbers](#pad-track-numbers)
@@ -27,6 +34,179 @@ After a successful run, append a case under a heading that names the goal and li
 - [Find empty directory trees](#find-empty-directory-trees)
 - [Restore assets from an access-log path list](#restore-assets-from-an-access-log-path-list)
 - [Save a deployed site's link report](#save-a-deployed-sites-link-report)
+
+## Normalize audio filenames recursively
+
+Use Windows PowerShell on Windows 10 to normalize audio filenames in a directory and its subdirectories.
+
+The following operations were successfully applied:
+
+- Convert filename stems to uppercase.
+- Replace hyphens (`-`) with underscores (`_`).
+- Replace spaces (` `) with underscores (`_`).
+- Replace opening parentheses (`(`) with underscores (`_`).
+- Replace closing parentheses (`)`) with underscores (`_`).
+- Collapse consecutive underscores into a single underscore.
+- Preserve original file extensions and directory names.
+- Leave non-audio files unchanged.
+- Respect the default directory exclusion policy.
+
+Run the commands from the repository root.
+
+### Set the target directory
+
+```powershell
+$path = "C:\Example\Audios"
+```
+
+### Convert filename stems to uppercase
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-convert-filename-case.ps1 `
+    -Path $path `
+    -Mode Upper `
+    -FileType Audio `
+    -Recurse `
+    -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-convert-filename-case.ps1 `
+    -Path $path `
+    -Mode Upper `
+    -FileType Audio `
+    -Recurse
+```
+
+### Replace hyphens, spaces, and parentheses
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-replace-filename-text.ps1 `
+    -Path $path `
+    -FileType Audio `
+    -Recurse `
+    -ExcludeExtension `
+    -Replace "-=_" `
+    -Replace " =_" `
+    -Replace "(=_" `
+    -Replace ")=_" `
+    -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-replace-filename-text.ps1 `
+    -Path $path `
+    -FileType Audio `
+    -Recurse `
+    -ExcludeExtension `
+    -Replace "-=_" `
+    -Replace " =_" `
+    -Replace "(=_" `
+    -Replace ")=_"
+```
+
+### Collapse consecutive underscores
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-replace-filename-text.ps1 `
+    -Path $path `
+    -FileType Audio `
+    -Recurse `
+    -ExcludeExtension `
+    -Replace "__=_" `
+    -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-replace-filename-text.ps1 `
+    -Path $path `
+    -FileType Audio `
+    -Recurse `
+    -ExcludeExtension `
+    -Replace "__=_"
+```
+
+Repeat the preview and apply commands as necessary until the preview reports:
+
+```text
+No file names need changes.
+```
+
+A single literal replacement pass does not necessarily collapse all consecutive underscores.
+
+For example:
+
+```text
+A_____B
+A___B
+A__B
+A_B
+```
+
+### Results
+
+All three normalization operations completed successfully on Windows 10.
+
+Example transformations using synthetic filenames:
+
+| Before | After |
+|:-------|:------|
+| `sample_20220903_44kHz_VBR_v01.aac` | `SAMPLE_20220903_44KHZ_VBR_V01.aac` |
+| `sample-recording_20180530(1)(00-23-54).mp3` | `SAMPLE_RECORDING_20180530_1_00_23_54_.mp3` |
+| `20240113-1328-Voice 005-test.audio.m4a` | `20240113_1328_VOICE_005_TEST.AUDIO.m4a` |
+| `sample___audio.mp3` | `SAMPLE_AUDIO.mp3` |
+| `sample____audio.wav` | `SAMPLE_AUDIO.wav` |
+| `sample-image.jpg` | Unchanged |
+
+The underscore cleanup required three execution passes.
+
+| Pass | Files renamed |
+|:-----|--------------:|
+| First pass | Not recorded |
+| Second pass | 7 |
+| Third pass | 1 |
+| Final preview | 0 |
+
+Final verification output:
+
+```text
+No file names need changes.
+```
+
+The final preview confirmed that no consecutive underscores remained in eligible audio filename stems.
+
+### Notes
+
+- `-FileType Audio` selects files by their supported audio extensions, case-insensitively.
+- `-Recurse` includes files in non-excluded subdirectories.
+- `-WhatIf` previews changes without renaming files.
+- `-ExcludeExtension` preserves the original file extension, including its period and case.
+- Case conversion affects English letters without modifying Chinese characters.
+- Internal periods remain unchanged.
+- Leading and trailing underscores are not removed.
+- Multiple replacement rules are applied sequentially in the specified order.
+- Text replacement is literal and case-sensitive, not a regular expression.
+- Consecutive underscores may require multiple replacement passes.
+- Stop after any unexpected result before proceeding to the next operation.
+- The default directory exclusion policy protects excluded subtrees automatically. See [Exclude directory names](./README.md#exclude-directory-names).
+- The scripts check for destination collisions before renaming.
+- The scripts attempt to restore unfinished renames after a caught error. Completed renames are not undone.
+- Renaming files changes their relative paths and can cause verification against an earlier directory manifest to report missing and unexpected files.
+- Create a new timestamped directory manifest after completing filename normalization if a new integrity baseline is needed.
+
+The filename normalization commands and final underscore cleanup preview were confirmed successful. File-content integrity verification was not part of this verified case.
 
 ## Create and verify a directory manifest
 

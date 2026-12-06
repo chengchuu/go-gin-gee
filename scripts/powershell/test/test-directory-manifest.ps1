@@ -15,6 +15,8 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Default creation failed' }
   $defaults = @(Get-ChildItem -LiteralPath $fixture.FullName -Filter 'Photos-????????.manifest.json')
   if ($defaults.Count -ne 1) { throw 'Missing dated sibling manifest' }
+  $empty = ConvertFrom-Json ([IO.File]::ReadAllText($defaults[0].FullName))
+  if ($empty.totalSizeBytes -ne 0) { throw 'Expected zero totalSizeBytes for empty directory' }
   $null = Invoke-Check Verify 0 $defaults[0].FullName
   $null = Invoke-Check Create 0
   $null = Invoke-Check Verify 0
@@ -26,6 +28,7 @@ try {
   foreach ($name in 'Keys','Values','Count','.hidden') {
     [IO.File]::WriteAllText((Join-Path $root $name), '')
   }
+  [IO.File]::WriteAllBytes((Join-Path $root '.hidden'), [byte[]](1,2))
   if ($env:OS -eq 'Windows_NT') {
     [IO.File]::SetAttributes((Join-Path $root '.hidden'), [IO.FileAttributes]::Hidden)
   }
@@ -42,6 +45,12 @@ try {
   if ([IO.Path]::DirectorySeparatorChar -eq '/' -and $output -notmatch 'skipped=2') { throw 'Skipped entries were not reported' }
   $original = [IO.File]::ReadAllText($manifest)
   $doc = ConvertFrom-Json $original
+  if (($doc.totalSizeBytes -isnot [int] -and $doc.totalSizeBytes -isnot [long]) -or $doc.totalSizeBytes -ne 5) {
+    throw 'Expected five bytes across nested and hidden files'
+  }
+  $older = Join-Path $fixture.FullName 'older.json'
+  [IO.File]::WriteAllText($older, ($original -replace '"totalSizeBytes"\s*:\s*5\s*,', ''))
+  $null = Invoke-Check Verify 0 $older
   $paths = $doc.files.path -join '|'
   if ($paths -cne "./.hidden|./Count|./Keys|./Values|./album/a[1] $([char]0xe9).jpg" -or
       $doc.files[-1].sizeBytes -ne 3 -or $doc.files[-1].sha256 -ine 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') {
@@ -62,6 +71,10 @@ try {
   if ((Invoke-Check Verify 1) -notmatch 'missing=1 unexpected=1 changed=1') { throw 'Wrong difference categories' }
   if ([IO.File]::ReadAllText($manifest) -cne $original) { throw 'Baseline was overwritten' }
   $invalid = Join-Path $fixture.FullName 'invalid.json'
+  foreach ($badTotal in '4','"5"','null','5.5') {
+    [IO.File]::WriteAllText($invalid, ($original -replace '("totalSizeBytes"\s*:\s*)5', ('${1}' + $badTotal)))
+    $null = Invoke-Check Verify 2 $invalid
+  }
   foreach ($bad in '{', "[$original]", '{"version":1,"algorithm":"SHA256","files":null}', $original.Replace('"./Count"', '"./Keys"')) {
     [IO.File]::WriteAllText($invalid, $bad)
     $null = Invoke-Check Verify 2 $invalid

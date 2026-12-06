@@ -31,6 +31,13 @@ function Get-FileRecord($Item, [string]$RelativePath) {
   return [ordered]@{ path=$RelativePath; sizeBytes=$length; modifiedUtc=$mtime.ToString('o'); sha256=$hash }
 }
 
+function Get-TotalSizeBytes($Records) {
+  # Keep integer precision above 2^53 and fail rather than round an Int64 overflow.
+  [decimal]$total = 0
+  foreach ($record in $Records) { $total += $record.sizeBytes }
+  return [long]$total
+}
+
 function Read-Baseline([string]$File) {
   if (!(Test-RegularFile (Get-Item -LiteralPath $File -Force))) { throw "Expected a regular manifest file: $File" }
   $json = [IO.File]::ReadAllText($File, $utf8)
@@ -54,6 +61,12 @@ function Read-Baseline([string]$File) {
     if ($date -isnot [datetime] -or $date.Kind -ne [DateTimeKind]::Utc) { throw 'Expected a UTC modification timestamp.' }
     $record.modifiedUtc = $date.ToString('o')
     $entries.Add($record.path, $record)
+  }
+  if ($null -ne $doc.PSObject.Properties['totalSizeBytes']) {
+    if (($doc.totalSizeBytes -isnot [int] -and $doc.totalSizeBytes -isnot [long]) -or
+        $doc.totalSizeBytes -ne (Get-TotalSizeBytes $doc.files)) {
+      throw 'Invalid manifest: totalSizeBytes must be the integer sum of file sizes.'
+    }
   }
   return ,$entries
 }
@@ -108,7 +121,8 @@ try {
     }
   }
   if ($Mode -eq 'Create') {
-    $json = [ordered]@{ version=1; algorithm='SHA256'; files=@($files.get_Values()) } | ConvertTo-Json -Depth 4
+    $records = @($files.get_Values())
+    $json = [ordered]@{ version=1; algorithm='SHA256'; totalSizeBytes=(Get-TotalSizeBytes $records); files=$records } | ConvertTo-Json -Depth 4
     $temp = Join-Path $parent.FullName ([IO.Path]::GetRandomFileName())
     $stream = [IO.File]::Open($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     try {

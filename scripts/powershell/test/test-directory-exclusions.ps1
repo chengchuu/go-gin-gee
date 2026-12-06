@@ -55,16 +55,16 @@ try {
   Assert-File $orphan $true
   Assert-File (Join-Path $root 'orphan.lrc') $false
 
-  foreach ($script in 'batch-convert-filename-case','batch-format-date-filenames','batch-rename-files','batch-remove-orphan-lrc','batch-remove-empty-directories') {
+  foreach ($script in 'batch-convert-filename-case','batch-format-date-filenames','batch-number-video-files','batch-remove-orphan-lrc','batch-remove-empty-directories') {
     Assert-Rejected "$script.ps1" @('-Path',$protected,'-WhatIf')
   }
   Assert-Rejected 'batch-pad-filenames.ps1' @('-Path',$protected,'-Separator','S','-Length','2')
   Assert-Rejected 'batch-replace-filename-text.ps1' @('-Path',$protected,'-Replace','-=_')
   if ([IO.Path]::DirectorySeparatorChar -eq '/') {
     $alias = New-Item -ItemType SymbolicLink -Path (Join-Path $fixture 'alias') -Target $protected
-    Assert-Rejected 'batch-rename-files.ps1' @('-Path',$alias.FullName,'-WhatIf')
+    Assert-Rejected 'batch-number-video-files.ps1' @('-Path',$alias.FullName,'-WhatIf')
   }
-  & (Join-Path $tools 'batch-rename-files.ps1') -Path $protected -NoDefaultExclusions -ExcludeNames 'build'
+  & (Join-Path $tools 'batch-number-video-files.ps1') -Path $protected -NoDefaultExclusions -ExcludeNames 'build'
   Assert-File (Join-Path $protected 'VID0001.mp4') $true
 
   $dest = New-FixtureDirectory 'dest'

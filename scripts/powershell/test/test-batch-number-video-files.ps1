@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$scriptPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'batch-rename-files.ps1'
+$scriptPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'batch-number-video-files.ps1'
 . (Join-Path $PSScriptRoot 'rename-test-helpers.ps1')
 $root = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())))
 try {

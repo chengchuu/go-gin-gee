@@ -80,6 +80,22 @@ If a rename fails, the batch stops and attempts to restore items still at tempor
 - **Number video files:** `./scripts/powershell/batch-rename-files.ps1 -Path "<directory>" -WhatIf` previews immediate video files numbered from `VID0001` by modification time then name, preserving extension case. It selects mp4, mov, mkv, avi, wmv, flv, webm, m4v, mpeg, mpg, 3gp, and ts. No recursion.
   - Video numbering and date formatting ask once per logical rename with `-Confirm`. Numbering can reuse a name another approved file will vacate. If a declined rename blocks an approved target, nothing moves. On failure both scripts attempt to restore still-staged items and report paths they cannot restore; finalized renames are not rolled back.
 
+### Create or verify a directory manifest
+
+Use [directory-manifest.ps1](./powershell/directory-manifest.ps1) to record a directory before a move or backup, then compare a restored copy against the same baseline. Run from the repository root in PowerShell:
+
+```powershell
+./scripts/powershell/directory-manifest.ps1 -Mode Create -Path "./Photos" -ManifestPath "./Photos.manifest.json"
+./scripts/powershell/directory-manifest.ps1 -Mode Verify -Path "./Restored/Photos" -ManifestPath "./Photos.manifest.json"
+```
+
+- **Create:** Without `-ManifestPath`, creates a sibling named `<directory>-yyyyMMdd.manifest.json` using the local date. An explicit output needs an existing parent directory outside the scanned tree. Existing baselines are never overwritten. A failed scan does not publish a partial manifest.
+- **Contents:** Version 1 UTF-8 JSON stores an ordinally sorted `files` array. Each entry has `path` (including filename, relative to the root, with a `./` prefix and `/` separators), `sizeBytes`, `modifiedUtc`, and `sha256`. Scanning is always recursive and includes hidden regular files. Links, junctions, and special files are reported as skipped, never followed or hashed. Empty directories, permissions, and file contents are not stored.
+- **Verify:** Requires an explicit baseline; writes no files and performs no repairs. Missing, unexpected, and content-changed files fail the check. A timestamp-only change is informational. A rename appears as one missing and one unexpected path. Exact spelling matters.
+- **Exit codes:** `0` = baseline created or regular files match; `1` = differences; `2` = incomplete operation (for example, invalid manifest, unreadable file, or a detected change during hashing). Read `$LASTEXITCODE` immediately after the command. Skips are counted separately.
+
+Both modes read every regular file in full. Scan a quiet tree: this is not a filesystem snapshot, disk-health test, or backup. Keep a trusted copy of the baseline separately if tampering is a concern.
+
 **Tests:** Select a matching `test-*.ps1` in the [test directory](./powershell/test/) and run it, for example `pwsh -NoProfile -File scripts/powershell/test/test-batch-pad-filenames.ps1`.
 
 ### Filter files by media type

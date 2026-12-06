@@ -1,0 +1,146 @@
+# Inventory file contents, or compare them with a previously saved baseline.
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory)][ValidateSet('Create','Verify')][string]$Mode,
+  [Parameter(Mandatory)][string]$Path,
+  [string]$ManifestPath
+)
+
+$ErrorActionPreference = 'Stop'
+$unix = [IO.Path]::DirectorySeparatorChar -eq '/'
+$utf8 = [Text.UTF8Encoding]::new($false, $true)
+$ordinal = [StringComparer]::Ordinal
+
+function Test-RegularFile($Item) {
+  return ($Item -is [IO.FileInfo] -and !($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+    (!$unix -or $Item.UnixStat.ItemType -eq 'File'))
+}
+
+function Get-FileRecord($Item, [string]$RelativePath) {
+  $length = $Item.Length
+  $mtime = $Item.LastWriteTimeUtc
+  $stream = [IO.File]::OpenRead($Item.FullName)
+  try {
+    $hash = (Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash
+  } finally { $stream.Dispose() }
+  $after = Get-Item -LiteralPath $Item.FullName -Force
+  if (!(Test-RegularFile $after) -or $after.Length -ne $length -or $after.LastWriteTimeUtc -ne $mtime -or
+      ($unix -and ($Item.UnixStat.Inode -ne $after.UnixStat.Inode -or $Item.UnixStat.DeviceId -ne $after.UnixStat.DeviceId))) {
+    throw "File changed during scan: $RelativePath"
+  }
+  return [ordered]@{ path=$RelativePath; sizeBytes=$length; modifiedUtc=$mtime.ToString('o'); sha256=$hash }
+}
+
+function Read-Baseline([string]$File) {
+  if (!(Test-RegularFile (Get-Item -LiteralPath $File -Force))) { throw "Expected a regular manifest file: $File" }
+  $json = [IO.File]::ReadAllText($File, $utf8)
+  # ConvertFrom-Json can unwrap a single-element top-level array.
+  if (!$json.TrimStart().StartsWith('{')) { throw 'Expected a JSON manifest object.' }
+  $doc = ConvertFrom-Json -InputObject $json
+  if ($doc.version -isnot [int] -and $doc.version -isnot [long] -or $doc.version -ne 1 -or
+      $doc.algorithm -cne 'SHA256' -or $doc.files -isnot [array]) { throw 'Invalid or unsupported manifest.' }
+  $entries = [Collections.Generic.SortedDictionary[string,object]]::new($ordinal)
+  foreach ($record in $doc.files) {
+    # Manifest paths are comparison keys only; never open a path supplied by the baseline.
+    if ($record.path -isnot [string] -or !$record.path.StartsWith('./', [StringComparison]::Ordinal) -or
+        $record.path.Substring(2) -match '(^$|^/|/$|//|(^|/)\.{1,2}(/|$))' -or
+        ($record.sizeBytes -isnot [int] -and $record.sizeBytes -isnot [long]) -or $record.sizeBytes -lt 0 -or
+        $record.sha256 -isnot [string] -or $record.sha256 -notmatch '\A[0-9a-f]{64}\z') { throw 'Invalid manifest file entry.' }
+    # Depending on the PowerShell version, JSON dates can be strings or DateTime objects.
+    $date = $record.modifiedUtc
+    if ($date -is [string]) {
+      $date = [datetime]::ParseExact($date, 'o', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+    }
+    if ($date -isnot [datetime] -or $date.Kind -ne [DateTimeKind]::Utc) { throw 'Expected a UTC modification timestamp.' }
+    $record.modifiedUtc = $date.ToString('o')
+    $entries.Add($record.path, $record)
+  }
+  return ,$entries
+}
+
+try {
+  $root = Get-Item -LiteralPath $Path -Force
+  if ($root -isnot [IO.DirectoryInfo] -or ($root.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw "Expected a real directory: $Path"
+  }
+  if (!$ManifestPath) {
+    if ($Mode -eq 'Verify' -or !$root.Parent) { throw '-ManifestPath is required for verification or a filesystem root.' }
+    $ManifestPath = Join-Path $root.Parent.FullName ("{0}-{1:yyyyMMdd}.manifest.json" -f $root.Name, (Get-Date))
+  }
+  $file = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ManifestPath)
+  $parent = Get-Item -LiteralPath ([IO.Path]::GetDirectoryName($file)) -Force
+  if ($parent -isnot [IO.DirectoryInfo]) { throw 'Manifest parent must be an existing directory.' }
+  if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Manifest parent must not be a link or junction.' }
+  if (!$unix) {
+    for ($p = $parent; $null -ne $p; $p = $p.Parent) {
+      if ($p.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Use a physical manifest directory, not a link or junction.' }
+    }
+  }
+  if ($Mode -eq 'Verify') { $baseline = Read-Baseline $file }
+  elseif (Test-Path -LiteralPath $file) { throw "Manifest already exists: $file" }
+
+  $files = [Collections.Generic.SortedDictionary[string,object]]::new($ordinal)
+  $pending = [Collections.Generic.Stack[object]]::new()
+  # An explicit relative prefix also keeps ISO-date filenames from being
+  # coerced to DateTime by older versions of ConvertFrom-Json.
+  $pending.Push(@{ dir=$root; prefix='./' })
+  $skipped = 0
+  while ($pending.Count) {
+    $node = $pending.Pop()
+    $dir = Get-Item -LiteralPath $node.dir.FullName -Force
+    if ($dir -isnot [IO.DirectoryInfo] -or ($dir.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      throw "Directory changed during scan: $($node.dir.FullName)"
+    }
+    if (($unix -and $dir.UnixStat.DeviceId -eq $parent.UnixStat.DeviceId -and $dir.UnixStat.Inode -eq $parent.UnixStat.Inode) -or
+        (!$unix -and [StringComparer]::OrdinalIgnoreCase.Equals($dir.FullName.TrimEnd('\'), $parent.FullName.TrimEnd('\')))) {
+      throw 'Store the manifest outside the scanned directory.'
+    }
+    foreach ($item in Get-ChildItem -LiteralPath $dir.FullName -Force) {
+      $relative = $node.prefix + $item.Name
+      if (Test-RegularFile $item) {
+        $files.Add($relative, (Get-FileRecord $item $relative))
+      } elseif ($item -is [IO.DirectoryInfo] -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        $pending.Push(@{ dir=$item; prefix=$relative + '/' })
+      } else {
+        Write-Output "Skipped (link or special file): $relative"
+        $skipped++
+      }
+    }
+  }
+  if ($Mode -eq 'Create') {
+    $json = [ordered]@{ version=1; algorithm='SHA256'; files=@($files.get_Values()) } | ConvertTo-Json -Depth 4
+    $temp = Join-Path $parent.FullName ([IO.Path]::GetRandomFileName())
+    $stream = [IO.File]::Open($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+      try {
+        $bytes = $utf8.GetBytes($json)
+        $stream.Write($bytes, 0, $bytes.Length)
+      } finally { $stream.Dispose() }
+      [IO.File]::Move($temp, $file)
+    } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
+    Write-Output "Created: $file (files=$($files.get_Count()) skipped=$skipped)"
+    exit 0
+  }
+
+  $missing = $unexpected = $changed = $timestampOnly = 0
+  foreach ($key in $baseline.get_Keys()) {
+    if (!$files.ContainsKey($key)) { Write-Output "Missing: $key"; $missing++; continue }
+    $old = $baseline[$key]
+    $new = $files[$key]
+    if ($old.sizeBytes -ne $new.sizeBytes -or $old.sha256 -ine $new.sha256) {
+      Write-Output "Content changed: $key"; $changed++
+    } elseif ($old.modifiedUtc -cne $new.modifiedUtc) {
+      Write-Output "Timestamp only: $key"; $timestampOnly++
+    }
+  }
+  foreach ($key in $files.get_Keys()) {
+    if (!$baseline.ContainsKey($key)) { Write-Output "Unexpected: $key"; $unexpected++ }
+  }
+  Write-Output "Summary: files=$($files.get_Count()) missing=$missing unexpected=$unexpected changed=$changed timestampOnly=$timestampOnly skipped=$skipped"
+  if ($missing -or $unexpected -or $changed) { exit 1 }
+  Write-Output 'OK: regular file paths and contents match.'
+  exit 0
+} catch {
+  [Console]::Error.WriteLine("Manifest operation incomplete: $($_.Exception.Message)")
+  exit 2
+}

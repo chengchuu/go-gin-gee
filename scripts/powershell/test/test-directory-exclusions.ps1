@@ -85,7 +85,7 @@ try {
   $log = & $manifest @scope -Mode Create -ExcludeNames 'build','BUILD'
   if ($LASTEXITCODE -or "$log" -notmatch 'files=2 skipped=0 excludedDirectories=11') { throw "Wrong create scope: $log" }
   $doc = ConvertFrom-Json ([IO.File]::ReadAllText($baseline))
-  if ($doc.version -ne 2 -or $doc.excludeNames.Count -ne 11 -or $doc.totalSizeBytes -ne 9 -or
+  if ($doc.version -ne 3 -or $doc.excludeNames.Count -ne 11 -or $doc.totalSizeBytes -ne 9 -or
       $doc.files.path -notcontains './.idea') { throw 'Incorrect scoped manifest.' }
   [IO.File]::WriteAllText($orphan,'changed')
   $log = & $manifest @scope -Mode Verify
@@ -99,19 +99,16 @@ try {
   if ($LASTEXITCODE -ne 1) { throw 'Included difference missed.' }
   Assert-Rejected 'directory-manifest.ps1' @('-Mode','Create','-Path',$protected,'-ManifestPath',(Join-Path $fixture 'blocked.json'))
 
-  $legacy = Join-Path $fixture 'legacy.json'
-  $null = & $manifest -Path $root -Mode Create -NoDefaultExclusions -ManifestPath $legacy
+  $unfiltered = Join-Path $fixture 'unfiltered.json'
+  $null = & $manifest -Path $root -Mode Create -NoDefaultExclusions -ManifestPath $unfiltered
   if ($LASTEXITCODE) { throw 'Unfiltered creation failed.' }
-  $doc = ConvertFrom-Json ([IO.File]::ReadAllText($legacy))
+  $doc = ConvertFrom-Json ([IO.File]::ReadAllText($unfiltered))
   if ($doc.excludeNames -isnot [array] -or $doc.excludeNames.Count) { throw 'Expected an explicit empty scope.' }
-  $doc.version = 1
-  $doc.PSObject.Properties.Remove('excludeNames')
-  [IO.File]::WriteAllText($legacy,($doc | ConvertTo-Json -Depth 4))
-  $null = & $manifest -Path $root -Mode Verify -ManifestPath $legacy
-  if ($LASTEXITCODE) { throw 'Version 1 unfiltered verification failed.' }
-  [IO.File]::WriteAllText($orphan,'legacy change')
-  $null = & $manifest -Path $root -Mode Verify -ManifestPath $legacy
-  if ($LASTEXITCODE -ne 1) { throw 'Version 1 scope was narrowed.' }
+  $null = & $manifest -Path $root -Mode Verify -ManifestPath $unfiltered
+  if ($LASTEXITCODE) { throw 'Unfiltered verification failed.' }
+  [IO.File]::WriteAllText($orphan,'unfiltered change')
+  $null = & $manifest -Path $root -Mode Verify -ManifestPath $unfiltered
+  if ($LASTEXITCODE -ne 1) { throw 'Recorded empty exclusion scope was narrowed.' }
   $dated = Join-Path $fixture 'dated.json'
   $datedArgs = @{ Path=$root; ManifestPath=$dated; ExcludeNames='2026-12-06T01:02:03.000Z' }
   $null = & $manifest @datedArgs -Mode Create

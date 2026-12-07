@@ -4,8 +4,8 @@ $fixture = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath())
 $root = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName 'Photos')).FullName
 $manifest = Join-Path $fixture.FullName 'baseline.json'
 
-function Invoke-Check([string]$Mode, [int]$Status, [string]$File = $manifest) {
-  $log = @(& $tool -Mode $Mode -Path $root -ManifestPath $File)
+function Invoke-Check([string]$Mode, [int]$Status, [string]$File = $manifest, [switch]$Strict) {
+  $log = @(& $tool -Mode $Mode -Path $root -ManifestPath $File -Strict:$Strict)
   if ($LASTEXITCODE -ne $Status) { throw "Expected $Mode status $Status, got ${LASTEXITCODE}: $log" }
   return $log -join [Environment]::NewLine
 }
@@ -48,11 +48,9 @@ try {
   if (($doc.totalSizeBytes -isnot [int] -and $doc.totalSizeBytes -isnot [long]) -or $doc.totalSizeBytes -ne 5) {
     throw 'Expected five bytes across nested and hidden files'
   }
-  $older = Join-Path $fixture.FullName 'older.json'
-  [IO.File]::WriteAllText($older, ($original -replace '"totalSizeBytes"\s*:\s*5\s*,', ''))
-  $null = Invoke-Check Verify 0 $older
   $paths = $doc.files.path -join '|'
   if ($paths -cne "./.hidden|./Count|./Keys|./Values|./album/a[1] $([char]0xe9).jpg" -or
+      $doc.version -ne 3 -or $doc.files[-1].fullPath -cne $asset -or
       $doc.files[-1].sizeBytes -ne 3 -or $doc.files[-1].sha256 -ine 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') {
     throw "Unexpected inventory: $original"
   }
@@ -60,15 +58,32 @@ try {
   $moved = Join-Path $fixture.FullName 'Restored'
   [IO.Directory]::Move($root, $moved)
   $root = $moved
-  $asset = Join-Path $root "album/a[1] $([char]0xe9).jpg"
-  $null = Invoke-Check Verify 0
+  $asset = Join-Path $root 'renamed.jpg'
+  [IO.File]::Move((Join-Path $root "album/a[1] $([char]0xe9).jpg"), $asset)
+  [IO.File]::Move((Join-Path $root 'Count'), (Join-Path $root 'New'))
   [IO.File]::SetLastWriteTimeUtc($asset, [datetime]::UtcNow.AddDays(-1))
-  if ((Invoke-Check Verify 0) -notmatch 'timestampOnly=1') { throw 'Timestamp-only change failed' }
+  if ((Invoke-Check Verify 0 -Strict) -notmatch 'missing=0 unexpected=0') { throw 'Rename, move or timestamp change failed' }
+  $excluded = [IO.Directory]::CreateDirectory((Join-Path $root 'node_modules'))
+  $hiddenAsset = Join-Path $excluded.FullName 'moved.jpg'
+  [IO.File]::Move($asset, $hiddenAsset)
+  if ((Invoke-Check Verify 1) -notmatch 'missing=1 unexpected=0 .*excludedDirectories=1') { throw 'Move out of scope was not detected' }
+  [IO.File]::Move($hiddenAsset, $asset)
+  $extra = Join-Path $root 'extra.txt'
+  [IO.File]::WriteAllText($extra, '')
+  if ((Invoke-Check Verify 0) -notmatch 'missing=0 unexpected=1') { throw 'Extra duplicate not reported' }
+  $null = Invoke-Check Verify 1 -Strict
+  [IO.File]::Delete($extra)
+  [IO.File]::Delete((Join-Path $root 'New'))
+  $diff = Invoke-Check Verify 1
+  if ($diff -notmatch 'missing=1 unexpected=0' -or $diff -notmatch 'Missing 1 of 3' -or
+      $diff -notmatch '\./Count' -or $diff -notmatch '\./Keys' -or $diff -notmatch '\./Values') {
+    throw 'Duplicate shortfall or candidate paths not reported'
+  }
+  [IO.File]::WriteAllText((Join-Path $root 'New'), '')
   $mtime = [IO.File]::GetLastWriteTimeUtc($asset)
   [IO.File]::WriteAllText($asset, 'xyz')
   [IO.File]::SetLastWriteTimeUtc($asset, $mtime)
-  [IO.File]::Move((Join-Path $root 'Count'), (Join-Path $root 'New'))
-  if ((Invoke-Check Verify 1) -notmatch 'missing=1 unexpected=1 changed=1') { throw 'Wrong difference categories' }
+  if ((Invoke-Check Verify 1) -notmatch 'missing=1 unexpected=1') { throw 'Same-size content edit not detected' }
   if ([IO.File]::ReadAllText($manifest) -cne $original) { throw 'Baseline was overwritten' }
   $invalid = Join-Path $fixture.FullName 'invalid.json'
   foreach ($scope in 'null','"album"','[null]','[1]','["../album"]','["ALBUM"]') {
@@ -81,7 +96,8 @@ try {
     [IO.File]::WriteAllText($invalid, ($original -replace '("totalSizeBytes"\s*:\s*)5', ('${1}' + $badTotal)))
     $null = Invoke-Check Verify 2 $invalid
   }
-  foreach ($bad in '{', "[$original]", '{"version":1,"algorithm":"SHA256","files":null}', $original.Replace('"./Count"', '"./Keys"')) {
+  foreach ($bad in '{', "[$original]", ($original -replace '("version"\s*:\s*)3', '${1}2'),
+      ($original -replace '"totalSizeBytes"\s*:\s*5\s*,', ''), $original.Replace('"./Count"', '"./Keys"')) {
     [IO.File]::WriteAllText($invalid, $bad)
     $null = Invoke-Check Verify 2 $invalid
   }

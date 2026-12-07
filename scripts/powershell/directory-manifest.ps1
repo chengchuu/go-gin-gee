@@ -5,7 +5,8 @@ param(
   [Parameter(Mandatory)][string]$Path,
   [string]$ManifestPath,
   [string[]]$ExcludeNames,
-  [switch]$NoDefaultExclusions
+  [switch]$NoDefaultExclusions,
+  [switch]$Strict
 )
 
 . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
@@ -32,7 +33,7 @@ function Get-FileRecord($Item, [string]$RelativePath) {
       ($unix -and ($Item.UnixStat.Inode -ne $after.UnixStat.Inode -or $Item.UnixStat.DeviceId -ne $after.UnixStat.DeviceId))) {
     throw "File changed during scan: $RelativePath"
   }
-  return [ordered]@{ path=$RelativePath; sizeBytes=$length; modifiedUtc=$mtime.ToString('o'); sha256=$hash }
+  return [ordered]@{ path=$RelativePath; fullPath=$Item.FullName; sizeBytes=$length; modifiedUtc=$mtime.ToString('o'); sha256=$hash }
 }
 
 function Get-TotalSizeBytes($Records) {
@@ -42,38 +43,47 @@ function Get-TotalSizeBytes($Records) {
   return [long]$total
 }
 
+function Group-FileContent($Records) {
+  $groups = [Collections.Generic.SortedDictionary[string,object]]::new($ordinal)
+  foreach ($record in $Records) {
+    $key = '{0}:{1}' -f $record.sha256.ToUpperInvariant(), $record.sizeBytes.ToString([Globalization.CultureInfo]::InvariantCulture)
+    if (!$groups.ContainsKey($key)) { $groups.Add($key, [Collections.Generic.List[string]]::new()) }
+    $groups[$key].Add($record.path)
+  }
+  return ,$groups
+}
+
 function Read-Baseline([string]$File) {
   if (!(Test-RegularFile (Get-Item -LiteralPath $File -Force))) { throw "Expected a regular manifest file: $File" }
   $json = [IO.File]::ReadAllText($File, $utf8)
   # ConvertFrom-Json can unwrap a single-element top-level array.
   if (!$json.TrimStart().StartsWith('{')) { throw 'Expected a JSON manifest object.' }
   $doc = ConvertFrom-Json -InputObject $json
-  if ($doc.version -isnot [int] -and $doc.version -isnot [long] -or $doc.version -notin 1,2 -or
+  if ($doc.version -isnot [int] -and $doc.version -isnot [long] -or $doc.version -ne 3 -or
       $doc.algorithm -cne 'SHA256' -or $doc.files -isnot [array]) { throw 'Invalid or unsupported manifest.' }
   $scope = @{ NoDefaultExclusions = $true }
-  if ($doc.version -eq 2) {
-    if ($doc.excludeNames -isnot [array]) { throw 'Manifest version 2 requires an excludeNames array.' }
-    if ($doc.excludeNames.Count) {
-      $scope.ExcludeNames = $doc.excludeNames
-      # PowerShell 7 can coerce an ISO-shaped directory name to DateTime.
-      # Read its original JSON spelling rather than reformatting the date.
-      if ($PSVersionTable.PSEdition -eq 'Core' -and
-          @($doc.excludeNames | Where-Object { $_ -is [datetime] }).Count) {
-        $raw = [Text.Json.JsonDocument]::Parse($json)
-        try {
-          $scope.ExcludeNames = @(foreach ($element in $raw.RootElement.GetProperty('excludeNames').EnumerateArray()) {
-            $element.GetString()
-          })
-        } finally { $raw.Dispose() }
-      }
+  if ($doc.excludeNames -isnot [array]) { throw 'Manifest requires an excludeNames array.' }
+  if ($doc.excludeNames.Count) {
+    $scope.ExcludeNames = $doc.excludeNames
+    # PowerShell 7 can coerce an ISO-shaped directory name to DateTime.
+    # Read its original JSON spelling rather than reformatting the date.
+    if ($PSVersionTable.PSEdition -eq 'Core' -and
+        @($doc.excludeNames | Where-Object { $_ -is [datetime] }).Count) {
+      $raw = [Text.Json.JsonDocument]::Parse($json)
+      try {
+        $scope.ExcludeNames = @(foreach ($element in $raw.RootElement.GetProperty('excludeNames').EnumerateArray()) {
+          $element.GetString()
+        })
+      } finally { $raw.Dispose() }
     }
   }
   $recorded = New-DirectoryExclusionSet $scope
   $entries = [Collections.Generic.SortedDictionary[string,object]]::new($ordinal)
   foreach ($record in $doc.files) {
-    # Manifest paths are comparison keys only; never open a path supplied by the baseline.
+    # Paths describe the original inventory; never open a path supplied by the baseline.
     if ($record.path -isnot [string] -or !$record.path.StartsWith('./', [StringComparison]::Ordinal) -or
         $record.path.Substring(2) -match '(^$|^/|/$|//|(^|/)\.{1,2}(/|$))' -or
+        $record.fullPath -isnot [string] -or [string]::IsNullOrWhiteSpace($record.fullPath) -or
         ($record.sizeBytes -isnot [int] -and $record.sizeBytes -isnot [long]) -or $record.sizeBytes -lt 0 -or
         $record.sha256 -isnot [string] -or $record.sha256 -notmatch '\A[0-9a-f]{64}\z') { throw 'Invalid manifest file entry.' }
     $parts = $record.path.Substring(2).Split('/')
@@ -86,19 +96,17 @@ function Read-Baseline([string]$File) {
       $date = [datetime]::ParseExact($date, 'o', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
     }
     if ($date -isnot [datetime] -or $date.Kind -ne [DateTimeKind]::Utc) { throw 'Expected a UTC modification timestamp.' }
-    $record.modifiedUtc = $date.ToString('o')
     $entries.Add($record.path, $record)
   }
-  if ($null -ne $doc.PSObject.Properties['totalSizeBytes']) {
-    if (($doc.totalSizeBytes -isnot [int] -and $doc.totalSizeBytes -isnot [long]) -or
-        $doc.totalSizeBytes -ne (Get-TotalSizeBytes $doc.files)) {
-      throw 'Invalid manifest: totalSizeBytes must be the integer sum of file sizes.'
-    }
+  if (($doc.totalSizeBytes -isnot [int] -and $doc.totalSizeBytes -isnot [long]) -or
+      $doc.totalSizeBytes -ne (Get-TotalSizeBytes $doc.files)) {
+    throw 'Invalid manifest: totalSizeBytes must be the integer sum of file sizes.'
   }
-  return @{ Files = $entries; Exclusions = $recorded }
+  return @{ Files = (Group-FileContent $entries.get_Values()); Exclusions = $recorded }
 }
 
 try {
+  if ($Strict -and $Mode -ne 'Verify') { throw '-Strict is only valid for verification.' }
   $root = Get-Item -LiteralPath $Path -Force
   if ($root -isnot [IO.DirectoryInfo] -or ($root.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw "Expected a real directory: $Path"
@@ -162,7 +170,7 @@ try {
     $records = @($files.get_Values())
     [string[]]$names = @($exclusions)
     [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
-    $json = [ordered]@{ version=2; excludeNames=$names; algorithm='SHA256'; totalSizeBytes=(Get-TotalSizeBytes $records); files=$records } | ConvertTo-Json -Depth 4
+    $json = [ordered]@{ version=3; excludeNames=$names; algorithm='SHA256'; totalSizeBytes=(Get-TotalSizeBytes $records); files=$records } | ConvertTo-Json -Depth 4
     $temp = Join-Path $parent.FullName ([IO.Path]::GetRandomFileName())
     $stream = [IO.File]::Open($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     try {
@@ -176,23 +184,29 @@ try {
     exit 0
   }
 
-  $missing = $unexpected = $changed = $timestampOnly = 0
+  $current = Group-FileContent $files.get_Values()
+  $missing = $unexpected = 0
   foreach ($key in $baseline.get_Keys()) {
-    if (!$files.ContainsKey($key)) { Write-Output "Missing: $key"; $missing++; continue }
-    $old = $baseline[$key]
-    $new = $files[$key]
-    if ($old.sizeBytes -ne $new.sizeBytes -or $old.sha256 -ine $new.sha256) {
-      Write-Output "Content changed: $key"; $changed++
-    } elseif ($old.modifiedUtc -cne $new.modifiedUtc) {
-      Write-Output "Timestamp only: $key"; $timestampOnly++
+    $originalPaths = $baseline[$key]
+    $shortfall = $originalPaths.Count - $current[$key].Count
+    if ($shortfall -gt 0) {
+      $missing += $shortfall
+      Write-Output "Missing $shortfall of $($originalPaths.Count) baseline copy/copies (SHA256:size=$key). Baseline paths:"
+      foreach ($pathInGroup in $originalPaths) { Write-Output "  $pathInGroup" }
     }
   }
-  foreach ($key in $files.get_Keys()) {
-    if (!$baseline.ContainsKey($key)) { Write-Output "Unexpected: $key"; $unexpected++ }
+  foreach ($key in $current.get_Keys()) {
+    $currentPaths = $current[$key]
+    $surplus = $currentPaths.Count - $baseline[$key].Count
+    if ($surplus -gt 0) {
+      $unexpected += $surplus
+      Write-Output "Unexpected $surplus of $($currentPaths.Count) current copy/copies (SHA256:size=$key). Current paths:"
+      foreach ($pathInGroup in $currentPaths) { Write-Output "  $pathInGroup" }
+    }
   }
-  Write-Output "Summary: files=$($files.get_Count()) missing=$missing unexpected=$unexpected changed=$changed timestampOnly=$timestampOnly skipped=$skipped excludedDirectories=$excludedDirectories"
-  if ($missing -or $unexpected -or $changed) { exit 1 }
-  Write-Output 'OK: regular file paths and contents match.'
+  Write-Output "Summary: files=$($files.get_Count()) missing=$missing unexpected=$unexpected skipped=$skipped excludedDirectories=$excludedDirectories"
+  if ($missing -or ($Strict -and $unexpected)) { exit 1 }
+  Write-Output 'OK: all baseline file content copies are present.'
   exit 0
 } catch {
   [Console]::Error.WriteLine("Manifest operation incomplete: $($_.Exception.Message)")

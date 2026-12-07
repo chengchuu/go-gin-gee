@@ -50,6 +50,17 @@ $dirModeChild = Join-Path $dirModeRoot "23-0102-child"
 $pureDateDir = Join-Path $testRoot "22_1225"
 $collisionRoot = Join-Path $testRoot "collision"
 
+function Assert-Collision([string[]]$Arguments) {
+  $engine = (Get-Process -Id $PID).Path
+  # Windows PowerShell wraps redirected native stderr in error records.
+  $ErrorActionPreference = 'Continue'
+  $PSNativeCommandUseErrorActionPreference = $false
+  $log = & $engine -NoProfile -ExecutionPolicy Bypass -File $scriptPath @Arguments 2>&1
+  if ($LASTEXITCODE -ne 1 -or ($log -join ' ') -notlike '*Rename collision detected*') {
+    throw "Expected collision preflight to exit with code 1, got ${LASTEXITCODE}: $log"
+  }
+}
+
 try {
   New-Item -ItemType Directory -Path $testRoot | Out-Null
   New-Item -ItemType Directory -Path $childDir | Out-Null
@@ -121,18 +132,76 @@ try {
   New-Item -ItemType File -Path (Join-Path $collisionRoot "25-0721.md") | Out-Null
   New-Item -ItemType File -Path (Join-Path $collisionRoot "25_0721.md") | Out-Null
 
-  $powerShellPath = (Get-Process -Id $PID).Path
-  $PSNativeCommandUseErrorActionPreference = $false
-  $null = & $powerShellPath -NoProfile -ExecutionPolicy Bypass -File $scriptPath -Path $collisionRoot 2>&1
-  if ($LASTEXITCODE -ne 1) {
-    throw "Expected date separator collision to exit with code 1, got $LASTEXITCODE"
-  }
+  Assert-Collision @('-Path', $collisionRoot)
 
   Assert-DirectoryHasName -Directory $collisionRoot -Name "25-0721.md"
   Assert-DirectoryHasName -Directory $collisionRoot -Name "25_0721.md"
   Assert-DirectoryDoesNotHaveName -Directory $collisionRoot -Name "20250721.md"
 
   . (Join-Path $PSScriptRoot "rename-test-helpers.ps1")
+  $calendar = New-Item -ItemType Directory -Path (Join-Path $testRoot 'calendar')
+  $calendarCases = [ordered]@{
+    '2025_07_14.md' = '20250714.md'
+    'A_2025_07_14_B.md' = 'A_20250714_B.md'
+    'A2025_07_14_B.MD' = 'A20250714_B.MD'
+    'A_2025_0714_C.md' = 'A_20250714_C.md'
+    'A_202507_14_D.md' = 'A_20250714_D.md'
+    'A2024_02_29_to_202503_01.md' = 'A20240229_to_20250301.md'
+    'Batch2025_2026_07_14.md' = 'Batch2025_20260714.md'
+    '25-0714.A_2025_07_14.md' = '20250714.A_20250714.md'
+    'A_2025_02_29.md' = 'A_2025_02_29.md'
+    'A_12025_07_14.md' = 'A_12025_07_14.md'
+    'A_2025_07_140.md' = 'A_2025_07_140.md'
+    'A.2025_07_14' = 'A.2025_07_14'
+  }
+  foreach ($name in $calendarCases.Keys) { [IO.File]::WriteAllText((Join-Path $calendar.FullName $name), $name) }
+  $calendarWarnings = & $scriptPath -Path $calendar.FullName 3>&1
+  if ("$calendarWarnings" -notlike '*Invalid date*2025_02_29*') { throw 'No warning for invalid calendar date' }
+  foreach ($name in $calendarCases.Keys) {
+    if ([IO.File]::ReadAllText((Join-Path $calendar.FullName $calendarCases[$name])) -cne $name) { throw "Wrong result for $name" }
+  }
+  $null = [IO.Directory]::CreateDirectory((Join-Path $calendar.FullName 'A_2025_0714_B'))
+  & $scriptPath -Path $calendar.FullName -TargetType Directory
+  Assert-DirectoryHasName $calendar.FullName 'A_20250714_B'
+
+  $timestamps = New-Item -ItemType Directory -Path (Join-Path $testRoot 'timestamps')
+  $timestampCases = [ordered]@{
+    'A_1796630061100_B.md' = 'A_20261207_075421_B.md'
+    'A1796630061999_B.md' = 'A20261207_075421_B.md'
+    'A_11796630061100.md' = 'A_11796630061100.md'
+    'A_1796630061.md' = 'A_1796630061.md'
+    'A.1796630061100' = 'A.1796630061100'
+  }
+  $midnight = [DateTimeOffset]::new(2026, 12, 8, 0, 0, 0, [TimeSpan]::Zero)
+  $timestampCases["Last_$($midnight.AddMilliseconds(-1).ToUnixTimeMilliseconds()).md"] = 'Last_20261207_235959.md'
+  foreach ($candidate in $midnight, $midnight.AddHours(1), $midnight.AddDays(1)) {
+    $name = "Skip_$($candidate.ToUnixTimeMilliseconds()).md"
+    $timestampCases[$name] = $name
+  }
+  foreach ($name in $timestampCases.Keys) { [IO.File]::WriteAllText((Join-Path $timestamps.FullName $name), $name) }
+  & $scriptPath -Path $timestamps.FullName
+  foreach ($name in $timestampCases.Keys) { Assert-DirectoryHasName $timestamps.FullName $name }
+  & {
+    function Get-Date { $midnight.AddHours(12).UtcDateTime }
+    & $scriptPath -Path $timestamps.FullName -ConvertUnixMilliseconds -WhatIf
+    foreach ($name in $timestampCases.Keys) { Assert-DirectoryHasName $timestamps.FullName $name }
+    $timestampWarnings = & $scriptPath -Path $timestamps.FullName -ConvertUnixMilliseconds 3>&1
+    if (@($timestampWarnings | Where-Object { "$_" -like '*not before today in UTC*' }).Count -ne 3) {
+      throw 'Expected warnings for midnight, earlier today, and a future date'
+    }
+    # Converted timestamp names must stay unchanged on a subsequent run.
+    & $scriptPath -Path $timestamps.FullName -ConvertUnixMilliseconds
+  }
+  foreach ($name in $timestampCases.Keys) {
+    if ([IO.File]::ReadAllText((Join-Path $timestamps.FullName $timestampCases[$name])) -cne $name) { throw "Wrong result for $name" }
+  }
+
+  $timestampCollision = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'timestamp-collision'))
+  $sameSecond = 'A_1600000000000.md', 'A_1600000000999.md'
+  foreach ($name in $sameSecond) { [IO.File]::WriteAllText((Join-Path $timestampCollision.FullName $name), $name) }
+  Assert-Collision @('-Path', $timestampCollision.FullName, '-ConvertUnixMilliseconds', '-WhatIf')
+  foreach ($name in $sameSecond) { Assert-DirectoryHasName $timestampCollision.FullName $name }
+
   $original = "25-0101.md", "25-0102.md"
   $final = "20250101.md", "20250102.md"
   foreach ($scenario in "confirm", "finalize", "restore") {

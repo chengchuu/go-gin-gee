@@ -221,7 +221,7 @@ Example transformations using synthetic filenames:
 - The default directory exclusion policy protects excluded subtrees automatically. See [Exclude directory names](./README.md#exclude-directory-names).
 - The scripts check for destination collisions before renaming, including during previews.
 - The scripts attempt to restore unfinished renames after a caught error. Completed renames are not undone.
-- Renaming files changes their relative paths and can cause verification against an earlier directory manifest to report missing and unexpected files.
+- Current content-based verification accepts renames and moves within the scanned scope when file bytes and copy counts are unchanged.
 - Preserve previous manifests and create a new timestamped baseline after completing filename normalization if needed.
 
 The original filename normalization commands and final underscore verification were confirmed successful. The examples above retain a reduced set of replacement rules for general reuse. This reduced command has not been independently executed. File-content integrity verification was not part of this verified case.
@@ -394,7 +394,7 @@ The final preview confirmed that no consecutive underscores remained in eligible
 - The default directory exclusion policy protects excluded subtrees automatically. See [Exclude directory names](./README.md#exclude-directory-names).
 - The scripts check for destination collisions before renaming.
 - The scripts attempt to restore unfinished renames after a caught error. Completed renames are not undone.
-- Renaming files changes their relative paths and can cause verification against an earlier directory manifest to report missing and unexpected files.
+- Current content-based verification accepts renames and moves within the scanned scope when file bytes and copy counts are unchanged.
 - Create a new timestamped directory manifest after completing filename normalization if a new integrity baseline is needed.
 
 The filename normalization commands and final underscore cleanup preview were confirmed successful. File-content integrity verification was not part of this verified case.
@@ -440,7 +440,7 @@ Reuse the original `$manifestPath` when verifying the directory.
 
 ### Results
 
-Both manifest creation and verification completed successfully on Windows 10.
+Both manifest creation and verification completed successfully on Windows 10 with the earlier path-based manifest. The output below records that run, not the current content-based output.
 
 | Metric                 | Result |
 |:-----------------------|-------:|
@@ -466,7 +466,7 @@ OK: regular file paths and contents match.
 - Scanning is always recursive.
 - The default directory exclusion policy applies automatically.
 - Excluded directory subtrees are not scanned or hashed.
-- The manifest records relative file paths, file sizes, UTC modification timestamps, SHA-256 hashes, total file size, and effective exclusions.
+- The current manifest records original relative and absolute paths, file sizes, UTC modification timestamps, SHA-256 hashes, total file size, and effective exclusions. Verification matches by content and counts identical copies; paths and timestamps are informational.
 - Verification reuses the exclusions recorded in the manifest.
 - Existing manifests are never overwritten.
 - Store the manifest outside the target directory.

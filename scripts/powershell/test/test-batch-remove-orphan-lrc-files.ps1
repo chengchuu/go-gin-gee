@@ -1,6 +1,6 @@
-# pwsh -NoProfile -File scripts/powershell/test/test-batch-remove-orphan-lrc.ps1
+# pwsh -NoProfile -File scripts/powershell/test/test-batch-remove-orphan-lrc-files.ps1
 $ErrorActionPreference = 'Stop'
-$scriptPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'batch-remove-orphan-lrc.ps1'
+$scriptPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'batch-remove-orphan-lrc-files.ps1'
 $engine = (Get-Process -Id $PID).Path
 $root = Join-Path ([System.IO.Path]::GetTempPath()) ('orphan-lrc-test-' + [guid]::NewGuid().ToString('N'))
 

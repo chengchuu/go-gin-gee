@@ -62,24 +62,24 @@ Case conversion and text replacement check for collisions before making changes,
 
 If a rename fails, the batch stops and attempts to restore items still at temporary names. Completed renames stay in place. If a restore fails, the script reports the temporary, original, and intended final paths. This is not a transaction and cannot recover from forced termination or power loss.
 
-- **Convert name case:** `./scripts/powershell/batch-convert-filename-case.ps1 -Path "<directory>" -Mode Lower -WhatIf` previews changes to English letters in filenames. Extensions stay unchanged unless requested.
+- **Convert name case:** `./scripts/powershell/batch-convert-name-case.ps1 -Path "<directory>" -Mode Lower -WhatIf` previews changes to English letters in filenames. Extensions stay unchanged unless requested.
   - `-Mode Upper|Lower` defaults to `Upper`; `-TargetType File|Directory` defaults to `File`. Add `-IncludeExtension` to convert extension case too. `-WhatIf` previews; without it the script renames.
-- **Replace text in names:** `./scripts/powershell/batch-replace-filename-text.ps1 -Path "<directory>" -Replace "_=-" -WhatIf` previews literal substitutions. Repeat `-Replace` to apply rules in order. Add `-FileType Video` to select files by their original extension, case-insensitively (including `.ts`). The default is `All`. Directory renames ignore this filter.
+- **Replace text in names:** `./scripts/powershell/batch-replace-name-text.ps1 -Path "<directory>" -Replace "_=-" -WhatIf` previews literal substitutions. Repeat `-Replace` to apply rules in order. Add `-FileType Video` to select files by their original extension, case-insensitively (including `.ts`). The default is `All`. Directory renames ignore this filter.
   - Required: at least one `-Replace "from=to"`. Matching is literal and case-sensitive, not a regex. The first `=` separates the nonempty source from its replacement; an empty replacement deletes the matched text. Repeat the flag (not a comma-separated list). For example, `-Replace "_=-" -Replace " ="` changes underscores to hyphens, then removes spaces.
   - By default, rules apply to the entire filename, including its extension. Use `-ExcludeExtension` to apply rules only to the stem and preserve the last extension, including its period and case. Directory mode ignores the switch and applies rules to the whole directory name.
-  - Preview extension-preserving normalization: `./scripts/powershell/batch-replace-filename-text.ps1 -Path "<directory>" -FileType Video -Recurse -ExcludeExtension -Replace "-=_" -Replace ".=" -Replace " =_" -WhatIf`. For example, `EXAMPLE-VIDEO.TEST 1080P.MOV` would become `EXAMPLE_VIDEOTEST_1080P.MOV`.
+  - Preview extension-preserving normalization: `./scripts/powershell/batch-replace-name-text.ps1 -Path "<directory>" -FileType Video -Recurse -ExcludeExtension -Replace "-=_" -Replace ".=" -Replace " =_" -WhatIf`. For example, `EXAMPLE-VIDEO.TEST 1080P.MOV` would become `EXAMPLE_VIDEOTEST_1080P.MOV`.
   - `-TargetType File|Directory` defaults to `File`.
-- **Normalize dates in names:** `./scripts/powershell/batch-format-date-filenames.ps1 -Path "<directory>" -WhatIf` previews changes such as `25_0714.md` to `20250714.md`. These three name helpers default to immediate files; use `-TargetType Directory` for directories or `-Recurse` for descendants.
+- **Normalize dates in names:** `./scripts/powershell/batch-normalize-dates-in-names.ps1 -Path "<directory>" -WhatIf` previews changes such as `25_0714.md` to `20250714.md`. These three name helpers default to immediate files; use `-TargetType Directory` for directories or `-Recurse` for descendants.
   - Leading `YY-MMDD` and `YY_MMDD` keep their existing behavior. `-Century` is an integer base added to the two-digit year (default `2000`).
   - `YYYY_MM_DD`, `YYYY_MMDD`, and `YYYYMM_DD` normalize to `YYYYMMDD` anywhere in a filename stem or directory name. The date can touch letters but cannot be part of a longer digit run. For example, `A2025_07_14_B.MD` becomes `A20250714_B.MD`. Invalid calendar dates are left unchanged with a warning. File extensions are preserved.
   - Add `-ConvertUnixMilliseconds` to convert runs of exactly 13 ASCII digits to UTC `YYYYMMDD_HHMMSS`, dropping milliseconds. Only timestamps strictly before the start of the current UTC day qualify; today's and future timestamps are left unchanged with a warning. For example, `A_1796630061100_B.md` becomes `A_20261207_075421_B.md` when run after December 7, 2026 UTC. Preview first: a 13-digit ID can look like a timestamp, and timestamps in the same second can produce the same destination name.
-- **Pad numeric prefixes:** `./scripts/powershell/batch-pad-filenames.ps1 -Path "<directory>" -Separator S -Length 3 -WhatIf` previews changes such as `1S_A.mp3` to `001S_A.mp3`. Operates on files only and checks for conflicting targets before renaming.
+- **Pad numeric prefixes:** `./scripts/powershell/batch-pad-numeric-filename-prefixes.ps1 -Path "<directory>" -Separator S -Length 3 -WhatIf` previews changes such as `1S_A.mp3` to `001S_A.mp3`. Operates on files only and checks for conflicting targets before renaming.
   - Required: `-Separator` is nonempty literal text (case-sensitive); `-Length` is the desired minimum width, a positive integer. `-PadChar` defaults to `0` and must be one filename-safe character. Only ASCII digits before the first separator qualify; existing longer prefixes are not shortened. No `-TargetType` or `-FileType`.
 - **Find empty directories:** `./scripts/powershell/batch-remove-empty-directories.ps1 -Path "<directory>"` lists candidates without deleting them. Add `-Recurse -IncludeEmptySubtrees` to include parents that become empty. Only `-IncludePlaceholderFiles` permits removing `.gitkeep` and `.DS_Store`; only `-Delete` enables deletion. The root is preserved.
   - `-IncludeEmptySubtrees` requires `-Recurse`. Other hidden files and directory links count as contents. To preview the exact deletion invocation use `-Delete -WhatIf`. Actual deletion bypasses Trash/Recycle Bin.
-- **Find orphan lyrics:** `./scripts/powershell/batch-remove-orphan-lrc.ps1 -Path "<directory>" -WhatIf` previews LRC files with no matching audio filename in the same directory. **Without `-WhatIf`, it permanently deletes them.**
+- **Find orphan lyrics:** `./scripts/powershell/batch-remove-orphan-lrc-files.ps1 -Path "<directory>" -WhatIf` previews LRC files with no matching audio filename in the same directory. **Without `-WhatIf`, it permanently deletes them.**
   - Only `-Path`, optional `-Recurse`, and PowerShell preview/confirmation switches are needed; there is **no `-Delete` switch**. Basenames match case-insensitively in the same folder, not across descendants. Hidden entries are considered; directory links are not traversed. Supported audio extensions: mp3, ogg, oga, opus, flac, wav, wave, m4a, aac, wma, aif, aiff, aifc, ape, alac, wv, dsf, dff.
-- **Copy listed assets:** `./scripts/powershell/batch-copy-files.ps1 -SourceRoot "<source>" -DestinationRoot "<destination>" -FileList "<list>" -WhatIf`. Both roots must be existing, distinct directories; use physical paths without symlinks or junctions. Supply one relative path per UTF-8 line; a single leading slash is relative to the source root. Blank lines are ignored and missing files produce warnings.
+- **Copy listed assets:** `./scripts/powershell/batch-copy-listed-files.ps1 -SourceRoot "<source>" -DestinationRoot "<destination>" -FileList "<list>" -WhatIf`. Both roots must be existing, distinct directories; use physical paths without symlinks or junctions. Supply one relative path per UTF-8 line; a single leading slash is relative to the source root. Blank lines are ignored and missing files produce warnings.
   - The entire list is checked before copying. An existing destination file blocks the batch unless you explicitly add `-Force` (including for previews). Both endpoints must be regular files when present; Unix pipes and devices are rejected, even in previews. `-Force` cannot overwrite a listed source through a different spelling of its path, or override directory, link, or traversal conflicts. Keep the trees stable while copying. Remove `-WhatIf` to create child directories and copy files; runtime failures do not undo completed copies.
 - **Number video files:** `./scripts/powershell/batch-number-video-files.ps1 -Path "<directory>" -WhatIf` previews immediate video files numbered from `VID0001` by modification time then name, preserving extension case. It selects mp4, mov, mkv, avi, wmv, flv, webm, m4v, mpeg, mpg, 3gp, and ts. No recursion.
   - Video numbering and date formatting ask once per logical rename with `-Confirm`. Numbering can reuse a name another approved file will vacate. If a declined rename blocks an approved target, nothing moves. On failure both scripts attempt to restore still-staged items and report paths they cannot restore; finalized renames are not rolled back.
@@ -103,7 +103,7 @@ Verification uses the baseline’s recorded exclusions. If you specify either ex
 
 Both modes read every in-scope regular file in full. Scan a quiet tree: this is not a filesystem snapshot, disk-health test, or backup. Keep a trusted copy of the baseline separately if tampering is a concern.
 
-**Tests:** Select a matching `test-*.ps1` in the [test directory](./powershell/test/) and run it, for example `pwsh -NoProfile -File scripts/powershell/test/test-batch-pad-filenames.ps1`.
+**Tests:** Select a matching `test-*.ps1` in the [test directory](./powershell/test/) and run it, for example `pwsh -NoProfile -File scripts/powershell/test/test-batch-pad-numeric-filename-prefixes.ps1`.
 
 ### Filter files by media type
 
@@ -114,8 +114,8 @@ Both case conversion and text replacement accept `-FileType All|Video|Image|Audi
 - **Audio:** mp3, ogg, oga, opus, flac, wav, wave, m4a, aac, wma, aif, aiff, aifc, ape, alac, wv, dsf, dff.
 
 ```powershell
-./scripts/powershell/batch-convert-filename-case.ps1 -Path "<directory>" -Mode Lower -FileType Audio -Recurse -WhatIf
-./scripts/powershell/batch-replace-filename-text.ps1 -Path "<directory>" -FileType Image -Recurse -ExcludeExtension -Replace " =_" -WhatIf
+./scripts/powershell/batch-convert-name-case.ps1 -Path "<directory>" -Mode Lower -FileType Audio -Recurse -WhatIf
+./scripts/powershell/batch-replace-name-text.ps1 -Path "<directory>" -FileType Image -Recurse -ExcludeExtension -Replace " =_" -WhatIf
 ```
 
 ### Exclude directory names
@@ -136,7 +136,7 @@ Preview and execution both reject a root at or below an excluded directory. Neit
 Previously, case conversion and text replacement accepted exclusions only in directory mode and could rename descendants of excluded directories. Exclusions now protect whole subtrees in both modes. To inventory everything for a new baseline, explicitly disable the defaults; verification reuses that decision.
 
 ```powershell
-./scripts/powershell/batch-replace-filename-text.ps1 -Path './sample' -Recurse -ExcludeNames 'dist','build' -Replace '-=_' -WhatIf
+./scripts/powershell/batch-replace-name-text.ps1 -Path './sample' -Recurse -ExcludeNames 'dist','build' -Replace '-=_' -WhatIf
 ./scripts/powershell/directory-manifest.ps1 -Mode Create -Path './sample' -ManifestPath './sample.json' -NoDefaultExclusions
 ./scripts/powershell/directory-manifest.ps1 -Mode Verify -Path './sample' -ManifestPath './sample.json'
 ```

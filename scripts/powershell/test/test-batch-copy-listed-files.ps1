@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$scriptPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'batch-copy-files.ps1'
+$scriptPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'batch-copy-listed-files.ps1'
 . (Join-Path $PSScriptRoot 'rename-test-helpers.ps1')
 $temp = [IO.Path]::GetTempPath()
 # macOS exposes the temp directory through the /var symlink. Use its physical path.

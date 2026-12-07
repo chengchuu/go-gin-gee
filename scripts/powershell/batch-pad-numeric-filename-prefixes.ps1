@@ -1,6 +1,6 @@
 # Left-pad numeric filename prefixes before a literal, case-sensitive separator.
-# pwsh -NoProfile -File scripts/powershell/batch-pad-filenames.ps1 -Path ./files -Separator S -Length 3 -WhatIf
-# powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\powershell\batch-pad-filenames.ps1 -Path E:\Music -Separator S -Length 3
+# pwsh -NoProfile -File scripts/powershell/batch-pad-numeric-filename-prefixes.ps1 -Path ./files -Separator S -Length 3 -WhatIf
+# powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts\powershell\batch-pad-numeric-filename-prefixes.ps1 -Path E:\Music -Separator S -Length 3
 
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(

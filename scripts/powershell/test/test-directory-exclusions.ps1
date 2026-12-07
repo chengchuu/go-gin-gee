@@ -28,7 +28,7 @@ try {
   $near = New-FixtureDirectory 'sample/parent-dir/node_modules-extra'
   $custom = New-FixtureDirectory 'sample/build'
   foreach ($dir in $near,$custom) { [IO.File]::WriteAllText((Join-Path $dir '1S-clip.mp4'), 'a') }
-  $pad = Join-Path $tools 'batch-pad-filenames.ps1'
+  $pad = Join-Path $tools 'batch-pad-numeric-filename-prefixes.ps1'
   $argsPad = @{ Path=$root; Separator='S'; Length=2; Recurse=$true; ExcludeNames=@('BUILD','build') }
   & $pad @argsPad -WhatIf
   Assert-File (Join-Path $near '1S-clip.mp4') $true
@@ -38,7 +38,7 @@ try {
   foreach ($name in $defaults) { Assert-File (Join-Path $root "parent-dir/$name/inner/1S-clip.mp4") $true }
 
   $protected = Join-Path $root 'parent-dir/NODE_MODULES/inner'
-  $renamer = Join-Path $tools 'batch-replace-filename-text.ps1'
+  $renamer = Join-Path $tools 'batch-replace-name-text.ps1'
   foreach ($recursive in $false,$true) {
     & $renamer -Path $root -TargetType Directory -Recurse:$recursive -Replace '-=_'
     Assert-File (Join-Path $protected '1S-clip.mp4') $true
@@ -51,15 +51,15 @@ try {
   $orphan = Join-Path $protected 'orphan.lrc'
   [IO.File]::WriteAllText($orphan,'')
   [IO.File]::WriteAllText((Join-Path $root 'orphan.lrc'),'')
-  & (Join-Path $tools 'batch-remove-orphan-lrc.ps1') -Path $root -Recurse
+  & (Join-Path $tools 'batch-remove-orphan-lrc-files.ps1') -Path $root -Recurse
   Assert-File $orphan $true
   Assert-File (Join-Path $root 'orphan.lrc') $false
 
-  foreach ($script in 'batch-convert-filename-case','batch-format-date-filenames','batch-number-video-files','batch-remove-orphan-lrc','batch-remove-empty-directories') {
+  foreach ($script in 'batch-convert-name-case','batch-normalize-dates-in-names','batch-number-video-files','batch-remove-orphan-lrc-files','batch-remove-empty-directories') {
     Assert-Rejected "$script.ps1" @('-Path',$protected,'-WhatIf')
   }
-  Assert-Rejected 'batch-pad-filenames.ps1' @('-Path',$protected,'-Separator','S','-Length','2')
-  Assert-Rejected 'batch-replace-filename-text.ps1' @('-Path',$protected,'-Replace','-=_')
+  Assert-Rejected 'batch-pad-numeric-filename-prefixes.ps1' @('-Path',$protected,'-Separator','S','-Length','2')
+  Assert-Rejected 'batch-replace-name-text.ps1' @('-Path',$protected,'-Replace','-=_')
   if ([IO.Path]::DirectorySeparatorChar -eq '/') {
     $alias = New-Item -ItemType SymbolicLink -Path (Join-Path $fixture 'alias') -Target $protected
     Assert-Rejected 'batch-number-video-files.ps1' @('-Path',$alias.FullName,'-WhatIf')
@@ -70,12 +70,12 @@ try {
   $dest = New-FixtureDirectory 'dest'
   $list = Join-Path $fixture 'list.txt'
   [IO.File]::WriteAllLines($list,@('build/1S-clip.mp4','parent-dir/NODE_MODULES/inner/VID0001.mp4'))
-  Assert-Rejected 'batch-copy-files.ps1' @('-SourceRoot',$root,'-DestinationRoot',$dest,'-FileList',$list)
+  Assert-Rejected 'batch-copy-listed-files.ps1' @('-SourceRoot',$root,'-DestinationRoot',$dest,'-FileList',$list)
   if (@(Get-ChildItem -LiteralPath $dest -Force).Count) { throw 'Rejected list partially copied.' }
-  Assert-Rejected 'batch-copy-files.ps1' @('-SourceRoot',$protected,'-DestinationRoot',$dest,'-FileList',$list)
-  Assert-Rejected 'batch-copy-files.ps1' @('-SourceRoot',$root,'-DestinationRoot',$protected,'-FileList',$list)
+  Assert-Rejected 'batch-copy-listed-files.ps1' @('-SourceRoot',$protected,'-DestinationRoot',$dest,'-FileList',$list)
+  Assert-Rejected 'batch-copy-listed-files.ps1' @('-SourceRoot',$root,'-DestinationRoot',$protected,'-FileList',$list)
   [IO.File]::WriteAllText($list,'parent-dir/NODE_MODULES')
-  Assert-Rejected 'batch-copy-files.ps1' @('-SourceRoot',$root,'-DestinationRoot',$dest,'-FileList',$list)
+  Assert-Rejected 'batch-copy-listed-files.ps1' @('-SourceRoot',$root,'-DestinationRoot',$dest,'-FileList',$list)
 
   $manifest = Join-Path $tools 'directory-manifest.ps1'
   $baseline = Join-Path $fixture 'baseline.json'

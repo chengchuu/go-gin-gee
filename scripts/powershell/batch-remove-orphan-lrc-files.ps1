@@ -1,6 +1,6 @@
 # Permanently delete LRC files without same-directory audio matches.
-# pwsh -NoProfile -File scripts/powershell/batch-remove-orphan-lrc.ps1 -Path ./music -Recurse -WhatIf
-# powershell.exe -NoProfile -File scripts\powershell\batch-remove-orphan-lrc.ps1 -Path E:\Music -WhatIf
+# pwsh -NoProfile -File scripts/powershell/batch-remove-orphan-lrc-files.ps1 -Path ./music -Recurse -WhatIf
+# powershell.exe -NoProfile -File scripts\powershell\batch-remove-orphan-lrc-files.ps1 -Path E:\Music -WhatIf
 
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(

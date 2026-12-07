@@ -2,16 +2,16 @@
 # Convert English characters in file or directory names to uppercase or lowercase for a target path.
 #
 # Windows GitBash
-# powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\powershell\batch-convert-filename-case.ps1" -Path "E:\VIDEO"
-# powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\powershell\batch-convert-filename-case.ps1" -Path "E:\VIDEO" -Mode Lower
-# powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\powershell\batch-convert-filename-case.ps1" -Path "E:\VIDEO" -Mode Lower -FileType Video
-# powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\powershell\batch-convert-filename-case.ps1" -Path "E:\VIDEO" -Mode Lower -IncludeExtension
+# powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\powershell\batch-convert-name-case.ps1" -Path "E:\VIDEO"
+# powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\powershell\batch-convert-name-case.ps1" -Path "E:\VIDEO" -Mode Lower
+# powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\powershell\batch-convert-name-case.ps1" -Path "E:\VIDEO" -Mode Lower -FileType Video
+# powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\powershell\batch-convert-name-case.ps1" -Path "E:\VIDEO" -Mode Lower -IncludeExtension
 #
 # PowerShell 7/macOS/Linux
-# pwsh -NoProfile -ExecutionPolicy Bypass -File "scripts/powershell/batch-convert-filename-case.ps1" -Path "/path/to/files"
+# pwsh -NoProfile -ExecutionPolicy Bypass -File "scripts/powershell/batch-convert-name-case.ps1" -Path "/path/to/files"
 #
 # Preview only
-# pwsh -NoProfile -ExecutionPolicy Bypass -File "scripts/powershell/batch-convert-filename-case.ps1" -Path "/path/to/files" -WhatIf
+# pwsh -NoProfile -ExecutionPolicy Bypass -File "scripts/powershell/batch-convert-name-case.ps1" -Path "/path/to/files" -WhatIf
 
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(

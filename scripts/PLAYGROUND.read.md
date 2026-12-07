@@ -72,7 +72,7 @@ $path = "C:\Example\Images"
 Preview:
 
 ```powershell
-./scripts/powershell/batch-convert-filename-case.ps1 `
+./scripts/powershell/batch-convert-name-case.ps1 `
     -Path $path `
     -Mode Upper `
     -FileType Image `
@@ -83,7 +83,7 @@ Preview:
 Apply:
 
 ```powershell
-./scripts/powershell/batch-convert-filename-case.ps1 `
+./scripts/powershell/batch-convert-name-case.ps1 `
     -Path $path `
     -Mode Upper `
     -FileType Image `
@@ -95,7 +95,7 @@ Apply:
 Preview:
 
 ```powershell
-./scripts/powershell/batch-replace-filename-text.ps1 `
+./scripts/powershell/batch-replace-name-text.ps1 `
     -Path $path `
     -FileType Image `
     -Recurse `
@@ -114,7 +114,7 @@ Preview:
 Apply:
 
 ```powershell
-./scripts/powershell/batch-replace-filename-text.ps1 `
+./scripts/powershell/batch-replace-name-text.ps1 `
     -Path $path `
     -FileType Image `
     -Recurse `
@@ -136,7 +136,7 @@ Replacement rules are applied sequentially in the specified order.
 Preview:
 
 ```powershell
-./scripts/powershell/batch-replace-filename-text.ps1 `
+./scripts/powershell/batch-replace-name-text.ps1 `
     -Path $path `
     -FileType Image `
     -Recurse `
@@ -148,7 +148,7 @@ Preview:
 If the preview identifies remaining consecutive underscores, apply the replacement:
 
 ```powershell
-./scripts/powershell/batch-replace-filename-text.ps1 `
+./scripts/powershell/batch-replace-name-text.ps1 `
     -Path $path `
     -FileType Image `
     -Recurse `
@@ -255,7 +255,7 @@ $path = "C:\Example\Audios"
 Preview:
 
 ```powershell
-./scripts/powershell/batch-convert-filename-case.ps1 `
+./scripts/powershell/batch-convert-name-case.ps1 `
     -Path $path `
     -Mode Upper `
     -FileType Audio `
@@ -266,7 +266,7 @@ Preview:
 Apply:
 
 ```powershell
-./scripts/powershell/batch-convert-filename-case.ps1 `
+./scripts/powershell/batch-convert-name-case.ps1 `
     -Path $path `
     -Mode Upper `
     -FileType Audio `
@@ -278,7 +278,7 @@ Apply:
 Preview:
 
 ```powershell
-./scripts/powershell/batch-replace-filename-text.ps1 `
+./scripts/powershell/batch-replace-name-text.ps1 `
     -Path $path `
     -FileType Audio `
     -Recurse `
@@ -293,7 +293,7 @@ Preview:
 Apply:
 
 ```powershell
-./scripts/powershell/batch-replace-filename-text.ps1 `
+./scripts/powershell/batch-replace-name-text.ps1 `
     -Path $path `
     -FileType Audio `
     -Recurse `
@@ -309,7 +309,7 @@ Apply:
 Preview:
 
 ```powershell
-./scripts/powershell/batch-replace-filename-text.ps1 `
+./scripts/powershell/batch-replace-name-text.ps1 `
     -Path $path `
     -FileType Audio `
     -Recurse `
@@ -321,7 +321,7 @@ Preview:
 Apply:
 
 ```powershell
-./scripts/powershell/batch-replace-filename-text.ps1 `
+./scripts/powershell/batch-replace-name-text.ps1 `
     -Path $path `
     -FileType Audio `
     -Recurse `
@@ -488,7 +488,7 @@ Preview:
 ```powershell
 $path = "C:\Example\Directories"
 
-./scripts/powershell/batch-replace-filename-text.ps1 `
+./scripts/powershell/batch-replace-name-text.ps1 `
     -Path $path `
     -TargetType Directory `
     -Replace "-=_" `
@@ -545,7 +545,7 @@ $path = "C:\Example\Videos"
 Preview:
 
 ```powershell
-./scripts/powershell/batch-convert-filename-case.ps1 `
+./scripts/powershell/batch-convert-name-case.ps1 `
     -Path $path `
     -Mode Upper `
     -FileType Video `
@@ -556,7 +556,7 @@ Preview:
 Apply:
 
 ```powershell
-./scripts/powershell/batch-convert-filename-case.ps1 `
+./scripts/powershell/batch-convert-name-case.ps1 `
     -Path $path `
     -Mode Upper `
     -FileType Video `
@@ -570,7 +570,7 @@ The current script uses temporary filenames when applying changes, but `-WhatIf`
 Preview:
 
 ```powershell
-./scripts/powershell/batch-replace-filename-text.ps1 `
+./scripts/powershell/batch-replace-name-text.ps1 `
     -Path $path `
     -FileType Video `
     -Recurse `
@@ -582,7 +582,7 @@ Preview:
 Apply:
 
 ```powershell
-./scripts/powershell/batch-replace-filename-text.ps1 `
+./scripts/powershell/batch-replace-name-text.ps1 `
     -Path $path `
     -FileType Video `
     -Recurse `
@@ -655,22 +655,22 @@ New-Item -ItemType File -Path (Join-Path $sample.FullName '25_0714-notes draft.m
 1. Preview the case conversion. After checking the preview, apply it to the sample:
 
    ```powershell
-   ./scripts/powershell/batch-convert-filename-case.ps1 -Path $sample.FullName -Mode Upper -WhatIf
-   ./scripts/powershell/batch-convert-filename-case.ps1 -Path $sample.FullName -Mode Upper
+   ./scripts/powershell/batch-convert-name-case.ps1 -Path $sample.FullName -Mode Upper -WhatIf
+   ./scripts/powershell/batch-convert-name-case.ps1 -Path $sample.FullName -Mode Upper
    ```
 
 2. Replace the space in the resulting name with a hyphen:
 
    ```powershell
-   ./scripts/powershell/batch-replace-filename-text.ps1 -Path $sample.FullName -Replace " =-" -WhatIf
-   ./scripts/powershell/batch-replace-filename-text.ps1 -Path $sample.FullName -Replace " =-"
+   ./scripts/powershell/batch-replace-name-text.ps1 -Path $sample.FullName -Replace " =-" -WhatIf
+   ./scripts/powershell/batch-replace-name-text.ps1 -Path $sample.FullName -Replace " =-"
    ```
 
 3. Expand the leading date, then list the result. The final name should be `20250714-NOTES-DRAFT.md`; the extension stays lowercase.
 
    ```powershell
-   ./scripts/powershell/batch-format-date-filenames.ps1 -Path $sample.FullName -WhatIf
-   ./scripts/powershell/batch-format-date-filenames.ps1 -Path $sample.FullName
+   ./scripts/powershell/batch-normalize-dates-in-names.ps1 -Path $sample.FullName -WhatIf
+   ./scripts/powershell/batch-normalize-dates-in-names.ps1 -Path $sample.FullName
    Get-ChildItem -LiteralPath $sample.FullName -Name
    ```
 
@@ -678,7 +678,7 @@ For directory names use `-TargetType Directory` on each pass. Omit `-Recurse` fo
 
 ## Pad track numbers
 
-Use `batch-pad-filenames.ps1` to left-pad ASCII digits before the first literal,
+Use `batch-pad-numeric-filename-prefixes.ps1` to left-pad ASCII digits before the first literal,
 case-sensitive separator. For example, `1S_A.mp3` becomes `001S_A.mp3` with
 `-Separator S -Length 3`. Non-numeric prefixes are skipped. Longer prefixes,
 extensions, and the remaining filename are preserved. Only files are renamed.
@@ -686,13 +686,13 @@ extensions, and the remaining filename are preserved. Only files are renamed.
 Windows PowerShell preview:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\powershell\batch-pad-filenames.ps1" -Path "E:\Music" -Separator S -Length 3 -Recurse -WhatIf
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\powershell\batch-pad-numeric-filename-prefixes.ps1" -Path "E:\Music" -Separator S -Length 3 -Recurse -WhatIf
 ```
 
 macOS preview:
 
 ```bash
-pwsh -NoProfile -File "./scripts/powershell/batch-pad-filenames.ps1" -Path "/path/to/music" -Separator S -Length 3 -Recurse -WhatIf
+pwsh -NoProfile -File "./scripts/powershell/batch-pad-numeric-filename-prefixes.ps1" -Path "/path/to/music" -Separator S -Length 3 -Recurse -WhatIf
 ```
 
 Remove `-WhatIf` to rename files. `-PadChar` defaults to `0` and accepts one
@@ -704,7 +704,7 @@ renames completed before a runtime failure are not rolled back.
 
 ## Preview a music library cleanup
 
-`batch-remove-orphan-lrc.ps1` permanently deletes LRC files without a matching
+`batch-remove-orphan-lrc-files.ps1` permanently deletes LRC files without a matching
 audio filename in the same directory. Matching ignores case and the final
 extension, but preserves spaces and punctuation. Audio contents are not inspected.
 Supported extensions: `mp3`, `ogg`, `oga`, `opus`, `flac`, `wav`, `wave`, `m4a`,
@@ -713,13 +713,13 @@ Supported extensions: `mp3`, `ogg`, `oga`, `opus`, `flac`, `wav`, `wave`, `m4a`,
 Preview in Windows PowerShell:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\powershell\batch-remove-orphan-lrc.ps1" -Path "E:\Musics" -Recurse -WhatIf
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\powershell\batch-remove-orphan-lrc-files.ps1" -Path "E:\Musics" -Recurse -WhatIf
 ```
 
 Preview on macOS:
 
 ```bash
-pwsh -NoProfile -File "./scripts/powershell/batch-remove-orphan-lrc.ps1" -Path "/path/to/music" -Recurse -WhatIf
+pwsh -NoProfile -File "./scripts/powershell/batch-remove-orphan-lrc-files.ps1" -Path "/path/to/music" -Recurse -WhatIf
 ```
 
 Remove `-WhatIf` to permanently delete the listed files, bypassing Trash/Recycle Bin.
@@ -782,10 +782,10 @@ Decode and deduplicate the paths. This writes or replaces `log/out-asset.log`:
 go run ./scripts/dedupe-decode -in log/in-asset.log -out log/out-asset.log
 ```
 
-Inspect the list before copying. Choose existing source and destination directories and preview the relative paths with [batch-copy-files.ps1](./powershell/batch-copy-files.ps1). If a target exists, leave it untouched unless you intend to replace it; preview again with `-Force` for that case. Remove `-WhatIf` only after reviewing the preview, then compare the copied paths with your list.
+Inspect the list before copying. Choose existing source and destination directories and preview the relative paths with [batch-copy-listed-files.ps1](./powershell/batch-copy-listed-files.ps1). If a target exists, leave it untouched unless you intend to replace it; preview again with `-Force` for that case. Remove `-WhatIf` only after reviewing the preview, then compare the copied paths with your list.
 
 ```powershell
-powershell.exe -NoProfile -File ".\scripts\powershell\batch-copy-files.ps1" -SourceRoot "<source>" -DestinationRoot "<destination>" -FileList ".\log\out-asset.log" -WhatIf
+powershell.exe -NoProfile -File ".\scripts\powershell\batch-copy-listed-files.ps1" -SourceRoot "<source>" -DestinationRoot "<destination>" -FileList ".\log\out-asset.log" -WhatIf
 ```
 
 ## Save a deployed site's link report

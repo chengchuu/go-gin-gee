@@ -1,11 +1,11 @@
 # PowerShell
-# Regression checks for batch-convert-filename-case.ps1.
+# Regression checks for batch-convert-name-case.ps1.
 #
 # Windows GitBash
-# powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\powershell\test\test-batch-convert-filename-case.ps1"
+# powershell.exe -NoProfile -ExecutionPolicy Bypass -File "scripts\powershell\test\test-batch-convert-name-case.ps1"
 #
 # PowerShell 7/macOS/Linux
-# pwsh -NoProfile -File "scripts/powershell/test/test-batch-convert-filename-case.ps1"
+# pwsh -NoProfile -File "scripts/powershell/test/test-batch-convert-name-case.ps1"
 
 [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -65,7 +65,7 @@ function Assert-DirectoryDoesNotHaveName {
   }
 }
 
-$scriptPath = Join-Path (Split-Path -Parent $PSScriptRoot) "batch-convert-filename-case.ps1"
+$scriptPath = Join-Path (Split-Path -Parent $PSScriptRoot) "batch-convert-name-case.ps1"
 $testRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("filename-case-test-{0}" -f ([guid]::NewGuid().ToString('N')))
 $childDir = Join-Path $testRoot "child"
 $dirModeRoot = Join-Path $testRoot "Dir_Mode"

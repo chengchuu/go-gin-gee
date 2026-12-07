@@ -1,6 +1,6 @@
-# pwsh -NoProfile -File scripts/powershell/test/test-batch-pad-filenames.ps1
+# pwsh -NoProfile -File scripts/powershell/test/test-batch-pad-numeric-filename-prefixes.ps1
 $ErrorActionPreference = 'Stop'
-$scriptPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'batch-pad-filenames.ps1'
+$scriptPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'batch-pad-numeric-filename-prefixes.ps1'
 $engine = (Get-Process -Id $PID).Path
 $root = Join-Path ([System.IO.Path]::GetTempPath()) ('pad-filenames-test-' + [guid]::NewGuid().ToString('N'))
 

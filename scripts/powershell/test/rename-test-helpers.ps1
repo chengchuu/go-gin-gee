@@ -102,6 +102,58 @@ function Test-DirectoryExclusions {
   }
 }
 
+function Test-CommonFileExclusions {
+  param([string]$Root, [string]$ScriptPath, [switch]$Replace)
+
+  . (Join-Path (Split-Path -Parent $PSScriptRoot) 'lib/common-file-names.ps1')
+  [string[]]$expected = '.git', '.gitignore', '.gitattributes', '.gitmodules', '.mailmap', '.git-blame-ignore-revs',
+    '.gitkeep', '.editorconfig', '.dockerignore', '.npmignore', '.DS_Store', 'Thumbs.db', 'desktop.ini'
+  if (!$commonFileNames.SetEquals($expected)) { throw 'Unexpected common-file preset.' }
+
+  $fixture = Join-Path $Root 'common-files'
+  $nested = [IO.Directory]::CreateDirectory((Join-Path $fixture 'child')).FullName
+  # These names do not depend on whether the platform treats dotfiles as hidden.
+  $first = 'tHuMbS.db'
+  $second = 'desktop.ini'
+  $similar = 'desktop.ini.example'
+  [IO.File]::WriteAllText((Join-Path $fixture $first), 'first')
+  [IO.File]::WriteAllText((Join-Path $nested $second), 'second')
+  [IO.File]::WriteAllText((Join-Path $fixture $similar), 'similar')
+  $options = @{}
+  $arguments = @()
+  if ($Replace) { $arguments = @('-Replace', '.db=.old', '-Replace', '.ini=.old') }
+  else { $options = @{ Mode = 'Upper'; IncludeExtension = $true } }
+  $firstFinal, $secondFinal, $similarFinal = if ($Replace) {
+    'tHuMbS.old', 'desktop.old', 'desktop.old.example'
+  } else {
+    'THUMBS.DB', 'DESKTOP.INI', 'DESKTOP.INI.EXAMPLE'
+  }
+
+  & $ScriptPath -Path $fixture -Recurse -SkipCommonFiles -WhatIf @options @arguments
+  Assert-DirectoryHasName $fixture $similar
+  & $ScriptPath -Path $fixture -Recurse -SkipCommonFiles @options @arguments
+  Assert-DirectoryHasName $fixture $first
+  Assert-DirectoryHasName $nested $second
+  Assert-DirectoryHasName $fixture $similarFinal
+
+  if ($Replace) {
+    [IO.File]::WriteAllText((Join-Path $nested 'notes.txt'), 'source')
+    Assert-ExclusionError {
+      & $ScriptPath -Path $nested -SkipCommonFiles -Replace 'notes.txt=desktop.ini' -WhatIf
+    } '*Target already exists*'
+    Assert-DirectoryHasName $nested 'notes.txt'
+  }
+
+  & $ScriptPath -Path $fixture -Recurse @options @arguments
+  Assert-DirectoryHasName $fixture $firstFinal
+  Assert-DirectoryHasName $nested $secondFinal
+
+  $directoryMode = [IO.Directory]::CreateDirectory((Join-Path $Root 'common-directory-mode')).FullName
+  $null = [IO.Directory]::CreateDirectory((Join-Path $directoryMode $first))
+  & $ScriptPath -Path $directoryMode -TargetType Directory -SkipCommonFiles @options @arguments
+  Assert-DirectoryHasName $directoryMode $firstFinal
+}
+
 function Assert-RenameFailure {
   param(
     [string]$Directory, [string[]]$Original, [string[]]$Final,

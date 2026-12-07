@@ -6,10 +6,12 @@ param(
   [string]$ManifestPath,
   [string[]]$ExcludeNames,
   [switch]$NoDefaultExclusions,
-  [switch]$Strict
+  [switch]$Strict,
+  [switch]$SkipCommonFiles
 )
 
 . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+. (Join-Path $PSScriptRoot 'lib/common-file-names.ps1')
 
 $ErrorActionPreference = 'Stop'
 $unix = [IO.Path]::DirectorySeparatorChar -eq '/'
@@ -53,31 +55,40 @@ function Group-FileContent($Records) {
   return ,$groups
 }
 
+function Read-LiteralNames([string]$Json, [string]$Field, $Names) {
+  if ($Names -isnot [array]) { throw "Manifest requires an $Field array." }
+  # PowerShell 7 can coerce ISO-shaped names to DateTime. Keep the original JSON spelling.
+  if ($PSVersionTable.PSEdition -eq 'Core' -and @($Names | Where-Object { $_ -is [datetime] }).Count) {
+    $raw = [Text.Json.JsonDocument]::Parse($Json)
+    try {
+      $Names = @(foreach ($element in $raw.RootElement.GetProperty($Field).EnumerateArray()) {
+        $element.GetString()
+      })
+    } finally { $raw.Dispose() }
+  }
+  return ,$Names
+}
+
 function Read-Baseline([string]$File) {
   if (!(Test-RegularFile (Get-Item -LiteralPath $File -Force))) { throw "Expected a regular manifest file: $File" }
   $json = [IO.File]::ReadAllText($File, $utf8)
   # ConvertFrom-Json can unwrap a single-element top-level array.
   if (!$json.TrimStart().StartsWith('{')) { throw 'Expected a JSON manifest object.' }
   $doc = ConvertFrom-Json -InputObject $json
-  if ($doc.version -isnot [int] -and $doc.version -isnot [long] -or $doc.version -ne 3 -or
+  if ($doc.version -isnot [int] -and $doc.version -isnot [long] -or $doc.version -ne 4 -or
       $doc.algorithm -cne 'SHA256' -or $doc.files -isnot [array]) { throw 'Invalid or unsupported manifest.' }
   $scope = @{ NoDefaultExclusions = $true }
-  if ($doc.excludeNames -isnot [array]) { throw 'Manifest requires an excludeNames array.' }
-  if ($doc.excludeNames.Count) {
-    $scope.ExcludeNames = $doc.excludeNames
-    # PowerShell 7 can coerce an ISO-shaped directory name to DateTime.
-    # Read its original JSON spelling rather than reformatting the date.
-    if ($PSVersionTable.PSEdition -eq 'Core' -and
-        @($doc.excludeNames | Where-Object { $_ -is [datetime] }).Count) {
-      $raw = [Text.Json.JsonDocument]::Parse($json)
-      try {
-        $scope.ExcludeNames = @(foreach ($element in $raw.RootElement.GetProperty('excludeNames').EnumerateArray()) {
-          $element.GetString()
-        })
-      } finally { $raw.Dispose() }
-    }
-  }
+  $directoryNames = Read-LiteralNames $json 'excludeNames' $doc.excludeNames
+  if ($directoryNames.Count) { $scope.ExcludeNames = $directoryNames }
   $recorded = New-DirectoryExclusionSet $scope
+  $recordedFiles = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  foreach ($name in (Read-LiteralNames $json 'excludeFileNames' $doc.excludeFileNames)) {
+    if ($name -isnot [string] -or [string]::IsNullOrWhiteSpace($name) -or
+        $name -in '.', '..' -or $name -match '[/\\\x00]|^[a-zA-Z]:') {
+      throw 'Manifest excludeFileNames entries must be literal filenames.'
+    }
+    $null = $recordedFiles.Add($name)
+  }
   $entries = [Collections.Generic.SortedDictionary[string,object]]::new($ordinal)
   foreach ($record in $doc.files) {
     # Paths describe the original inventory; never open a path supplied by the baseline.
@@ -90,6 +101,7 @@ function Read-Baseline([string]$File) {
     for ($i = 0; $i -lt $parts.Count - 1; $i++) {
       if ($recorded.Contains($parts[$i])) { throw "Manifest entry under excluded directory: $($record.path)" }
     }
+    if ($recordedFiles.Contains($parts[-1])) { throw "Manifest entry matches an excluded filename: $($record.path)" }
     # Depending on the PowerShell version, JSON dates can be strings or DateTime objects.
     $date = $record.modifiedUtc
     if ($date -is [string]) {
@@ -102,7 +114,7 @@ function Read-Baseline([string]$File) {
       $doc.totalSizeBytes -ne (Get-TotalSizeBytes $doc.files)) {
     throw 'Invalid manifest: totalSizeBytes must be the integer sum of file sizes.'
   }
-  return @{ Files = (Group-FileContent $entries.get_Values()); Exclusions = $recorded }
+  return @{ Files = (Group-FileContent $entries.get_Values()); Exclusions = $recorded; FileExclusions = $recordedFiles }
 }
 
 try {
@@ -125,11 +137,17 @@ try {
     }
   }
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
+  $fileExclusions = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+  if ($SkipCommonFiles) { $fileExclusions = $commonFileNames }
   if ($Mode -eq 'Verify') {
     $saved = Read-Baseline $file
     if (($PSBoundParameters.ContainsKey('ExcludeNames') -or $PSBoundParameters.ContainsKey('NoDefaultExclusions')) -and
         !$exclusions.SetEquals($saved.Exclusions)) { throw 'Requested exclusions differ from the manifest scope.' }
     $exclusions = $saved.Exclusions
+    if ($PSBoundParameters.ContainsKey('SkipCommonFiles') -and !$fileExclusions.SetEquals($saved.FileExclusions)) {
+      throw 'Requested file exclusions differ from the manifest scope.'
+    }
+    $fileExclusions = $saved.FileExclusions
     $baseline = $saved.Files
   }
   elseif (Test-Path -LiteralPath $file) { throw "Manifest already exists: $file" }
@@ -142,6 +160,7 @@ try {
   # coerced to DateTime by older versions of ConvertFrom-Json.
   $pending.Push(@{ dir=$root; prefix='./' })
   $excludedDirectories = 0
+  $excludedFiles = 0
   $skipped = 0
   while ($pending.Count) {
     $node = $pending.Pop()
@@ -156,6 +175,7 @@ try {
     foreach ($item in Get-ChildItem -LiteralPath $dir.FullName -Force) {
       $relative = $node.prefix + $item.Name
       if (Test-RegularFile $item) {
+        if ($fileExclusions.Contains($item.Name)) { $excludedFiles++; continue }
         $files.Add($relative, (Get-FileRecord $item $relative))
       } elseif ($item -is [IO.DirectoryInfo] -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         if ($exclusions.Contains($item.Name)) { $excludedDirectories++; continue }
@@ -170,7 +190,12 @@ try {
     $records = @($files.get_Values())
     [string[]]$names = @($exclusions)
     [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
-    $json = [ordered]@{ version=3; excludeNames=$names; algorithm='SHA256'; totalSizeBytes=(Get-TotalSizeBytes $records); files=$records } | ConvertTo-Json -Depth 4
+    [string[]]$fileNames = @($fileExclusions)
+    [Array]::Sort($fileNames, [StringComparer]::OrdinalIgnoreCase)
+    $json = [ordered]@{
+      version=4; excludeNames=$names; excludeFileNames=$fileNames; algorithm='SHA256'
+      totalSizeBytes=(Get-TotalSizeBytes $records); files=$records
+    } | ConvertTo-Json -Depth 4
     $temp = Join-Path $parent.FullName ([IO.Path]::GetRandomFileName())
     $stream = [IO.File]::Open($temp, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     try {
@@ -180,7 +205,7 @@ try {
       } finally { $stream.Dispose() }
       [IO.File]::Move($temp, $file)
     } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
-    Write-Output "Created: $file (files=$($files.get_Count()) skipped=$skipped excludedDirectories=$excludedDirectories)"
+    Write-Output "Created: $file (files=$($files.get_Count()) skipped=$skipped excludedDirectories=$excludedDirectories excludedFiles=$excludedFiles)"
     exit 0
   }
 
@@ -204,7 +229,7 @@ try {
       foreach ($pathInGroup in $currentPaths) { Write-Output "  $pathInGroup" }
     }
   }
-  Write-Output "Summary: files=$($files.get_Count()) missing=$missing unexpected=$unexpected skipped=$skipped excludedDirectories=$excludedDirectories"
+  Write-Output "Summary: files=$($files.get_Count()) missing=$missing unexpected=$unexpected skipped=$skipped excludedDirectories=$excludedDirectories excludedFiles=$excludedFiles"
   if ($missing -or ($Strict -and $unexpected)) { exit 1 }
   Write-Output 'OK: all baseline file content copies are present.'
   exit 0

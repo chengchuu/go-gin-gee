@@ -35,6 +35,7 @@ param(
 )
 
 . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+. (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
 $exclusions = New-DirectoryExclusionSet $PSBoundParameters
 $utcCutoff = if ($ConvertUnixMilliseconds) { (Get-Date).ToUniversalTime().Date }
 
@@ -104,75 +105,6 @@ function Convert-DateName {
     })
   }
   return $stem + $Extension
-}
-
-function New-TemporaryFileName {
-  param(
-    [Parameter(Mandatory = $true)]
-    [string]$Directory
-  )
-
-  do {
-    $name = "__tmp_dateformat_{0}.tmp" -f ([guid]::NewGuid().ToString('N'))
-    $fullPath = Join-Path $Directory $name
-  } while (Test-Path -LiteralPath $fullPath)
-
-  return $name
-}
-
-function Invoke-RenameStep {
-  param($Entry, [string]$Source, [string]$Destination)
-
-  try {
-    Rename-Item -LiteralPath $Source -NewName $Destination -ErrorAction Stop -Confirm:$false -WhatIf:$false
-  } catch {
-    $destinationPath = Join-Path $Entry.ParentPath $Destination
-    throw "Rename failed: '$Source' -> '$destinationPath' (original: '$($Entry.Item.FullName)', final: '$($Entry.TargetPath)'). $($_.Exception.Message)"
-  }
-}
-
-function Complete-PlannedRename {
-  param($Entry)
-
-  Invoke-RenameStep -Entry $Entry -Source $Entry.TempPath -Destination $Entry.NewName
-  $Entry.TempPath = $null
-  Write-Host ("Renamed: {0} -> {1}" -f $Entry.Item.Name, $Entry.NewName)
-}
-
-function Test-SameFilesystemPath {
-  param(
-    [Parameter(Mandatory = $true)]
-    [string]$Left,
-
-    [Parameter(Mandatory = $true)]
-    [string]$Right
-  )
-
-  if ($IsWindows -or $env:OS -eq "Windows_NT") {
-    return [string]::Equals($Left, $Right, [System.StringComparison]::OrdinalIgnoreCase)
-  }
-
-  if ([string]::Equals($Left, $Right, [System.StringComparison]::Ordinal)) {
-    return $true
-  }
-
-  if (![string]::Equals($Left, $Right, [System.StringComparison]::OrdinalIgnoreCase)) {
-    return $false
-  }
-
-  $leftIdentity = if ($IsMacOS) {
-    & stat -f "%d:%i" -- $Left 2>$null
-  } else {
-    & stat -c "%d:%i" -- $Left 2>$null
-  }
-
-  $rightIdentity = if ($IsMacOS) {
-    & stat -f "%d:%i" -- $Right 2>$null
-  } else {
-    & stat -c "%d:%i" -- $Right 2>$null
-  }
-
-  return ($LASTEXITCODE -eq 0 -and $leftIdentity -eq $rightIdentity)
 }
 
 if (!(Test-Path -LiteralPath $Path -PathType Container)) {
@@ -251,36 +183,6 @@ if ($WhatIfPreference) {
   return
 }
 
-# Stage files before finalizing them. Finalize directories deepest first so
-# renaming a parent cannot invalidate the original paths of its descendants.
-try {
-  foreach ($item in $approved) {
-    $tempName = New-TemporaryFileName -Directory $item.ParentPath
-    $tempPath = Join-Path $item.ParentPath $tempName
-    Invoke-RenameStep -Entry $item -Source $item.Item.FullName -Destination $tempName
-    $item.TempPath = $tempPath
-    if ($TargetType -eq "Directory") {
-      Complete-PlannedRename -Entry $item
-    }
-  }
-  if ($TargetType -eq "File") {
-    foreach ($item in $approved) {
-      Complete-PlannedRename -Entry $item
-    }
-  }
-} catch {
-  foreach ($item in $approved) {
-    if ($null -eq $item.TempPath) {
-      continue
-    }
-
-    try {
-      Invoke-RenameStep -Entry $item -Source $item.TempPath -Destination $item.Item.Name
-    } catch {
-      Write-Warning "Could not restore temporary item: $($_.Exception.Message)" -WarningAction Continue
-    }
-  }
-  throw
-}
+Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_dateformat_' -FinalizeEach:($TargetType -eq 'Directory')
 
 Write-Host ("Task Complete! Renamed {0} {1}(s)." -f $approved.Count, $TargetType.ToLowerInvariant()) -ForegroundColor Green

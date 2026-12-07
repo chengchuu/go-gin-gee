@@ -33,30 +33,19 @@ param(
 
   [string[]]$ExcludeNames,
   [switch]$NoDefaultExclusions,
+  [switch]$SkipCommonFiles,
 
   [Parameter(ValueFromRemainingArguments = $true)]
   [string[]]$RemainingArguments
 )
 
 . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+. (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
+. (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
 $exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
 [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-
-function New-TemporaryFileName {
-  param(
-    [Parameter(Mandatory = $true)]
-    [string]$Directory
-  )
-
-  do {
-    $name = "__tmp_replace_{0}.tmp" -f ([guid]::NewGuid().ToString('N'))
-    $fullPath = Join-Path $Directory $name
-  } while (Test-Path -LiteralPath $fullPath)
-
-  return $name
-}
 
 function Convert-ReplacementTextToRule {
   param(
@@ -127,61 +116,6 @@ function Convert-NameWithReplacementRules {
   return $newName
 }
 
-function Invoke-RenameStep {
-  param($Entry, [string]$Source, [string]$Destination)
-
-  try {
-    Rename-Item -LiteralPath $Source -NewName $Destination -ErrorAction Stop -Confirm:$false -WhatIf:$false
-  } catch {
-    $destinationPath = Join-Path $Entry.ParentPath $Destination
-    throw "Rename failed: '$Source' -> '$destinationPath' (original: '$($Entry.Item.FullName)', final: '$($Entry.TargetPath)'). $($_.Exception.Message)"
-  }
-}
-
-function Complete-PlannedRename {
-  param($Entry)
-
-  Invoke-RenameStep -Entry $Entry -Source $Entry.TempPath -Destination $Entry.NewName
-  $Entry.TempPath = $null
-  Write-Host ("Renamed: {0} -> {1}" -f $Entry.Item.Name, $Entry.NewName)
-}
-
-function Test-SameFilesystemPath {
-  param(
-    [Parameter(Mandatory = $true)]
-    [string]$Left,
-
-    [Parameter(Mandatory = $true)]
-    [string]$Right
-  )
-
-  if ($IsWindows -or $env:OS -eq "Windows_NT") {
-    return [string]::Equals($Left, $Right, [System.StringComparison]::OrdinalIgnoreCase)
-  }
-
-  if ([string]::Equals($Left, $Right, [System.StringComparison]::Ordinal)) {
-    return $true
-  }
-
-  if (![string]::Equals($Left, $Right, [System.StringComparison]::OrdinalIgnoreCase)) {
-    return $false
-  }
-
-  $leftIdentity = if ($IsMacOS) {
-    & stat -f "%d:%i" -- $Left 2>$null
-  } else {
-    & stat -c "%d:%i" -- $Left 2>$null
-  }
-
-  $rightIdentity = if ($IsMacOS) {
-    & stat -f "%d:%i" -- $Right 2>$null
-  } else {
-    & stat -c "%d:%i" -- $Right 2>$null
-  }
-
-  return ($LASTEXITCODE -eq 0 -and $leftIdentity -eq $rightIdentity)
-}
-
 if (!(Test-Path -LiteralPath $Path -PathType Container)) {
   throw "Path not found or not a directory: $Path"
 }
@@ -194,11 +128,7 @@ if ($TargetType -eq "File") {
   $items = Get-IncludedRenameItems $root $exclusions 'File' $Recurse |
     Sort-Object FullName
   if ($FileType -ne "All") {
-    $presetExtensions = switch ($FileType) {
-      "Video" { "mp4", "mov", "mkv", "avi", "wmv", "flv", "webm", "m4v", "mpeg", "mpg", "3gp", "ts", "m2ts", "mts", "ogv" }
-      "Image" { "jpg", "jpeg", "png", "gif", "webp", "bmp", "tif", "tiff", "heic", "heif", "svg", "avif" }
-      "Audio" { "mp3", "ogg", "oga", "opus", "flac", "wav", "wave", "m4a", "aac", "wma", "aif", "aiff", "aifc", "ape", "alac", "wv", "dsf", "dff" }
-    }
+    $presetExtensions = Get-MediaExtensions -FileType $FileType
     $items = $items | Where-Object { $presetExtensions -icontains $_.Extension.TrimStart(".") }
   }
 } else {
@@ -207,7 +137,10 @@ if ($TargetType -eq "File") {
 }
 
 $renamePlan = @()
+$skipFiles = $SkipCommonFiles -and $TargetType -eq 'File'
+if ($skipFiles) { . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1') }
 foreach ($item in $items) {
+  if ($skipFiles -and $commonFileNames.Contains($item.Name)) { continue }
   $newName = if ($TargetType -eq "File" -and $ExcludeExtension) {
     (Convert-NameWithReplacementRules -Name $item.BaseName -Rules $replacementRules) + $item.Extension
   } else {
@@ -275,36 +208,6 @@ if ($WhatIfPreference) {
   return
 }
 
-# Stage files before finalizing them. Finalize directories deepest first so
-# renaming a parent cannot invalidate the original paths of its descendants.
-try {
-  foreach ($item in $approved) {
-    $tempName = New-TemporaryFileName -Directory $item.ParentPath
-    $tempPath = Join-Path $item.ParentPath $tempName
-    Invoke-RenameStep -Entry $item -Source $item.Item.FullName -Destination $tempName
-    $item.TempPath = $tempPath
-    if ($TargetType -eq "Directory") {
-      Complete-PlannedRename -Entry $item
-    }
-  }
-  if ($TargetType -eq "File") {
-    foreach ($item in $approved) {
-      Complete-PlannedRename -Entry $item
-    }
-  }
-} catch {
-  foreach ($item in $approved) {
-    if ($null -eq $item.TempPath) {
-      continue
-    }
-
-    try {
-      Invoke-RenameStep -Entry $item -Source $item.TempPath -Destination $item.Item.Name
-    } catch {
-      Write-Warning "Could not restore temporary item: $($_.Exception.Message)" -WarningAction Continue
-    }
-  }
-  throw
-}
+Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_replace_' -FinalizeEach:($TargetType -eq 'Directory')
 
 Write-Host ("Task Complete! Renamed {0} {1}(s)." -f $approved.Count, $TargetType.ToLowerInvariant()) -ForegroundColor Green

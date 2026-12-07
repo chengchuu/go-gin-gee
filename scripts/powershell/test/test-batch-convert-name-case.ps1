@@ -227,6 +227,7 @@ try {
     -FailAt 4 -Expected $original[1] -NestedFinal $final[0]
 
   Test-DirectoryExclusions -Root $testRoot -ScriptPath $scriptPath
+  Test-CommonFileExclusions -Root $testRoot -ScriptPath $scriptPath
   $lowerFixture = Join-Path $testRoot "lower-exclusions"
   foreach ($name in "KEEP-ME", "CHANGE-ME") {
     $null = [IO.Directory]::CreateDirectory((Join-Path $lowerFixture $name))

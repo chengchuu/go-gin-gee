@@ -54,7 +54,7 @@ See the [TypeScript setup and input formats](./typescript/README.md) for install
 
 Run these commands in PowerShell. Use `pwsh` for PowerShell 7 or `powershell.exe` for Windows PowerShell. The [playground](./PLAYGROUND.read.md) includes Windows 10 command lines. From outside a PowerShell session, invoke the script with `pwsh -NoProfile -File` or, on Windows 10, `powershell.exe -NoProfile -File`, followed by the script path and its arguments.
 
-All nine utilities protect [excluded directory names](#exclude-directory-names) by default. Keep `powershell/lib/directory-exclusions.ps1` alongside the scripts in its `lib` directory when copying tools elsewhere.
+All nine utilities protect [excluded directory names](#exclude-directory-names) by default. When copying the tools elsewhere, keep their `lib` directory alongside them.
 
 For case conversion, text replacement, date formatting, prefix padding, and both cleanup tools, `-Path` is a required directory and `-Recurse` is optional (off by default). Supply switches by name, without a value. Video numbering only processes immediate files; asset copying uses an explicit path list.
 
@@ -94,16 +94,43 @@ Use [directory-manifest.ps1](./powershell/directory-manifest.ps1) to record a di
 ```
 
 - **Create:** Without `-ManifestPath`, creates a sibling named `<directory>-yyyyMMdd.manifest.json` using the local date. Keep the manifest in an existing, non-excluded directory outside the scanned tree. Existing baselines are never overwritten. A failed scan does not publish a partial manifest.
-- **Contents:** Version 3 UTF-8 JSON records the effective `excludeNames` array and stores an ordinally sorted `files` array. Each entry has `path` (including filename, relative to the root, with a `./` prefix and `/` separators), `fullPath` (the original absolute path), `sizeBytes`, `modifiedUtc`, and `sha256` (the full-file SHA-256 hash). Paths and timestamps are informational; redact absolute paths before sharing a report. Scanning is always recursive and includes hidden regular files outside excluded subtrees. Links, junctions, and special files are reported as skipped, never followed or hashed. Empty directories, permissions, and file contents are not stored.
+- **Contents:** Version 4 UTF-8 JSON records `excludeNames` for directories, `excludeFileNames` for files, and an ordinally sorted `files` array. Each entry has `path` (including filename, relative to the root, with a `./` prefix and `/` separators), `fullPath` (the original absolute path), `sizeBytes`, `modifiedUtc`, and `sha256` (the full-file SHA-256 hash). Paths and timestamps are informational; redact absolute paths before sharing a report. Scanning is always recursive and includes hidden regular files in scope. Links, junctions, and special files are reported as skipped, never followed or hashed. Empty directories, permissions, and file contents are not stored. Verification requires a version 4 baseline.
 - **Total size:** New manifests include `totalSizeBytes`, the integer sum of the listed files’ logical sizes, not allocated disk space. An empty inventory totals zero; hard-linked files count once per listed path. A missing, invalid, or inconsistent total makes the baseline invalid (exit 2).
 - **Verify:** Requires an explicit baseline; writes no files and performs no repairs. Matches by SHA-256 and byte size, counting identical copies. Renames, moves within the scanned scope, and timestamp changes do not fail verification. Modified content counts as a missing baseline copy and an unexpected current copy. Extra copies are reported but only fail with `-Strict`, which requires exact content counts. When copies are identical, the report lists candidate paths without guessing which copy went missing.
 - **Exit codes:** `0` = baseline created or all required copies found; `1` = missing copies or extras with `-Strict`; `2` = incomplete operation (for example, invalid manifest, unreadable file, or a detected change during hashing). Read `$LASTEXITCODE` immediately after the command. `excludedDirectories` counts pruned subtree roots; `skipped` counts encountered links and special files.
 
-Verification uses the baseline’s recorded exclusions. If you specify either exclusion parameter during verification, the effective set must match the baseline or verification exits with `2`.
+Add `-SkipCommonFiles` at creation to exclude the [common filename preset](#skip-common-files) before hashing. These files do not contribute to `totalSizeBytes` and are counted separately as `excludedFiles`. Without the switch, no filenames are excluded.
+
+Verification uses the baseline’s recorded directory and filename exclusions. You don’t need to repeat the exclusion switches. If you do supply one explicitly, the corresponding set must match the baseline or verification exits with `2`.
 
 Both modes read every in-scope regular file in full. Scan a quiet tree: this is not a filesystem snapshot, disk-health test, or backup. Keep a trusted copy of the baseline separately if tampering is a concern.
 
-**Tests:** Select a matching `test-*.ps1` in the [test directory](./powershell/test/) and run it, for example `pwsh -NoProfile -File scripts/powershell/test/test-batch-pad-numeric-filename-prefixes.ps1`.
+### Run PowerShell regression tests
+
+On Windows 10, open Windows PowerShell and run these commands from the repository root. The tests create their own temporary fixtures; do not pass a real data directory.
+
+Run one suite, such as the directory manifest tests:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\powershell\test\test-directory-manifest.ps1"
+$LASTEXITCODE
+```
+
+Run all `test-*.ps1` suites in name order. The loop stops at the first failure and reports its exit code:
+
+```powershell
+Get-ChildItem -LiteralPath '.\scripts\powershell\test' -Filter 'test-*.ps1' -File |
+  Sort-Object Name |
+  ForEach-Object {
+    Write-Host "Running $($_.Name)"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File $_.FullName
+    if ($LASTEXITCODE -ne 0) {
+      throw "$($_.Name) failed with exit code $LASTEXITCODE."
+    }
+  }
+```
+
+Each suite runs in a separate process. `-ExecutionPolicy Bypass` applies only to that process; it does not change the machine's execution policy. If PowerShell 7 is installed on Windows, replace `powershell.exe` with `pwsh`. On macOS or Linux, use `pwsh -NoProfile -File ./scripts/powershell/test/test-directory-manifest.ps1`.
 
 ### Filter files by media type
 
@@ -116,6 +143,20 @@ Both case conversion and text replacement accept `-FileType All|Video|Image|Audi
 ```powershell
 ./scripts/powershell/batch-convert-name-case.ps1 -Path "<directory>" -Mode Lower -FileType Audio -Recurse -WhatIf
 ./scripts/powershell/batch-replace-name-text.ps1 -Path "<directory>" -FileType Image -Recurse -ExcludeExtension -Replace " =_" -WhatIf
+```
+
+### Skip common files
+
+Add `-SkipCommonFiles` to case conversion, text replacement, or manifest creation to skip these filenames:
+
+- **Git metadata and conventions:** `.git` (file), `.gitignore`, `.gitattributes`, `.gitmodules`, `.mailmap`, `.git-blame-ignore-revs`, and `.gitkeep`.
+- **Editor and build configuration:** `.editorconfig`, `.dockerignore`, and `.npmignore`.
+- **OS-generated files:** `.DS_Store`, `Thumbs.db`, and `desktop.ini`.
+
+The switch matches exact original filenames, case-insensitively, at every scanned depth. For renames, it does not change hidden-file handling or directory mode. A skipped file can still block a rename if it occupies the destination. For manifests, the exclusions apply to both visible and hidden regular files.
+
+```powershell
+./scripts/powershell/batch-convert-name-case.ps1 -Path './sample' -Recurse -SkipCommonFiles -WhatIf
 ```
 
 ### Exclude directory names

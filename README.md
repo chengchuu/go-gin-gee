@@ -57,6 +57,8 @@ Usage: [English](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.4.0) | 
 
 More in folder [`scripts`](./scripts/README.md).
 
+See [Run PowerShell regression tests](./scripts/README.md#run-powershell-regression-tests) for Windows 10 commands.
+
 ## API Examples
 
 The base URL for this API is an environment variate `${BASE_URL}`, such as `https://example.com/path`.

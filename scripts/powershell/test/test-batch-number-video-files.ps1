@@ -28,7 +28,6 @@ try {
   for ($i = 0; $i -lt $expected.Count; $i++) {
     if ([IO.File]::ReadAllText((Join-Path $root.FullName $expected[$i])) -cne $names[$i]) { throw "Wrong file: $($expected[$i])" }
   }
-  $fixture = [IO.Directory]::CreateDirectory((Join-Path $root.FullName 'failure'))
   $unicode = [IO.Directory]::CreateDirectory((Join-Path $root.FullName 'unicode'))
   $softHyphenName = "VID$([char]0xad)0001.mp4"
   [IO.File]::WriteAllText((Join-Path $unicode.FullName $softHyphenName), 'video')
@@ -39,9 +38,22 @@ try {
     throw 'Numbering did not produce the exact final name'
   }
   $original = 'a.mp4','b.mp4'
-  foreach ($name in $original) {
-    [IO.File]::WriteAllText((Join-Path $fixture.FullName $name), $name)
+  $final = 'VID0001.mp4','VID0002.mp4'
+  foreach ($scenario in 'staging', 'finalization', 'blocked-restore') {
+    $fixture = [IO.Directory]::CreateDirectory((Join-Path $root.FullName $scenario))
+    for ($i = 0; $i -lt $original.Count; $i++) {
+      $file = Join-Path $fixture.FullName $original[$i]
+      [IO.File]::WriteAllText($file, $original[$i])
+      [IO.File]::SetLastWriteTimeUtc($file, [datetime]::UtcNow.Date.AddMinutes($i))
+    }
+    $failAt = if ($scenario -eq 'staging') { 2 } else { 4 }
+    $expected = switch ($scenario) {
+      'staging' { $original }
+      'finalization' { $final[0]; $original[1] }
+      'blocked-restore' { $final[0] }
+    }
+    Assert-RenameFailure -Directory $fixture.FullName -Original $original -Final $final `
+      -Invoke { & $scriptPath -Path $fixture.FullName } -FailAt $failAt -Expected $expected `
+      -BlockRestore:($scenario -eq 'blocked-restore')
   }
-  Assert-RenameFailure -Directory $fixture.FullName -Original $original -Final @('VID0001.mp4','VID0002.mp4') `
-    -Invoke { & $scriptPath -Path $fixture.FullName } -FailAt 4 -Expected @('VID0001.mp4','b.mp4')
 } finally { Remove-Item -LiteralPath $root.FullName -Recurse -Force }

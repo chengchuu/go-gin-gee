@@ -13,11 +13,12 @@ param(
 )
 
 . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+. (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
 $exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
 $ErrorActionPreference = 'Stop'
 $audioExtensions = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-foreach ($extension in @('mp3', 'ogg', 'oga', 'opus', 'flac', 'wav', 'wave', 'm4a', 'aac', 'wma', 'aif', 'aiff', 'aifc', 'ape', 'alac', 'wv', 'dsf', 'dff')) {
+foreach ($extension in (Get-MediaExtensions -FileType Audio)) {
   $null = $audioExtensions.Add('.' + $extension)
 }
 

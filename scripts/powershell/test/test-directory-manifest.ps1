@@ -50,7 +50,8 @@ try {
   }
   $paths = $doc.files.path -join '|'
   if ($paths -cne "./.hidden|./Count|./Keys|./Values|./album/a[1] $([char]0xe9).jpg" -or
-      $doc.version -ne 3 -or $doc.files[-1].fullPath -cne $asset -or
+      $doc.version -ne 4 -or $doc.excludeFileNames -isnot [array] -or $doc.excludeFileNames.Count -ne 0 -or
+      $doc.files[-1].fullPath -cne $asset -or
       $doc.files[-1].sizeBytes -ne 3 -or $doc.files[-1].sha256 -ine 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') {
     throw "Unexpected inventory: $original"
   }
@@ -96,10 +97,63 @@ try {
     [IO.File]::WriteAllText($invalid, ($original -replace '("totalSizeBytes"\s*:\s*)5', ('${1}' + $badTotal)))
     $null = Invoke-Check Verify 2 $invalid
   }
-  foreach ($bad in '{', "[$original]", ($original -replace '("version"\s*:\s*)3', '${1}2'),
+  foreach ($bad in '{', "[$original]", ($original -replace '("version"\s*:\s*)4', '${1}3'),
       ($original -replace '"totalSizeBytes"\s*:\s*5\s*,', ''), $original.Replace('"./Count"', '"./Keys"')) {
     [IO.File]::WriteAllText($invalid, $bad)
     $null = Invoke-Check Verify 2 $invalid
+  }
+  & {
+    $root = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName 'Scoped')).FullName
+    $scoped = Join-Path $fixture.FullName 'scoped.json'
+    $unfiltered = Join-Path $fixture.FullName 'all.json'
+    $nested = [IO.Directory]::CreateDirectory((Join-Path $root 'Thumbs.db')).FullName
+    $excluded = Join-Path $nested 'DESKTOP.INI'
+    [IO.File]::WriteAllText($excluded, 'metadata')
+    [IO.File]::WriteAllText((Join-Path $root '.git'), 'metadata')
+    [IO.File]::WriteAllText((Join-Path $nested 'desktop.ini.example'), 'abc')
+    $null = Invoke-Check Create 0 $unfiltered
+    $all = ConvertFrom-Json ([IO.File]::ReadAllText($unfiltered))
+    if ($all.files.Count -ne 3) { throw 'Default scan unexpectedly excluded files' }
+
+    # Fail if the scoped scan attempts to hash either excluded file.
+    function Get-FileHash($Algorithm, $InputStream) {
+      if ([IO.Path]::GetFileName($InputStream.Name) -in '.git','desktop.ini') { throw 'Excluded file was hashed' }
+      Microsoft.PowerShell.Utility\Get-FileHash -Algorithm $Algorithm -InputStream $InputStream
+    }
+    $log = & $tool -Mode Create -Path $root -ManifestPath $scoped -SkipCommonFiles
+    if ($LASTEXITCODE -ne 0 -or "$log" -notmatch 'files=1 skipped=0 excludedDirectories=0 excludedFiles=2') {
+      throw "Unexpected scoped creation: $log"
+    }
+    $saved = ConvertFrom-Json ([IO.File]::ReadAllText($scoped))
+    if ($saved.excludeFileNames.Count -ne 13 -or $saved.totalSizeBytes -ne 3 -or
+        $saved.files[0].path -cne './Thumbs.db/desktop.ini.example') { throw 'Unexpected scoped inventory' }
+    $null = & $tool -Mode Verify -Path $root -ManifestPath $scoped -SkipCommonFiles -Strict
+    if ($LASTEXITCODE -ne 0) { throw 'Explicit matching scope rejected' }
+    $null = & $tool -Mode Verify -Path $root -ManifestPath $scoped -SkipCommonFiles:$false
+    if ($LASTEXITCODE -ne 2) { throw 'Disabled preset did not conflict with saved scope' }
+    $null = & $tool -Mode Verify -Path $root -ManifestPath $unfiltered -SkipCommonFiles
+    if ($LASTEXITCODE -ne 2) { throw 'Enabled preset did not conflict with unfiltered baseline' }
+    [IO.File]::WriteAllText($excluded, 'changed metadata')
+    if ((Invoke-Check Verify 0 $scoped -Strict) -notmatch 'excludedFiles=2') { throw 'Saved scope was not replayed' }
+
+    # The recorded list, not the current preset, is authoritative.
+    $timestampName = '2026-12-07T08:01:02.000Z'
+    $saved.excludeFileNames += 'custom.txt', $timestampName
+    [IO.File]::WriteAllText((Join-Path $root 'custom.txt'), 'not in baseline')
+    $expectedExcluded = 3
+    if ([IO.Path]::DirectorySeparatorChar -eq '/') {
+      [IO.File]::WriteAllText((Join-Path $root $timestampName), 'also not in baseline')
+      $expectedExcluded++
+    }
+    [IO.File]::WriteAllText($scoped, (ConvertTo-Json $saved -Depth 4))
+    if ((Invoke-Check Verify 0 $scoped -Strict) -notmatch "excludedFiles=$expectedExcluded\b") { throw 'Recorded filename was not excluded' }
+    $null = & $tool -Mode Verify -Path $root -ManifestPath $scoped -SkipCommonFiles
+    if ($LASTEXITCODE -ne 2) { throw 'Current preset did not conflict with the different saved list' }
+    foreach ($badFileScope in @($null, 'desktop.ini', @('../desktop.ini'), @('desktop.ini.example'))) {
+      $saved.excludeFileNames = $badFileScope
+      [IO.File]::WriteAllText($scoped, (ConvertTo-Json $saved -Depth 4))
+      $null = Invoke-Check Verify 2 $scoped
+    }
   }
   # Change a file after it has been read but before the post-hash check.
   function Get-FileHash($Algorithm,$InputStream) {

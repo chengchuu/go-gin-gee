@@ -85,7 +85,7 @@ try {
   $log = & $manifest @scope -Mode Create -ExcludeNames 'build','BUILD'
   if ($LASTEXITCODE -or "$log" -notmatch 'files=2 skipped=0 excludedDirectories=11') { throw "Wrong create scope: $log" }
   $doc = ConvertFrom-Json ([IO.File]::ReadAllText($baseline))
-  if ($doc.version -ne 3 -or $doc.excludeNames.Count -ne 11 -or $doc.totalSizeBytes -ne 9 -or
+  if ($doc.version -ne 4 -or $doc.excludeNames.Count -ne 11 -or $doc.totalSizeBytes -ne 9 -or
       $doc.files.path -notcontains './.idea') { throw 'Incorrect scoped manifest.' }
   [IO.File]::WriteAllText($orphan,'changed')
   $log = & $manifest @scope -Mode Verify

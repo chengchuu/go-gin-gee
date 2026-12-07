@@ -287,6 +287,7 @@ try {
   }
 
   Test-DirectoryExclusions -Root $testRoot -ScriptPath $scriptPath -Replace
+  Test-CommonFileExclusions -Root $testRoot -ScriptPath $scriptPath -Replace
   $excludedCollision = Join-Path $testRoot "excluded-collision"
   foreach ($name in ".git", "git", "other") {
     $null = [IO.Directory]::CreateDirectory((Join-Path $excludedCollision $name))

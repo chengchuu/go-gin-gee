@@ -20,10 +20,14 @@ param(
 
   [switch]$Recurse,
   [string[]]$ExcludeNames,
-  [switch]$NoDefaultExclusions
+  [switch]$NoDefaultExclusions,
+
+  [ValidateSet('All', 'Video', 'Image', 'Audio')]
+  [string]$FileType = 'All'
 )
 
 . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+. (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
 $exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
 $ErrorActionPreference = 'Stop'
@@ -35,6 +39,10 @@ try {
 
   Assert-IncludedDirectory (Get-Item -LiteralPath $Path -Force) $exclusions
   $files = @(Get-IncludedRenameItems $Path $exclusions 'File' $Recurse | Sort-Object FullName)
+  if ($FileType -ne 'All') {
+    $presetExtensions = Get-MediaExtensions -FileType $FileType
+    $files = @($files | Where-Object { $presetExtensions -icontains $_.Extension.TrimStart('.') })
+  }
   $plan = @(
     foreach ($file in $files) {
       $index = $file.BaseName.IndexOf($Separator, [System.StringComparison]::Ordinal)

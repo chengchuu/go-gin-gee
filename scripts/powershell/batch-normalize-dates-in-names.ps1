@@ -31,10 +31,14 @@ param(
   [switch]$Recurse,
   [string[]]$ExcludeNames,
   [switch]$NoDefaultExclusions,
-  [switch]$ConvertUnixMilliseconds
+  [switch]$ConvertUnixMilliseconds,
+
+  [ValidateSet('All', 'Video', 'Image', 'Audio')]
+  [string]$FileType = 'All'
 )
 
 . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+. (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
 . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
 $exclusions = New-DirectoryExclusionSet $PSBoundParameters
 $utcCutoff = if ($ConvertUnixMilliseconds) { (Get-Date).ToUniversalTime().Date }
@@ -116,6 +120,10 @@ Assert-IncludedDirectory (Get-Item -LiteralPath $root -Force) $exclusions
 if ($TargetType -eq "File") {
   $items = Get-IncludedRenameItems $root $exclusions 'File' $Recurse |
     Sort-Object FullName
+  if ($FileType -ne 'All') {
+    $presetExtensions = Get-MediaExtensions -FileType $FileType
+    $items = $items | Where-Object { $presetExtensions -icontains $_.Extension.TrimStart('.') }
+  }
 } else {
   $items = Get-IncludedRenameItems $root $exclusions 'Directory' $Recurse |
     Sort-Object FullName -Descending

@@ -48,6 +48,22 @@ try {
   if ([System.IO.File]::ReadAllText((Join-Path $normal '001S_A.mp3')) -cne '1S_A.mp3') { throw 'File content changed' }
   Invoke-Padding 0 @('-Path', $normal, '-Separator', 'S', '-Length', '3', '-Recurse')
 
+  $media = Join-Path $root 'media'
+  $mediaChild = Join-Path $media 'child'
+  New-Fixture $media @('1S_track.OGG', '2S_notes.txt', '3S_photo.HEIC')
+  New-Fixture $mediaChild @('4S_track.MP3', '5S_clip.MP4')
+  $mediaArgs = @('-Path', $media, '-Separator', 'S', '-Length', '3', '-Recurse')
+  Invoke-Padding 0 ($mediaArgs + @('-FileType', 'Audio', '-WhatIf'))
+  Assert-Names $media @('1S_track.OGG', '2S_notes.txt', '3S_photo.HEIC')
+  Assert-Names $mediaChild @('4S_track.MP3', '5S_clip.MP4')
+  Invoke-Padding 0 ($mediaArgs + @('-FileType', 'Audio'))
+  Assert-Names $media @('001S_track.OGG', '2S_notes.txt', '3S_photo.HEIC')
+  Assert-Names $mediaChild @('004S_track.MP3', '5S_clip.MP4')
+  Invoke-Padding 0 $mediaArgs
+  Assert-Names $media @('001S_track.OGG', '002S_notes.txt', '003S_photo.HEIC')
+  Assert-Names $mediaChild @('004S_track.MP3', '005S_clip.MP4')
+  Invoke-Padding 1 ($mediaArgs + @('-FileType', 'Document'))
+
   $literal = Join-Path $root 'literal'
   New-Fixture $literal @('01[S]_A.mp3', '2[S]_B')
   Invoke-Padding 0 @('-Path', $literal, '-Separator', '[S]', '-Length', '3', '-PadChar', '9')

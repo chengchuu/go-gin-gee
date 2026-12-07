@@ -139,6 +139,25 @@ try {
   Assert-DirectoryDoesNotHaveName -Directory $collisionRoot -Name "20250721.md"
 
   . (Join-Path $PSScriptRoot "rename-test-helpers.ps1")
+  $media = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'media'))
+  $mediaChild = [IO.Directory]::CreateDirectory((Join-Path $media.FullName '25_0714-folder'))
+  [IO.File]::WriteAllText((Join-Path $media.FullName '2025_07_14-photo.HEIC'), 'photo')
+  [IO.File]::WriteAllText((Join-Path $media.FullName '2025_07_14-notes.md'), 'notes')
+  [IO.File]::WriteAllText((Join-Path $mediaChild.FullName '2025_07_14-video.MP4'), 'video')
+  Assert-RenamePreview -Arguments @($scriptPath, '-Path', $media.FullName, '-FileType', 'Image', '-Recurse') `
+    -OriginalNames @('2025_07_14-photo.HEIC') -FinalNames @('20250714-photo.HEIC')
+  Assert-DirectoryHasName $media.FullName '2025_07_14-photo.HEIC'
+  & $scriptPath -Path $media.FullName -FileType Image -Recurse
+  Assert-DirectoryHasName $media.FullName '20250714-photo.HEIC'
+  Assert-DirectoryHasName $media.FullName '2025_07_14-notes.md'
+  Assert-DirectoryHasName $mediaChild.FullName '2025_07_14-video.MP4'
+  & $scriptPath -Path $media.FullName -FileType Video -Recurse
+  Assert-DirectoryHasName $mediaChild.FullName '20250714-video.MP4'
+  & $scriptPath -Path $media.FullName -FileType All
+  Assert-DirectoryHasName $media.FullName '20250714-notes.md'
+  & $scriptPath -Path $media.FullName -TargetType Directory -FileType Audio
+  Assert-DirectoryHasName $media.FullName '20250714-folder'
+
   $calendar = New-Item -ItemType Directory -Path (Join-Path $testRoot 'calendar')
   $calendarCases = [ordered]@{
     '2025_07_14.md' = '20250714.md'

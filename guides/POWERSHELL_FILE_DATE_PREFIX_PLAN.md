@@ -33,9 +33,10 @@ Expected examples (illustrative, not execution results):
 ## Command and implementation
 
 1. Keep the PowerShell entry point independent. Use `-Path` and optional `-Recurse` with the existing [directory exclusion helpers](../scripts/powershell/lib/directory-exclusions.ps1). Apply the existing traversal and hidden-item policy.
-2. Select and check the [metadata mode](#metadata-modes) before enumerating files. Validate JPEG and TIFF first; document additional formats only after testing them. Non-images use the filename rule in all modes.
-3. Build the full rename plan before applying it. Show original and final names plus the winning date source in `-WhatIf`. Reject duplicate or occupied destinations, including collisions caused by stripping date tokens. Keep `-Confirm` at the command boundary and pass only approved entries to the [shared rename executor](../scripts/powershell/lib/rename-helpers.ps1). Recovery remains best effort: completed renames are not undone.
-4. Document the command and all three modes in the [script CLI reference](../scripts/README.md) when implementation is approved. Do not present these examples as successful playground runs.
+2. Support `-FileType` with `[ValidateSet('All', 'Video', 'Image', 'Audio')]`. Default to `All` so non-media files remain eligible. Apply the [shared media presets](../scripts/powershell/lib/media-extensions.ps1) to original file extensions, case-insensitively, before reading metadata or planning renames. This filters candidates only; it does not choose a metadata reader or imply that a reader supports every image format in the preset.
+3. Select and check the [metadata mode](#metadata-modes) before enumerating files. Validate JPEG and TIFF first; document additional formats only after testing them. Selected non-images use the filename rule in all modes.
+4. Build the full rename plan and run [collision preflight](#collision-handling) before applying it. Show original and final names plus the winning date source in `-WhatIf`. Fix destination names before prompting with `-Confirm`; declining an item must not renumber the remaining items. Pass only approved entries to the [shared rename executor](../scripts/powershell/lib/rename-helpers.ps1).
+5. Document the command, `-FileType`, and all three modes in the [script CLI reference](../scripts/README.md) when implementation is approved. Do not present these examples as successful playground runs.
 
 ### Metadata modes
 
@@ -44,6 +45,36 @@ Expected examples (illustrative, not execution results):
 - **`-FilenameOnly`:** Skip both metadata readers and their dependency checks.
 
 Reject combining `-UseWindowsShellDateTaken` and `-FilenameOnly`. Windows Shell mode uses only the value returned by `System.Photo.DateTaken`; it does not run a separate IPTC lookup. If the Shell property has no valid value, only filename dates compete. A reader error stops preflight rather than switching readers or renaming from an incomplete plan.
+
+## Collision handling
+
+Removing date tokens can give distinct files the same final name. Use [ADD_01.md](ADD_01.md) as the design reference; the rules below define how this command handles collisions.
+
+### Default: report and stop
+
+- Key targets by resolved parent directory and full destination filename, including the extension. Identical target names in different directories do not collide. Use the target directory's case behavior; if it cannot be determined reliably, treat case-only differences as collisions.
+- Compare planned targets with one another and with existing entries, including unchanged, hidden, excluded, and filtered-out files, plus directories and links. An unchanged file is not a rename, but it still occupies its name. Reject a target that is another planned source's current name, even if that source would move. Do not use staging to allow chains or swaps.
+- Without `-OnCollision`, report every collision group, exit nonzero, and change nothing. Include the target, each original path and winning date source, and the occupied path when applicable. For regular-file participants, use byte size and SHA-256 to report identical copies or distinct content. Hash only equal-size candidates in a collision group; report other occupants as blockers without reading their contents.
+
+### Opt-in: `-OnCollision SuffixBySize`
+
+Resolve file-to-file collisions by assigning distinct names. Never delete, merge, or overwrite a file. A chain, swap, or conflicting occupant outside the eligible family still fails preflight.
+
+1. Group eligible colliding files by size and, for equal-size files, SHA-256. Stop before any changes if a required content read fails.
+2. Sort distinct content groups by descending size, then by the ordinal original filename of each group's first member. Sort members within a group by ordinal original filename. If the clean target is free, the first file in the largest unmatched group takes it.
+3. Assign the first file of each other unmatched group `_ALT_01`, `_ALT_02`, and so on. Give identical copies `_DUP_01`, `_DUP_02`, and so on, appended to their representative's stem. For example, a duplicate of `20260801_010203_IMG_0001_ALT_01.jpg` becomes `20260801_010203_IMG_0001_ALT_01_DUP_01.jpg`. Place suffixes before the original extension, use at least two digits, and restart duplicate numbering for each representative.
+
+On later runs, preserve existing names and numbers. Recognize only terminal suffixes that exactly match the generated forms for the same parent, clean stem, and extension under the active options. Use existing clean and `_ALT_nn` regular files as representatives only if they are in scope and would otherwise be unchanged. Hidden or excluded entries, directories, and links reserve their names but must not be used as content representatives. A non-representative occupant of the clean target blocks the group.
+
+- Match new files against existing representatives before allocating new names. For identical content, prefer the existing clean representative, then the lowest-numbered matching alternate. Use the lowest unused duplicate number for that representative. For different content, use the lowest unused alternate number if the clean name is already occupied.
+- If the clean file is gone, keep the existing alternate and duplicate names. After matching existing alternates, assign the free clean name to the largest remaining unmatched group. If a duplicate's representative is missing, reserve the duplicate's existing name without promoting it. Never renumber existing files.
+- Check every assigned name against existing entries and the whole batch, including other collision groups. Treat generated suffixes as reserved naming patterns; preview any ambiguity before applying. The same inputs and options must produce no changes on a repeat run.
+
+### Apply-time safety and delivery
+
+Recheck each destination immediately before finalizing it and use a rename operation that refuses to overwrite. A preflight or recheck alone does not guarantee that a destination stays free. If a destination appears, stop and report the path. Restore entries still at temporary names where possible; completed renames stay in place.
+
+Implement and verify default rejection first. Add suffix allocation and later-arrival behavior as a second stage.
 
 ## Set up ExifTool on Windows 10
 
@@ -75,6 +106,7 @@ These are acceptance cases for implementation, not test results. Use isolated te
 
 ### Date selection and filename output
 
+- **File type selection:** Use a mixed folder with images, videos, audio, and documents. Verify that each preset selects only matching original extensions, regardless of case, and that `Image` selects `.HEIC`. Verify that omitted `-FileType` and explicit `All` select the same files, including documents. Run both immediate and recursive scans, verify that filtered files are not read for metadata, and reject invalid preset names.
 - **Date Taken wins:** Give a file a valid capture timestamp, an earlier IPTC date, and an even earlier filename date. Expect the capture timestamp in the prefix.
 - **The earliest fallback wins:** With Date Taken missing or invalid, exercise both outcomes: IPTC earlier than every filename date, and one filename date earlier than IPTC. Include a filename with more than two date tokens. Invalid or incomplete IPTC dates must not compete.
 - **Precision is preserved:** A date-only winner produces `YYYYMMDD`. When a date-only candidate and timestamp share a day, expect the earliest timestamp on that day. Verify valid leap days, invalid dates and clock times, and a timestamp recognized as one token. Longer digit runs are not date tokens. Files with no valid date stay unchanged.
@@ -89,7 +121,10 @@ These are acceptance cases for implementation, not test results. Use isolated te
 ### Rename safety and validation
 
 - Exercise immediate-child and recursive runs, default directory exclusions, and preview output that identifies the winning date source without changing any paths. Verify that a declined confirmation leaves that item untouched.
-- Create both duplicate planned targets and an existing occupied destination. Expect a preflight failure with no mutations. Inject failures during staging and finalization; already finalized files must stay in place, and staged files should be restored where possible. Verify that a blocked restoration reports the affected path.
+- **Default collisions:** Test multiple duplicate target groups in one run, both identical copies and equal-size files with different content. Expect a complete report and no mutations. Cover different parent directories under `-Recurse`, case-only names on case-sensitive and case-insensitive targets, hidden or excluded occupants, directories, links, and rejected chains and swaps.
+- **Suffix allocation:** Verify size ordering, ordinal ties, identical copies, distinct alternates, separate duplicate numbering for two alternate groups, and reservation of occupied suffixes. Check that filenames and content are unchanged in preview and that a second run is a no-op.
+- **Later arrivals:** Test matching and distinct arrivals, an arrival larger than the clean file, and a missing clean file or representative. Existing files must not be renamed or renumbered. Verify that declining a confirmation does not change other planned targets.
+- **Apply and recovery:** Create a destination after preflight and verify that it is not overwritten. Inject failures during staging and finalization; completed renames stay in place, staged files are restored where possible, and a blocked restoration reports the affected path.
 - Run the PowerShell regression suites and `git diff --check` after implementation. Record the tested OS, PowerShell edition and version, available metadata readers, and separate HEIC results for ExifTool and Windows Shell.
 
 An eight-digit identifier can still look like a valid date. Inspect the preview before applying changes, especially on mixed document collections.

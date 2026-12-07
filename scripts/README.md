@@ -74,7 +74,7 @@ If a rename fails, the batch stops and attempts to restore items still at tempor
   - `YYYY_MM_DD`, `YYYY_MMDD`, and `YYYYMM_DD` normalize to `YYYYMMDD` anywhere in a filename stem or directory name. The date can touch letters but cannot be part of a longer digit run. For example, `A2025_07_14_B.MD` becomes `A20250714_B.MD`. Invalid calendar dates are left unchanged with a warning. File extensions are preserved.
   - Add `-ConvertUnixMilliseconds` to convert runs of exactly 13 ASCII digits to UTC `YYYYMMDD_HHMMSS`, dropping milliseconds. Only timestamps strictly before the start of the current UTC day qualify; today's and future timestamps are left unchanged with a warning. For example, `A_1796630061100_B.md` becomes `A_20261207_075421_B.md` when run after December 7, 2026 UTC. Preview first: a 13-digit ID can look like a timestamp, and timestamps in the same second can produce the same destination name.
 - **Pad numeric prefixes:** `./scripts/powershell/batch-pad-numeric-filename-prefixes.ps1 -Path "<directory>" -Separator S -Length 3 -WhatIf` previews changes such as `1S_A.mp3` to `001S_A.mp3`. Operates on files only and checks for conflicting targets before renaming.
-  - Required: `-Separator` is nonempty literal text (case-sensitive); `-Length` is the desired minimum width, a positive integer. `-PadChar` defaults to `0` and must be one filename-safe character. Only ASCII digits before the first separator qualify; existing longer prefixes are not shortened. No `-TargetType` or `-FileType`.
+  - Required: `-Separator` is nonempty literal text (case-sensitive); `-Length` is the desired minimum width, a positive integer. `-PadChar` defaults to `0` and must be one filename-safe character. Only ASCII digits before the first separator qualify; existing longer prefixes are not shortened. No `-TargetType` parameter.
 - **Find empty directories:** `./scripts/powershell/batch-remove-empty-directories.ps1 -Path "<directory>"` lists candidates without deleting them. Add `-Recurse -IncludeEmptySubtrees` to include parents that become empty. Only `-IncludePlaceholderFiles` permits removing `.gitkeep` and `.DS_Store`; only `-Delete` enables deletion. The root is preserved.
   - `-IncludeEmptySubtrees` requires `-Recurse`. Other hidden files and directory links count as contents. To preview the exact deletion invocation use `-Delete -WhatIf`. Actual deletion bypasses Trash/Recycle Bin.
 - **Find orphan lyrics:** `./scripts/powershell/batch-remove-orphan-lrc-files.ps1 -Path "<directory>" -WhatIf` previews LRC files with no matching audio filename in the same directory. **Without `-WhatIf`, it permanently deletes them.**
@@ -134,7 +134,7 @@ Each suite runs in a separate process. `-ExecutionPolicy Bypass` applies only to
 
 ### Filter files by media type
 
-Both case conversion and text replacement accept `-FileType All|Video|Image|Audio`. The default, `All`, does not filter files. Presets match the original extension case-insensitively, without inspecting file contents. Directory mode ignores the preset.
+Case conversion, text replacement, date normalization, and numeric prefix padding accept `-FileType All|Video|Image|Audio`. The default, `All`, also considers non-media files. Presets match the original extension case-insensitively, without inspecting file contents. Directory mode ignores the preset.
 
 - **Video:** mp4, mov, mkv, avi, wmv, flv, webm, m4v, mpeg, mpg, 3gp, ts, m2ts, mts, ogv.
 - **Image:** jpg, jpeg, png, gif, webp, bmp, tif, tiff, heic, heif, svg, avif.
@@ -143,6 +143,8 @@ Both case conversion and text replacement accept `-FileType All|Video|Image|Audi
 ```powershell
 ./scripts/powershell/batch-convert-name-case.ps1 -Path "<directory>" -Mode Lower -FileType Audio -Recurse -WhatIf
 ./scripts/powershell/batch-replace-name-text.ps1 -Path "<directory>" -FileType Image -Recurse -ExcludeExtension -Replace " =_" -WhatIf
+./scripts/powershell/batch-normalize-dates-in-names.ps1 -Path "<directory>" -FileType Image -WhatIf
+./scripts/powershell/batch-pad-numeric-filename-prefixes.ps1 -Path "<directory>" -FileType Audio -Separator S -Length 3 -WhatIf
 ```
 
 ### Skip common files

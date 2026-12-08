@@ -97,7 +97,13 @@ You only need this setup for the default ExifTool source on Windows 10. Skip it 
 
    ExifTool should print its version number.
 
-4. To make the command available by name, search Start for **Edit environment variables for your account**. Under **User variables**, edit **Path**, select **New**, and add the full folder path that contains `exiftool.exe`. Add the folder, not the executable, and leave existing entries intact. This changes only your [user environment](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_environment_variables#use-the-system-control-panel).
+4. Press **Windows + R** to open **Run**, enter the following command, and press **Enter**:
+
+   ```text
+   rundll32.exe sysdm.cpl,EditEnvironmentVariables
+   ```
+
+   In **Environment Variables**, select **Path** under **User variables**, then select **Edit** > **New**. Add the full path to the folder that contains `exiftool.exe`, not the executable itself. Leave existing entries intact and select **OK** to save and close the dialogs. This changes only your [user environment](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_environment_variables#use-the-system-control-panel).
 5. Close the terminal and open a new Windows PowerShell window. Confirm that it finds the expected executable:
 
    ```powershell
@@ -154,4 +160,5 @@ On Windows 10, preview a separate set of fixtures with `powershell.exe -NoProfil
 
 - **macOS 12.7.6 (Intel), PowerShell 7.4.18:** All 11 PowerShell regression suites passed. The focused date-prefix suite passed on both case-insensitive and case-sensitive APFS and covers previews, confirmation without renumbering, collisions, late destinations, and restoration.
 - **ExifTool 13.50 on macOS:** The real-media check passed for 17 files, including the iPhone HEIC with capture metadata and a HEIC without it. All file hashes matched after renaming. A malformed JPEG stopped the unfiltered batch before any rename.
-- **Not run:** Native Windows 10 Shell property reads, Windows PowerShell 5.1, and Linux apply behavior. Windows Shell support for HEIC remains unverified.
+- **Windows 10, Windows PowerShell 5.1:** All 11 PowerShell regression suites passed. This run did not include the ExifTool integration check or metadata reads from real files through Windows Shell.
+- **Not run:** Linux apply behavior. Windows Shell support for HEIC remains unverified.

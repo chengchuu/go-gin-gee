@@ -7,6 +7,12 @@ After a successful run, append a case under a heading that names the goal and li
 <!-- omit from toc -->
 ## Table of contents
 
+- [Create and strictly verify a content-based directory manifest](#create-and-strictly-verify-a-content-based-directory-manifest)
+  - [Set the paths](#set-the-paths)
+  - [Create the manifest](#create-the-manifest)
+  - [Verify the manifest in strict mode](#verify-the-manifest-in-strict-mode)
+  - [Content-based verification results](#content-based-verification-results)
+  - [Content-based verification notes](#content-based-verification-notes)
 - [Normalize image filenames recursively](#normalize-image-filenames-recursively)
   - [Set the image directory](#set-the-image-directory)
   - [Convert image filename stems to uppercase](#convert-image-filename-stems-to-uppercase)
@@ -22,8 +28,8 @@ After a successful run, append a case under a heading that names the goal and li
   - [Results](#results)
   - [Notes](#notes)
 - [Create and verify a directory manifest](#create-and-verify-a-directory-manifest)
-  - [Set the paths](#set-the-paths)
-  - [Create the manifest](#create-the-manifest)
+  - [Set the paths](#set-the-paths-1)
+  - [Create the manifest](#create-the-manifest-1)
   - [Verify the directory](#verify-the-directory)
   - [Results](#results-1)
   - [Notes](#notes-1)
@@ -41,6 +47,140 @@ After a successful run, append a case under a heading that names the goal and li
 - [Find empty directory trees](#find-empty-directory-trees)
 - [Restore assets from an access-log path list](#restore-assets-from-an-access-log-path-list)
 - [Save a deployed site's link report](#save-a-deployed-sites-link-report)
+
+## Create and strictly verify a content-based directory manifest
+
+Use Windows PowerShell on Windows 10 to create a version 4 content-based directory manifest and verify file integrity in strict mode.
+
+The following operations were successfully completed on December 8, 2026:
+
+- Create a recursive directory manifest.
+- Store the manifest outside the target directory.
+- Use a timestamped manifest filename.
+- Apply the default directory exclusion policy.
+- Exclude common filenames with `-SkipCommonFiles`.
+- Verify file contents and copy counts with `-Strict`.
+- Automatically reuse the exclusion policy recorded in the manifest.
+
+Environment:
+
+- OS: Windows 10
+- Architecture: x64
+- CPU: AMD Ryzen 7 1700X
+- Shell: Windows PowerShell
+
+Run the commands from the repository root.
+
+### Set the paths
+
+```powershell
+$path = "C:\Example\Directory"
+$manifestDir = "C:\Example\Manifests"
+$manifestPath = Join-Path $manifestDir "Directory-$(Get-Date -Format 'yyyyMMdd-HHmmss').manifest.json"
+```
+
+The manifest directory must already exist and should be outside the target directory.
+
+The `yyyyMMdd-HHmmss` timestamp format reduces filename conflicts when creating multiple manifests on the same day.
+
+### Create the manifest
+
+```powershell
+./scripts/powershell/directory-manifest.ps1 `
+    -Mode Create `
+    -Path $path `
+    -ManifestPath $manifestPath `
+    -SkipCommonFiles
+
+$LASTEXITCODE
+```
+
+Observed output with the private manifest path replaced:
+
+```text
+Created: C:\Example\Manifests\Directory-20261208-214440.manifest.json (files=3416 skipped=0 excludedDirectories=2 excludedFiles=8)
+```
+
+Exit code:
+
+```text
+0
+```
+
+The `-SkipCommonFiles` switch excludes common filenames such as `.gitignore`, `.gitattributes`, `.DS_Store`, and `Thumbs.db` before hashing.
+
+The effective directory and filename exclusions are recorded in the manifest.
+
+### Verify the manifest in strict mode
+
+```powershell
+./scripts/powershell/directory-manifest.ps1 `
+    -Mode Verify `
+    -Path $path `
+    -ManifestPath $manifestPath `
+    -Strict
+
+$LASTEXITCODE
+```
+
+Reuse the original `$manifestPath` when verifying the directory.
+
+There is no need to repeat `-SkipCommonFiles` because verification automatically reuses the exclusions recorded in the baseline.
+
+Actual verification output:
+
+```text
+Summary: files=3416 missing=0 unexpected=0 skipped=0 excludedDirectories=2 excludedFiles=8
+OK: all baseline file content copies are present.
+```
+
+Exit code:
+
+```text
+0
+```
+
+### Content-based verification results
+
+Both manifest creation and strict verification completed successfully.
+
+| Metric               | Result |
+|:---------------------|-------:|
+| Files inventoried    | 3416   |
+| Missing copies       | 0      |
+| Unexpected copies    | 0      |
+| Skipped items        | 0      |
+| Excluded directories | 2      |
+| Excluded files       | 8      |
+| Create exit code     | 0      |
+| Verify exit code     | 0      |
+
+The successful strict verification confirms that all in-scope baseline file content copies are present and that no unexpected content copies exist.
+
+### Content-based verification notes
+
+- The current manifest uses schema version 4.
+- Scanning is always recursive.
+- The default directory exclusion policy applies automatically.
+- `-SkipCommonFiles` excludes common filenames using exact, case-insensitive matching at every scanned depth.
+- Excluded files and directory subtrees are not hashed or included in `totalSizeBytes`.
+- Verification matches files by SHA-256 hash and byte size, counting identical content copies.
+- File paths, filenames, and modification timestamps are informational.
+- Default verification permits additional content copies as long as all baseline copies remain present.
+- `-Strict` requires exact content counts and rejects both missing and unexpected copies.
+- Renaming files or moving them within the scanned scope does not fail strict verification when file contents and copy counts remain unchanged.
+- Verification automatically reuses the directory and filename exclusions recorded in the manifest.
+- Existing manifests are never overwritten.
+- Verification is read-only and does not repair files.
+- Both creation and verification read every in-scope regular file in full.
+- Empty directories, file permissions, excluded contents, links, and special files are outside content verification.
+- Keep the directory contents stable during scanning.
+- Preserve the original manifest for subsequent integrity verification after filename normalization, directory reorganization, or backup restoration.
+- See [Skip common files](./README.md#skip-common-files) and [Exclude directory names](./README.md#exclude-directory-names) for the exclusion policies.
+
+The original creation and strict verification commands were confirmed successful. Private paths and the manifest filename prefix have been replaced with generic examples. The modified example commands have not been independently executed.
+
+Verification after subsequent filename normalization or directory reorganization was not part of this verified case.
 
 ## Normalize image filenames recursively
 

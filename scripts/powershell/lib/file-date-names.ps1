@@ -73,7 +73,29 @@ function Get-GeneratedFileDateSuffix([string]$Stem, [string]$Separator) {
   return ''
 }
 
-function Get-DatePrefixedName($Item, $Metadata, [string]$Separator, [switch]$SuffixBySize) {
+function Get-FileDateSourceLabels {
+  @{ Metadata = 'MET'; Filename = 'NAM' }
+}
+
+function Get-ExistingFileDateSourceLabel([string]$Stem, [string]$Separator, $FirstToken, $Labels) {
+  if (!$FirstToken.Value -or $FirstToken.Match.Index -ne 0) { return }
+  $start = $FirstToken.Match.Length
+  $length = $Labels.Filename.Length
+  $end = $start + 1 + $length
+  if ($Stem.Length -lt $end -or $Stem[$start] -cne $Separator -or
+      ($Stem.Length -gt $end -and $Stem[$end] -cne $Separator)) { return }
+  $label = $Stem.Substring($start + 1, $length)
+  if ([string]::Equals($label, $Labels.Metadata, [StringComparison]::Ordinal) -or
+      [string]::Equals($label, $Labels.Filename, [StringComparison]::Ordinal)) {
+    [pscustomobject]@{
+      Label = $label
+      Prefix = $FirstToken.Match.Value
+      Rest = if ($Stem.Length -gt $end) { $Stem.Substring($end + 1) } else { '' }
+    }
+  }
+}
+
+function Get-DatePrefixedName($Item, $Metadata, [string]$Separator, [switch]$SuffixBySize, [switch]$DateSourceLabel) {
   $stem = $Item.Name.Substring(0, $Item.Name.Length - $Item.Extension.Length)
   $suffix = ''
   if ($SuffixBySize) {
@@ -81,6 +103,11 @@ function Get-DatePrefixedName($Item, $Metadata, [string]$Separator, [switch]$Suf
     if ($suffix) { $stem = $stem.Substring(0, $stem.Length - $suffix.Length) }
   }
   $tokens = @(Get-FileDateTokens $stem)
+  $existingLabel = $null
+  if ($DateSourceLabel) {
+    $labels = Get-FileDateSourceLabels
+    $existingLabel = Get-ExistingFileDateSourceLabel $stem $Separator $tokens[0] $labels
+  }
   foreach ($token in $tokens) {
     if (!$token.Value) { Write-Warning "Invalid date '$($token.Match.Value)' in '$($Item.FullName)'; leaving it in the name." }
   }
@@ -93,7 +120,10 @@ function Get-DatePrefixedName($Item, $Metadata, [string]$Separator, [switch]$Suf
 
   $format = if ($winner.HasTime) { 'yyyyMMdd_HHmmss' } else { 'yyyyMMdd' }
   $prefix = $winner.Date.ToString($format, [Globalization.CultureInfo]::InvariantCulture)
-  if ($valid.Count -eq 1 -and $valid[0].Match.Index -eq 0 -and $valid[0].Match.Value -ceq $prefix -and
+  if ($existingLabel -and $valid.Count -eq 1) {
+    # Replacing a canonical date and label must not trim the existing body.
+    $rest = $existingLabel.Rest
+  } elseif ($valid.Count -eq 1 -and $valid[0].Match.Index -eq 0 -and $valid[0].Match.Value -ceq $prefix -and
       ($stem.Length -eq $prefix.Length -or $stem[$prefix.Length] -ceq $Separator)) {
     # Preserve an already canonical boundary, including punctuation in the body.
     $rest = if ($stem.Length -gt $prefix.Length) { $stem.Substring($prefix.Length + 1) } else { '' }
@@ -106,11 +136,25 @@ function Get-DatePrefixedName($Item, $Metadata, [string]$Separator, [switch]$Suf
       $part = $stem.Substring($offset, $token.Match.Index - $offset)
       if ($offset -eq 0) { $rest = $part } else { $rest = Join-FileDateFragments $rest $part $Separator }
       $offset = $token.Match.Index + $token.Match.Length
+      if ($existingLabel -and $token.Match.Index -eq 0) {
+        $offset += 1 + $existingLabel.Label.Length
+      }
     }
     $rest = Join-FileDateFragments $rest ($stem.Substring($offset)) $Separator
   }
 
-  $newStem = if ($rest) { "$prefix$Separator$rest" } else { $prefix }
+  $label = $null
+  $labelKept = $false
+  $namePrefix = $prefix
+  if ($DateSourceLabel) {
+    $label = if ($winner.Source -ceq 'filename') { $labels.Filename } else { $labels.Metadata }
+    if ($existingLabel.Prefix -ceq $prefix -and $existingLabel.Label -ceq $labels.Metadata -and $label -ceq $labels.Filename) {
+      $label = $existingLabel.Label
+      $labelKept = $true
+    }
+    $namePrefix += "$Separator$label"
+  }
+  $newStem = if ($rest) { "$namePrefix$Separator$rest" } else { $namePrefix }
   $newTokens = @(Get-FileDateTokens $newStem)
   if ($newTokens[0].Match.Value -cne $prefix -or @($newTokens | Where-Object Value).Count -ne 1) {
     throw "Cannot prefix '$($Item.FullName)' without creating an ambiguous date token. Try -Separator '-'."
@@ -118,10 +162,18 @@ function Get-DatePrefixedName($Item, $Metadata, [string]$Separator, [switch]$Suf
   if ($SuffixBySize -and !$suffix -and (Get-GeneratedFileDateSuffix $newStem $Separator)) {
     throw "Cannot prefix '$($Item.FullName)' because '$newStem' would look like a generated collision name. Rename the suffix-like text or use -OnCollision Stop."
   }
+  if ($DateSourceLabel) {
+    $parsed = Get-ExistingFileDateSourceLabel $newStem $Separator $newTokens[0] $labels
+    if ($parsed.Label -cne $label -or ![string]::Equals($parsed.Rest, $rest, [StringComparison]::Ordinal)) {
+      throw "Cannot prefix '$($Item.FullName)' without creating an ambiguous date source label."
+    }
+  }
   [pscustomobject]@{
     Name = $newStem + $suffix + $Item.Extension
     CleanName = $newStem + $Item.Extension
     Suffix = $suffix
     Source = $winner.Source
+    Label = $label
+    LabelKept = $labelKept
   }
 }

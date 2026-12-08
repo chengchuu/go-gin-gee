@@ -141,6 +141,96 @@ try {
   & $subject -Path $dash -MetadataSource Filename -Separator '-'
   Assert-Contents $dash @{'20240229_010203-a.md'='clock'; '20260601-x.md'='date'}
 
+  foreach ($source in 'EXIF:DateTimeOriginal', 'QuickTime:CreationDate', 'QuickTime:CreateDate',
+      'IPTC:DateCreated', 'XMP-photoshop:DateCreated', 'System.Photo.DateTaken', 'System.Media.DateEncoded') {
+    $metadata = @{ Priority = ConvertTo-FileDate '20260801_010203' 'yyyyMMdd_HHmmss' $source }
+    foreach ($separator in '_', '-') {
+      $item = [IO.FileInfo]::new((Join-Path $root.FullName 'capture.JPG'))
+      $result = Get-DatePrefixedName $item $metadata $separator -DateSourceLabel
+      Assert-Equal $result.Name "20260801_010203${separator}MET${separator}capture.JPG"
+      Assert-Equal $result.Source $source
+      $item = [IO.FileInfo]::new((Join-Path $root.FullName $result.Name))
+      Assert-Equal (Get-DatePrefixedName $item $metadata $separator -DateSourceLabel).Name $result.Name
+      $sticky = Get-DatePrefixedName $item $null $separator -DateSourceLabel
+      Assert-Equal $sticky.Name $result.Name
+      Assert-Equal $sticky.Source 'filename'
+      Assert-Equal $sticky.LabelKept $true
+      $item = [IO.FileInfo]::new((Join-Path $root.FullName ($result.Name.Replace('MET', 'NAM'))))
+      Assert-Equal (Get-DatePrefixedName $item $metadata $separator -DateSourceLabel).Name $result.Name
+    }
+  }
+  $item = [IO.FileInfo]::new((Join-Path $root.FullName '20260801_MET_notes_20260701.md'))
+  Assert-Equal (Get-DatePrefixedName $item $null '_' -DateSourceLabel).Name '20260701_NAM_notes.md'
+  $item = [IO.FileInfo]::new((Join-Path $root.FullName '20260801_MET_notes.md'))
+  Assert-Equal (Get-DatePrefixedName $item $null '_').Name '20260801_MET_notes.md'
+
+  $metadata = @{ Priority = ConvertTo-FileDate '20260802' 'yyyyMMdd' 'IPTC:DateCreated' }
+  foreach ($separator in '_', '-') {
+    foreach ($body in '_notes', '-notes', ' notes', '123456') {
+      foreach ($suffix in '', '_ALT_01') {
+        $item = [IO.FileInfo]::new((Join-Path $root.FullName "20260801${separator}NAM${separator}${body}${suffix}.md"))
+        $result = Get-DatePrefixedName $item $metadata $separator -DateSourceLabel -SuffixBySize
+        Assert-Equal $result.Name "20260802${separator}MET${separator}${body}${suffix}.md"
+      }
+    }
+  }
+
+  $folder = New-Case 'sticky-preview' @{'20260801_MET_notes_20260901.md'='unchanged'}
+  $preview = (& $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -DateSourceLabel -WhatIf) -join "`n"
+  if ($LASTEXITCODE -ne 0 -or $preview -notmatch "Rename to '20260801_MET_notes.md' \[filename\] \(kept MET label") {
+    throw "Missing sticky label explanation: $preview"
+  }
+  Assert-Contents $folder @{'20260801_MET_notes_20260901.md'='unchanged'}
+
+  foreach ($separator in '_', '-') {
+    $inputs = @{
+      '20260801.md'='date'; '20260801_010203.md'='timestamp'; 'no-date.md'='none'
+      "20260801${separator}MET${separator}123456.md"='sticky'
+      "20260801${separator}NAM${separator}notes.md"='recognized'
+    }
+    $expectedLabels = @{
+      "20260801${separator}NAM.md"='date'; "20260801_010203${separator}NAM.md"='timestamp'; 'no-date.md'='none'
+      "20260801${separator}MET${separator}123456.md"='sticky'
+      "20260801${separator}NAM${separator}notes.md"='recognized'
+    }
+    foreach ($body in 'met_notes', 'Met_memo', 'MET1_notes', 'notes_MET', 'IMG_0001', '+!.notes') {
+      $inputs["20260801${separator}$body.md"] = $body
+      $expectedLabels["20260801${separator}NAM${separator}$body.md"] = $body
+    }
+    $folder = New-Case "labels-$separator" $inputs
+    $preview = (& $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -DateSourceLabel -Separator $separator -WhatIf) -join "`n"
+    if ($LASTEXITCODE -ne 0 -or $preview -notmatch "Rename to '20260801${separator}NAM.md' \[filename\]" -or
+        $preview -notmatch 'Would rename 8 file') { throw "Unexpected label preview: $preview" }
+    Assert-Contents $folder $inputs
+    & $subject -Path $folder -MetadataSource Filename -DateSourceLabel -Separator $separator
+    Assert-Contents $folder $expectedLabels
+    $preview = (& $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -DateSourceLabel -Separator $separator -WhatIf) -join "`n"
+    if ($LASTEXITCODE -ne 0 -or $preview -notmatch 'Would rename 0 file') { throw "Labels are not idempotent: $preview" }
+  }
+
+  $folder = New-Case 'labeled-collisions' @{
+    '20260801_MET_topic.md'='biggest'; 'topic_20260801.md'='biggest'; 'topic-20260801.md'='alt'; 'topic20260801.md'='alt'
+  }
+  $options = @{ Path=$folder; MetadataSource='Filename'; DateSourceLabel=$true; OnCollision='SuffixBySize' }
+  & $subject @options
+  $expectedLabels = @{
+    '20260801_MET_topic.md'='biggest'; '20260801_NAM_topic.md'='biggest'
+    '20260801_NAM_topic_ALT_01.md'='alt'; '20260801_NAM_topic_ALT_01_DUP_01.md'='alt'
+  }
+  Assert-Contents $folder $expectedLabels
+  [IO.File]::WriteAllText((Join-Path $folder 'topic_20260801.md'), 'alt')
+  & $subject @options
+  $expectedLabels['20260801_NAM_topic_ALT_01_DUP_02.md'] = 'alt'
+  Assert-Contents $folder $expectedLabels
+  $preview = (& $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -DateSourceLabel -OnCollision SuffixBySize -WhatIf) -join "`n"
+  if ($LASTEXITCODE -ne 0 -or $preview -notmatch 'Would rename 0 file') { throw "Labeled suffixes are not idempotent: $preview" }
+  $reservedLabel = @{'topic_ALT_01_20260801.md'='reserved'}
+  $folder = New-Case 'labeled-reserved-output' $reservedLabel
+  Assert-ExclusionError {
+    & $subject -Path $folder -MetadataSource Filename -DateSourceLabel -OnCollision SuffixBySize
+  } '*would look like a generated collision name*'
+  Assert-Contents $folder $reservedLabel
+
   $mixed = @{
     'photo_20260802.HEIC'='image'; 'movie_20260802.MP4'='video'; 'audio_20260802.MP3'='audio'
     'doc_20260802.md'='doc'; 'sub/sub_20260802.png'='sub'; '.git/keep_20260802.jpg'='excluded'; 'hold/cover_20260802.jpg'='excluded'
@@ -297,9 +387,9 @@ try {
   Assert-Contents $folder @{'20260802_orphan_ALT.md'='one'}
 
   $folder = New-Case 'confirm' @{'20260802-topic.md'='largest'; 'topic_20260802.md'='small'}
-  'n', 'y' | & $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -OnCollision SuffixBySize -Confirm
+  'n', 'y' | & $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -DateSourceLabel -OnCollision SuffixBySize -Confirm
   if ($LASTEXITCODE -ne 0) { throw 'Confirmation run failed.' }
-  Assert-Contents $folder @{'20260802-topic.md'='largest'; '20260802_topic_ALT_01.md'='small'}
+  Assert-Contents $folder @{'20260802-topic.md'='largest'; '20260802_NAM_topic_ALT_01.md'='small'}
   foreach ($scenario in 'stage-failure', 'late-target', 'restore-blocker') { Test-RenameRecovery $scenario }
 
   $folder = New-Case 'exclusive' @{'file.md'='source'; 'existing.md'='target'}

@@ -7,6 +7,7 @@ param(
   [switch]$NoDefaultExclusions,
   [ValidateSet('All', 'Video', 'Image', 'Audio')][string]$FileType = 'All',
   [ValidateSet('ExifTool', 'WindowsShell', 'Filename')][string]$MetadataSource = 'ExifTool',
+  [switch]$DateSourceLabel,
   [ValidateSet('_', '-')][string]$Separator = '_',
   [ValidateSet('Stop', 'SuffixBySize')][string]$OnCollision = 'Stop'
 )
@@ -60,11 +61,12 @@ try {
     $kind = Get-FileDateMetadataKind $item.Extension $MetadataSource
     $metadata = if ($kind -and $MetadataSource -eq 'ExifTool') { Convert-ExifToolFileMetadata $records[$item.FullName] $kind }
       elseif ($kind) { Read-WindowsShellFileDate $shellReader $item $kind }
-    $name = Get-DatePrefixedName $item $metadata $Separator -SuffixBySize:$suffixBySize
+    $name = Get-DatePrefixedName $item $metadata $Separator -SuffixBySize:$suffixBySize -DateSourceLabel:$DateSourceLabel
     if (!$name) { continue }
     $entry = [pscustomobject]@{
       Item = $item; ParentPath = $item.DirectoryName; NewName = $name.Name; CleanName = $name.CleanName
       Suffix = $name.Suffix; Source = $name.Source; Hash = $null; TempPath = $null
+      Label = $name.Label; LabelKept = $name.LabelKept
       TargetPath = [IO.Path]::Combine($item.DirectoryName, $name.Name)
     }
     if ([string]::Equals($item.Name, $entry.NewName, [StringComparison]::Ordinal)) {
@@ -84,7 +86,9 @@ if ($suffixBySize) { Set-DateCollisionSuffixes $entries $directories $unchanged 
 Assert-DateTargets $entries $directories $unchanged
 $approved = @(
   foreach ($entry in $entries) {
-    if ($PSCmdlet.ShouldProcess($entry.Item.FullName, "Rename to '$($entry.NewName)' [$($entry.Source)]")) { $entry }
+    $action = "Rename to '$($entry.NewName)' [$($entry.Source)]"
+    if ($entry.LabelKept) { $action += " (kept $($entry.Label) label for the same date)" }
+    if ($PSCmdlet.ShouldProcess($entry.Item.FullName, $action)) { $entry }
   }
 )
 if ($WhatIfPreference) {

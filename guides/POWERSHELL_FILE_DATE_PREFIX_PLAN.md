@@ -21,6 +21,7 @@ Keep the date and clock fields reported by the reader, omit fractional seconds, 
 - Preserve the final extension exactly. Remove all recognized valid date tokens from the stem, including the winner at its old position. For a removed token between two text fragments, keep one adjacent separator when present; insert the configured separator if two words would otherwise run together. Trim only separators exposed by removing a date, not unrelated punctuation.
 - Prefix the winning date with no preceding text. Use `-Separator` between the date and remaining stem. Default to `_`; initially support `_` and `-`. The separator never changes the underscore inside `YYYYMMDD_HHMMSS`. If no stem remains, omit the suffix separator.
 - A second run with the same inputs and options must propose no further changes.
+- Optional `-DateSourceLabel` inserts `MET` for metadata or `NAM` for a filename date after the date prefix, using the configured separator. For an unchanged prefix, keep `MET` even when the filename wins, and upgrade `NAM` when metadata wins. If the prefix changes, use the new winner's label. The switch is off by default and does not change date selection. See [the label design](ADD_03.md).
 
 Expected examples (illustrative, not execution results):
 

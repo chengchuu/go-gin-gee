@@ -91,7 +91,7 @@ If a rename fails, the batch stops and attempts to restore items still at tempor
 
 ```powershell
 ./scripts/powershell/batch-prefix-file-dates.ps1 -Path "./Photos" -FileType Image -Recurse -WhatIf
-./scripts/powershell/batch-prefix-file-dates.ps1 -Path "./Notes" -MetadataSource Filename -Separator '-' -WhatIf
+./scripts/powershell/batch-prefix-file-dates.ps1 -Path "./Notes" -MetadataSource Filename -DateSourceLabel -Separator '-' -WhatIf
 ```
 
 | Option | Behavior |
@@ -99,6 +99,7 @@ If a rename fails, the batch stops and attempts to restore items still at tempor
 | `-Path <directory>` | Required. Scans immediate files. Add `-Recurse` to scan subdirectories. Hidden files, links, and special files are not rename candidates. On macOS and Linux, the command rejects directory names containing literal backslashes because PowerShell resolves them as path separators. |
 | `-FileType All\|Video\|Image\|Audio` | Defaults to `All`. Filters by [original extension](#filter-files-by-media-type) before reading metadata. |
 | `-MetadataSource ExifTool\|WindowsShell\|Filename` | Defaults to `ExifTool`. See the reader rules below. |
+| `-DateSourceLabel` | Off by default. Inserts `MET` for metadata or `NAM` for a filename date immediately after the date prefix. |
 | `-Separator '_'\|'-'` | Defaults to `_`. Separates the prefix from the remaining stem, not the date from the time. If prefixing would create an ambiguous date token, the command stops; try `'-'`. |
 | `-OnCollision Stop\|SuffixBySize` | Defaults to `Stop`. `SuffixBySize` keeps the largest distinct group at the free clean name, numbers other distinct versions `_ALT_01`, and numbers identical copies `_DUP_01` per representative. It reuses eligible existing representatives without renumbering them. |
 | `-ExcludeNames <string[]>`, `-NoDefaultExclusions` | Control [directory exclusions](#exclude-directory-names). |
@@ -107,6 +108,10 @@ If a rename fails, the batch stops and attempts to restore items still at tempor
 - **`ExifTool`:** Requires `exiftool` on PATH before scanning. See the [Windows 10 setup](../guides/POWERSHELL_FILE_DATE_PREFIX_PLAN.md#set-up-exiftool-on-windows-10). JPEG, TIFF, HEIC, and HEIF use EXIF `DateTimeOriginal` first; without it, IPTC Date Created competes with dates in the filename. MP4 and MOV use `QuickTime:CreationDate` first, then `QuickTime:CreateDate`; M4A uses `QuickTime:CreateDate` only. Valid priority timestamps win even if the filename is earlier.
 - **`WindowsShell`:** Requires Windows, not ExifTool. Image Date Taken wins when available; MP4 and MOV DateEncoded competes with filename dates. HEIC metadata availability depends on whether Windows exposes Date Taken for the file. Audio uses filename dates.
 - **`Filename`:** Reads only names and requires neither reader. Where metadata and filenames compete, the earliest date wins; on the same day, the earliest timestamp wins over a date without a time. The command preserves the clock fields the reader reports and does not convert them to UTC or infer a time zone.
+
+For example, the second command previews `trip_20260702.md` as `20260702-NAM-trip.md`. When the date prefix is unchanged, an existing `MET` stays even on a filename-only run, and `NAM` upgrades to `MET` when metadata wins. A changed prefix gets a label from the new winner. Preview and confirmation still show the exact winning source.
+
+With the switch on, uppercase `MET` or `NAM` immediately after the date and configured separator is treated as a label, even if you wrote it as part of the stem. Lowercase variants are ordinary text. Turning the switch off does not remove labels. Labels affect filename sort order and collision grouping: otherwise identical names with different labels do not collide.
 
 Remove `-WhatIf` to apply. A missing dependency, metadata read failure, or unresolved collision stops the batch before any rename. Files cannot overwrite existing targets or use another moving file's current name. The destination filesystem must support exclusive renames; the command does not fall back to overwriting operations. Keep the directory stable during the operation. The command attempts to restore still-staged files after an apply failure; completed renames stay in place.
 

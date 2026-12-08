@@ -468,7 +468,7 @@ OK: regular file paths and contents match.
 - Excluded directory subtrees are not scanned or hashed.
 - The current manifest records original relative and absolute paths, file sizes, UTC modification timestamps, SHA-256 hashes, total file size, and effective exclusions. Verification matches by content and counts identical copies; paths and timestamps are informational.
 - Verification reuses the exclusions recorded in the manifest.
-- To skip common files in a new baseline, add [`-SkipCommonFiles`](./README.md#skip-common-files) at creation. This option was not used in the recorded run.
+- New baselines [skip common files by default](./README.md#skip-common-files). Use `-SkipCommonFiles:$false` to include them. The recorded run predates this default.
 - Existing manifests are never overwritten.
 - Store the manifest outside the target directory.
 - Verification is read-only and does not repair files.

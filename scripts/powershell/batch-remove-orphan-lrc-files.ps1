@@ -12,62 +12,68 @@ param(
   [switch]$NoDefaultExclusions
 )
 
-. (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
-. (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
-$exclusions = New-DirectoryExclusionSet $PSBoundParameters
+. (Join-Path $PSScriptRoot 'lib/elapsed-time.ps1')
+$elapsedTimer = [Diagnostics.Stopwatch]::StartNew()
+try {
+  . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+  . (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
+  $exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
-$ErrorActionPreference = 'Stop'
-$audioExtensions = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-foreach ($extension in (Get-MediaExtensions -FileType Audio)) {
-  $null = $audioExtensions.Add('.' + $extension)
-}
+  $ErrorActionPreference = 'Stop'
+  $audioExtensions = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+  foreach ($extension in (Get-MediaExtensions -FileType Audio)) {
+    $null = $audioExtensions.Add('.' + $extension)
+  }
 
-$root = Get-Item -LiteralPath $Path -Force
-if ($root -isnot [System.IO.DirectoryInfo]) {
-  throw "Path is not a filesystem directory: $Path"
-}
-if ($root.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
-  throw "Use a real directory, not a directory link: $Path"
-}
+  $root = Get-Item -LiteralPath $Path -Force
+  if ($root -isnot [System.IO.DirectoryInfo]) {
+    throw "Path is not a filesystem directory: $Path"
+  }
+  if ($root.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+    throw "Use a real directory, not a directory link: $Path"
+  }
 
-Assert-IncludedDirectory $root $exclusions
-$directories = [System.Collections.Generic.Queue[string]]::new()
-$directories.Enqueue($root.FullName)
-$orphans = [System.Collections.Generic.List[string]]::new()
+  Assert-IncludedDirectory $root $exclusions
+  $directories = [System.Collections.Generic.Queue[string]]::new()
+  $directories.Enqueue($root.FullName)
+  $orphans = [System.Collections.Generic.List[string]]::new()
 
-# Finish every directory scan before deleting anything. Do not traverse directory links.
-while ($directories.Count -gt 0) {
-  $entries = @(Get-ChildItem -LiteralPath $directories.Dequeue() -Force)
-  $audioNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-  foreach ($entry in $entries) {
-    if ($entry.PSIsContainer) {
-      if ($Recurse -and !$exclusions.Contains($entry.Name) -and !($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
-        $directories.Enqueue($entry.FullName)
+  # Finish every directory scan before deleting anything. Do not traverse directory links.
+  while ($directories.Count -gt 0) {
+    $entries = @(Get-ChildItem -LiteralPath $directories.Dequeue() -Force)
+    $audioNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($entry in $entries) {
+      if ($entry.PSIsContainer) {
+        if ($Recurse -and !$exclusions.Contains($entry.Name) -and !($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+          $directories.Enqueue($entry.FullName)
+        }
+      } elseif ($audioExtensions.Contains($entry.Extension)) {
+        $null = $audioNames.Add($entry.BaseName)
       }
-    } elseif ($audioExtensions.Contains($entry.Extension)) {
-      $null = $audioNames.Add($entry.BaseName)
+    }
+    foreach ($entry in $entries) {
+      if (!$entry.PSIsContainer -and $entry.Extension -ieq '.lrc' -and
+          !($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and
+          !$audioNames.Contains($entry.BaseName)) {
+        $orphans.Add($entry.FullName)
+      }
     }
   }
-  foreach ($entry in $entries) {
-    if (!$entry.PSIsContainer -and $entry.Extension -ieq '.lrc' -and
-        !($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and
-        !$audioNames.Contains($entry.BaseName)) {
-      $orphans.Add($entry.FullName)
-    }
-  }
-}
 
-$deleted = 0
-foreach ($orphan in $orphans) {
-  if ($PSCmdlet.ShouldProcess($orphan, 'Permanently delete orphan LRC file')) {
-    # File.Delete cannot recursively remove a directory if the path changes after scanning.
-    [System.IO.File]::Delete($orphan)
-    $deleted++
-    Write-Host ("Deleted: {0}" -f $orphan)
+  $deleted = 0
+  foreach ($orphan in $orphans) {
+    if ($PSCmdlet.ShouldProcess($orphan, 'Permanently delete orphan LRC file')) {
+      # File.Delete cannot recursively remove a directory if the path changes after scanning.
+      [System.IO.File]::Delete($orphan)
+      $deleted++
+      Write-Host ("Deleted: {0}" -f $orphan)
+    }
   }
-}
-if ($WhatIfPreference) {
-  Write-Host ("Preview Complete! Would delete {0} orphan LRC file(s)." -f $orphans.Count)
-} else {
-  Write-Host ("Task Complete! Deleted {0} orphan LRC file(s)." -f $deleted)
+  if ($WhatIfPreference) {
+    Write-Host ("Preview Complete! Would delete {0} orphan LRC file(s)." -f $orphans.Count)
+  } else {
+    Write-Host ("Task Complete! Deleted {0} orphan LRC file(s)." -f $deleted)
+  }
+} finally {
+  Write-ElapsedTime $elapsedTimer.Elapsed
 }

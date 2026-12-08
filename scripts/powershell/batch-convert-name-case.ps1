@@ -32,146 +32,152 @@ param(
   [switch]$Recurse,
   [string[]]$ExcludeNames,
   [switch]$NoDefaultExclusions,
-  [switch]$SkipCommonFiles
+  [switch]$SkipCommonFiles = $true
 )
 
-. (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
-. (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
-. (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
-$exclusions = New-DirectoryExclusionSet $PSBoundParameters
+. (Join-Path $PSScriptRoot 'lib/elapsed-time.ps1')
+$elapsedTimer = [Diagnostics.Stopwatch]::StartNew()
+try {
+  . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+  . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
+  . (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
+  $exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
-[Console]::InputEncoding  = [System.Text.Encoding]::UTF8
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+  [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
+  [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-function Convert-EnglishCase {
-  param(
-    [Parameter(Mandatory = $true)]
-    [string]$Value,
+  function Convert-EnglishCase {
+    param(
+      [Parameter(Mandatory = $true)]
+      [string]$Value,
 
-    [Parameter(Mandatory = $true)]
-    [ValidateSet("Upper", "Lower")]
-    [string]$Mode
-  )
+      [Parameter(Mandatory = $true)]
+      [ValidateSet("Upper", "Lower")]
+      [string]$Mode
+    )
 
-  if ($Mode -eq "Upper") {
-    return [regex]::Replace($Value, '[a-z]', {
+    if ($Mode -eq "Upper") {
+      return [regex]::Replace($Value, '[a-z]', {
+        param($match)
+        return $match.Value.ToUpperInvariant()
+      })
+    }
+
+    return [regex]::Replace($Value, '[A-Z]', {
       param($match)
-      return $match.Value.ToUpperInvariant()
+      return $match.Value.ToLowerInvariant()
     })
   }
 
-  return [regex]::Replace($Value, '[A-Z]', {
-    param($match)
-    return $match.Value.ToLowerInvariant()
-  })
-}
+  function Convert-FileNameCase {
+    param(
+      [Parameter(Mandatory = $true)]
+      [System.IO.FileInfo]$Item,
 
-function Convert-FileNameCase {
-  param(
-    [Parameter(Mandatory = $true)]
-    [System.IO.FileInfo]$Item,
+      [Parameter(Mandatory = $true)]
+      [ValidateSet("Upper", "Lower")]
+      [string]$Mode,
 
-    [Parameter(Mandatory = $true)]
-    [ValidateSet("Upper", "Lower")]
-    [string]$Mode,
+      [switch]$IncludeExtension
+    )
 
-    [switch]$IncludeExtension
-  )
+    if ($IncludeExtension) {
+      return Convert-EnglishCase -Value $Item.Name -Mode $Mode
+    }
 
-  if ($IncludeExtension) {
-    return Convert-EnglishCase -Value $Item.Name -Mode $Mode
+    return ("{0}{1}" -f (Convert-EnglishCase -Value $Item.BaseName -Mode $Mode), $Item.Extension)
   }
 
-  return ("{0}{1}" -f (Convert-EnglishCase -Value $Item.BaseName -Mode $Mode), $Item.Extension)
-}
-
-if (!(Test-Path -LiteralPath $Path -PathType Container)) {
-  throw "Path not found or not a directory: $Path"
-}
-
-$root = (Resolve-Path -LiteralPath $Path).Path
-Assert-IncludedDirectory (Get-Item -LiteralPath $root -Force) $exclusions
-if ($TargetType -eq "File") {
-  $items = Get-IncludedRenameItems $root $exclusions 'File' $Recurse |
-    Sort-Object FullName
-  $presetExtensions = Get-MediaExtensions -FileType $FileType
-  if ($presetExtensions.Count -gt 0) {
-    $items = $items |
-      Where-Object { $presetExtensions -contains $_.Extension.TrimStart(".").ToLowerInvariant() }
+  if (!(Test-Path -LiteralPath $Path -PathType Container)) {
+    throw "Path not found or not a directory: $Path"
   }
-} else {
-  $items = Get-IncludedRenameItems $root $exclusions 'Directory' $Recurse |
-    Sort-Object FullName -Descending
-}
 
-$renamePlan = @()
-$skipFiles = $SkipCommonFiles -and $TargetType -eq 'File'
-if ($skipFiles) { . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1') }
-foreach ($item in $items) {
-  if ($skipFiles -and $commonFileNames.Contains($item.Name)) { continue }
-  $newName = if ($TargetType -eq "File") {
-    Convert-FileNameCase -Item $item -Mode $Mode -IncludeExtension:$IncludeExtension
+  $root = (Resolve-Path -LiteralPath $Path).Path
+  Assert-IncludedDirectory (Get-Item -LiteralPath $root -Force) $exclusions
+  if ($TargetType -eq "File") {
+    $items = Get-IncludedRenameItems $root $exclusions 'File' $Recurse |
+      Sort-Object FullName
+    $presetExtensions = Get-MediaExtensions -FileType $FileType
+    if ($presetExtensions.Count -gt 0) {
+      $items = $items |
+        Where-Object { $presetExtensions -contains $_.Extension.TrimStart(".").ToLowerInvariant() }
+    }
   } else {
-    Convert-EnglishCase -Value $item.Name -Mode $Mode
-  }
-  if ([string]::Equals($newName, $item.Name, [System.StringComparison]::Ordinal)) {
-    continue
+    $items = Get-IncludedRenameItems $root $exclusions 'Directory' $Recurse |
+      Sort-Object FullName -Descending
   }
 
-  if ($TargetType -eq 'Directory' -and (Test-ProtectedDescendant $item $exclusions)) { continue }
+  $renamePlan = @()
+  $skipFiles = $SkipCommonFiles -and $TargetType -eq 'File'
+  if ($skipFiles) { . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1') }
+  foreach ($item in $items) {
+    if ($skipFiles -and $commonFileNames.Contains($item.Name)) { continue }
+    $newName = if ($TargetType -eq "File") {
+      Convert-FileNameCase -Item $item -Mode $Mode -IncludeExtension:$IncludeExtension
+    } else {
+      Convert-EnglishCase -Value $item.Name -Mode $Mode
+    }
+    if ([string]::Equals($newName, $item.Name, [System.StringComparison]::Ordinal)) {
+      continue
+    }
 
-  $parentPath = if ($TargetType -eq "File") { $item.DirectoryName } else { $item.Parent.FullName }
-  $targetPath = Join-Path $parentPath $newName
-  $renamePlan += [pscustomobject]@{
-    Item       = $item
-    ParentPath = $parentPath
-    TempPath   = $null
-    NewName    = $newName
-    TargetPath = $targetPath
-  }
-}
+    if ($TargetType -eq 'Directory' -and (Test-ProtectedDescendant $item $exclusions)) { continue }
 
-if ($renamePlan.Count -eq 0) {
-  Write-Host "No file names need changes." -ForegroundColor Yellow
-  return
-}
-
-$collisions = $renamePlan |
-  Group-Object { "{0}`0{1}" -f $_.ParentPath, $_.NewName.ToUpperInvariant() } |
-  Where-Object { $_.Count -gt 1 }
-
-if ($collisions.Count -gt 0) {
-  Write-Error "Rename collision detected after case conversion. No files were renamed."
-  foreach ($collision in $collisions) {
-    Write-Error ("Target collision: {0}" -f $collision.Group[0].TargetPath)
-    foreach ($item in $collision.Group) {
-      Write-Error ("  Source: {0}" -f $item.Item.FullName)
+    $parentPath = if ($TargetType -eq "File") { $item.DirectoryName } else { $item.Parent.FullName }
+    $targetPath = Join-Path $parentPath $newName
+    $renamePlan += [pscustomobject]@{
+      Item       = $item
+      ParentPath = $parentPath
+      TempPath   = $null
+      NewName    = $newName
+      TargetPath = $targetPath
     }
   }
-  exit 1
-}
 
-foreach ($item in $renamePlan) {
-  $existingTarget = Get-Item -LiteralPath $item.TargetPath -Force -ErrorAction SilentlyContinue
-  if ($null -ne $existingTarget -and !(Test-SameFilesystemPath -Left $existingTarget.FullName -Right $item.Item.FullName)) {
-    Write-Error ("Target already exists, skipping all renames: {0}" -f $item.TargetPath)
+  if ($renamePlan.Count -eq 0) {
+    Write-Host "No file names need changes." -ForegroundColor Yellow
+    return
+  }
+
+  $collisions = $renamePlan |
+    Group-Object { "{0}`0{1}" -f $_.ParentPath, $_.NewName.ToUpperInvariant() } |
+    Where-Object { $_.Count -gt 1 }
+
+  if ($collisions.Count -gt 0) {
+    Write-Error "Rename collision detected after case conversion. No files were renamed."
+    foreach ($collision in $collisions) {
+      Write-Error ("Target collision: {0}" -f $collision.Group[0].TargetPath)
+      foreach ($item in $collision.Group) {
+        Write-Error ("  Source: {0}" -f $item.Item.FullName)
+      }
+    }
     exit 1
   }
-}
 
-$approved = @(
   foreach ($item in $renamePlan) {
-    if ($PSCmdlet.ShouldProcess($item.Item.FullName, "Rename to $($item.NewName)")) {
-      $item
+    $existingTarget = Get-Item -LiteralPath $item.TargetPath -Force -ErrorAction SilentlyContinue
+    if ($null -ne $existingTarget -and !(Test-SameFilesystemPath -Left $existingTarget.FullName -Right $item.Item.FullName)) {
+      Write-Error ("Target already exists, skipping all renames: {0}" -f $item.TargetPath)
+      exit 1
     }
   }
-)
 
-if ($WhatIfPreference) {
-  Write-Host ("Preview Complete! Would rename {0} {1}(s) to {2}case." -f $renamePlan.Count, $TargetType.ToLowerInvariant(), $Mode.ToLowerInvariant()) -ForegroundColor Yellow
-  return
+  $approved = @(
+    foreach ($item in $renamePlan) {
+      if ($PSCmdlet.ShouldProcess($item.Item.FullName, "Rename to $($item.NewName)")) {
+        $item
+      }
+    }
+  )
+
+  if ($WhatIfPreference) {
+    Write-Host ("Preview Complete! Would rename {0} {1}(s) to {2}case." -f $renamePlan.Count, $TargetType.ToLowerInvariant(), $Mode.ToLowerInvariant()) -ForegroundColor Yellow
+    return
+  }
+
+  Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_uppercase_' -FinalizeEach:($TargetType -eq 'Directory')
+
+  Write-Host ("Task Complete! Renamed {0} {1}(s) to {2}case." -f $approved.Count, $TargetType.ToLowerInvariant(), $Mode.ToLowerInvariant()) -ForegroundColor Green
+} finally {
+  Write-ElapsedTime $elapsedTimer.Elapsed
 }
-
-Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_uppercase_' -FinalizeEach:($TargetType -eq 'Directory')
-
-Write-Host ("Task Complete! Renamed {0} {1}(s) to {2}case." -f $approved.Count, $TargetType.ToLowerInvariant(), $Mode.ToLowerInvariant()) -ForegroundColor Green

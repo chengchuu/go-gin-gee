@@ -21,77 +21,87 @@ param(
   [switch]$Recurse,
   [string[]]$ExcludeNames,
   [switch]$NoDefaultExclusions,
+  [switch]$SkipCommonFiles = $true,
 
   [ValidateSet('All', 'Video', 'Image', 'Audio')]
   [string]$FileType = 'All'
 )
 
-. (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
-. (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
-$exclusions = New-DirectoryExclusionSet $PSBoundParameters
-
-$ErrorActionPreference = 'Stop'
-
+. (Join-Path $PSScriptRoot 'lib/elapsed-time.ps1')
+$elapsedTimer = [Diagnostics.Stopwatch]::StartNew()
 try {
-  if (!(Test-Path -LiteralPath $Path -PathType Container)) {
-    throw "Path not found or not a directory: $Path"
-  }
+  . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+  . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1')
+  . (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
+  $exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
-  Assert-IncludedDirectory (Get-Item -LiteralPath $Path -Force) $exclusions
-  $files = @(Get-IncludedRenameItems $Path $exclusions 'File' $Recurse | Sort-Object FullName)
-  if ($FileType -ne 'All') {
-    $presetExtensions = Get-MediaExtensions -FileType $FileType
-    $files = @($files | Where-Object { $presetExtensions -icontains $_.Extension.TrimStart('.') })
-  }
-  $plan = @(
-    foreach ($file in $files) {
-      $index = $file.BaseName.IndexOf($Separator, [System.StringComparison]::Ordinal)
-      if ($index -le 0) { continue }
-      $prefix = $file.BaseName.Substring(0, $index)
-      if ($prefix -notmatch '\A[0-9]+\z' -or $prefix.Length -ge $Length) { continue }
+  $ErrorActionPreference = 'Stop'
 
-      $newName = $prefix.PadLeft($Length, $PadChar) + $file.Name.Substring($index)
-      [pscustomobject]@{
-        Source = $file.FullName
-        OriginalName = $file.Name
-        NewName = $newName
-        Target = Join-Path $file.DirectoryName $newName
+  try {
+    if (!(Test-Path -LiteralPath $Path -PathType Container)) {
+      throw "Path not found or not a directory: $Path"
+    }
+
+    Assert-IncludedDirectory (Get-Item -LiteralPath $Path -Force) $exclusions
+    $files = @(Get-IncludedRenameItems $Path $exclusions 'File' $Recurse |
+      Where-Object { !$SkipCommonFiles -or !$commonFileNames.Contains($_.Name) } |
+      Sort-Object FullName)
+    if ($FileType -ne 'All') {
+      $presetExtensions = Get-MediaExtensions -FileType $FileType
+      $files = @($files | Where-Object { $presetExtensions -icontains $_.Extension.TrimStart('.') })
+    }
+    $plan = @(
+      foreach ($file in $files) {
+        $index = $file.BaseName.IndexOf($Separator, [System.StringComparison]::Ordinal)
+        if ($index -le 0) { continue }
+        $prefix = $file.BaseName.Substring(0, $index)
+        if ($prefix -notmatch '\A[0-9]+\z' -or $prefix.Length -ge $Length) { continue }
+
+        $newName = $prefix.PadLeft($Length, $PadChar) + $file.Name.Substring($index)
+        [pscustomobject]@{
+          Source = $file.FullName
+          OriginalName = $file.Name
+          NewName = $newName
+          Target = Join-Path $file.DirectoryName $newName
+        }
+      }
+    )
+
+    # Preflight the entire batch before changing any files, including recursive results.
+    $targets = [System.Collections.Generic.Dictionary[string,string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($item in $plan) {
+      if ($targets.ContainsKey($item.Target)) {
+        throw "Target collision: '$($targets[$item.Target])' and '$($item.Source)' -> '$($item.Target)'. No files were renamed."
+      }
+      $targets.Add($item.Target, $item.Source)
+      if (Test-Path -LiteralPath $item.Target) {
+        throw "Target already exists: '$($item.Source)' -> '$($item.Target)'. No files were renamed."
       }
     }
-  )
 
-  # Preflight the entire batch before changing any files, including recursive results.
-  $targets = [System.Collections.Generic.Dictionary[string,string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-  foreach ($item in $plan) {
-    if ($targets.ContainsKey($item.Target)) {
-      throw "Target collision: '$($targets[$item.Target])' and '$($item.Source)' -> '$($item.Target)'. No files were renamed."
+    if ($plan.Count -eq 0) {
+      Write-Host 'No file names need changes.'
+      return
     }
-    $targets.Add($item.Target, $item.Source)
-    if (Test-Path -LiteralPath $item.Target) {
-      throw "Target already exists: '$($item.Source)' -> '$($item.Target)'. No files were renamed."
+
+    $renamed = 0
+    foreach ($item in $plan) {
+      if ($PSCmdlet.ShouldProcess($item.Source, "Rename to $($item.NewName)")) {
+        Rename-Item -LiteralPath $item.Source -NewName $item.NewName
+        $renamed++
+        Write-Host ("Renamed: {0} -> {1}" -f $item.OriginalName, $item.NewName)
+      }
     }
-  }
 
-  if ($plan.Count -eq 0) {
-    Write-Host 'No file names need changes.'
-    return
-  }
-
-  $renamed = 0
-  foreach ($item in $plan) {
-    if ($PSCmdlet.ShouldProcess($item.Source, "Rename to $($item.NewName)")) {
-      Rename-Item -LiteralPath $item.Source -NewName $item.NewName
-      $renamed++
-      Write-Host ("Renamed: {0} -> {1}" -f $item.OriginalName, $item.NewName)
+    if ($WhatIfPreference) {
+      Write-Host ("Preview Complete! Would rename {0} file(s)." -f $plan.Count)
+    } else {
+      Write-Host ("Task Complete! Renamed {0} file(s)." -f $renamed)
     }
+  } catch {
+    Write-Error -Message $_.Exception.Message -ErrorAction Continue
+    exit 1
   }
-
-  if ($WhatIfPreference) {
-    Write-Host ("Preview Complete! Would rename {0} file(s)." -f $plan.Count)
-  } else {
-    Write-Host ("Task Complete! Renamed {0} file(s)." -f $renamed)
-  }
-} catch {
-  Write-Error -Message $_.Exception.Message -ErrorAction Continue
-  exit 1
+} finally {
+  Write-ElapsedTime $elapsedTimer.Elapsed
 }

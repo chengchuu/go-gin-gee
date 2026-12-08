@@ -129,9 +129,9 @@ function Test-CommonFileExclusions {
     'THUMBS.DB', 'DESKTOP.INI', 'DESKTOP.INI.EXAMPLE'
   }
 
-  & $ScriptPath -Path $fixture -Recurse -SkipCommonFiles -WhatIf @options @arguments
+  & $ScriptPath -Path $fixture -Recurse -WhatIf @options @arguments
   Assert-DirectoryHasName $fixture $similar
-  & $ScriptPath -Path $fixture -Recurse -SkipCommonFiles @options @arguments
+  & $ScriptPath -Path $fixture -Recurse @options @arguments
   Assert-DirectoryHasName $fixture $first
   Assert-DirectoryHasName $nested $second
   Assert-DirectoryHasName $fixture $similarFinal
@@ -139,18 +139,18 @@ function Test-CommonFileExclusions {
   if ($Replace) {
     [IO.File]::WriteAllText((Join-Path $nested 'notes.txt'), 'source')
     Assert-ExclusionError {
-      & $ScriptPath -Path $nested -SkipCommonFiles -Replace 'notes.txt=desktop.ini' -WhatIf
+      & $ScriptPath -Path $nested -Replace 'notes.txt=desktop.ini' -WhatIf
     } '*Target already exists*'
     Assert-DirectoryHasName $nested 'notes.txt'
   }
 
-  & $ScriptPath -Path $fixture -Recurse @options @arguments
+  & $ScriptPath -Path $fixture -Recurse -SkipCommonFiles:$false @options @arguments
   Assert-DirectoryHasName $fixture $firstFinal
   Assert-DirectoryHasName $nested $secondFinal
 
   $directoryMode = [IO.Directory]::CreateDirectory((Join-Path $Root 'common-directory-mode')).FullName
   $null = [IO.Directory]::CreateDirectory((Join-Path $directoryMode $first))
-  & $ScriptPath -Path $directoryMode -TargetType Directory -SkipCommonFiles @options @arguments
+  & $ScriptPath -Path $directoryMode -TargetType Directory @options @arguments
   Assert-DirectoryHasName $directoryMode $firstFinal
 }
 

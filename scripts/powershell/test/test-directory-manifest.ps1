@@ -52,7 +52,7 @@ try {
   }
   $paths = $doc.files.path -join '|'
   if (![string]::Equals($paths, "./.hidden|./Count|./Keys|./Values|./album/$accentedName", [StringComparison]::Ordinal) -or
-      $doc.version -ne 4 -or $doc.excludeFileNames -isnot [array] -or $doc.excludeFileNames.Count -ne 0 -or
+      $doc.version -ne 4 -or $doc.excludeFileNames -isnot [array] -or $doc.excludeFileNames.Count -ne 13 -or
       $doc.files[-1].fullPath -cne $asset -or
       $doc.files[-1].sizeBytes -ne 3 -or $doc.files[-1].sha256 -ine 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') {
     throw "Unexpected inventory: $original"
@@ -113,16 +113,20 @@ try {
     [IO.File]::WriteAllText($excluded, 'metadata')
     [IO.File]::WriteAllText((Join-Path $root '.git'), 'metadata')
     [IO.File]::WriteAllText((Join-Path $nested 'desktop.ini.example'), 'abc')
-    $null = Invoke-Check Create 0 $unfiltered
+    $null = & $tool -Mode Create -Path $root -ManifestPath $unfiltered -SkipCommonFiles:$false
+    if ($LASTEXITCODE -ne 0) { throw 'Creation with common-file exclusions disabled failed' }
     $all = ConvertFrom-Json ([IO.File]::ReadAllText($unfiltered))
-    if ($all.files.Count -ne 3) { throw 'Default scan unexpectedly excluded files' }
+    if ($all.files.Count -ne 3 -or $all.excludeFileNames.Count -ne 0) { throw 'Opt-out scan unexpectedly excluded files' }
+    if ((Invoke-Check Verify 0 $unfiltered -Strict) -notmatch 'excludedFiles=0') {
+      throw 'Verification did not replay the baseline opt-out.'
+    }
 
     # Fail if the scoped scan attempts to hash either excluded file.
     function Get-FileHash($Algorithm, $InputStream) {
       if ([IO.Path]::GetFileName($InputStream.Name) -in '.git','desktop.ini') { throw 'Excluded file was hashed' }
       Microsoft.PowerShell.Utility\Get-FileHash -Algorithm $Algorithm -InputStream $InputStream
     }
-    $log = & $tool -Mode Create -Path $root -ManifestPath $scoped -SkipCommonFiles
+    $log = & $tool -Mode Create -Path $root -ManifestPath $scoped
     if ($LASTEXITCODE -ne 0 -or "$log" -notmatch 'files=1 skipped=0 excludedDirectories=0 excludedFiles=2') {
       throw "Unexpected scoped creation: $log"
     }

@@ -1,17 +1,15 @@
-# PowerShell file date prefix plan
+# PowerShell file date prefixes
 
-**Status:** Proposed. This plan does not authorize implementation or renaming files.
+## Overview
 
-## Goal
+[`batch-prefix-file-dates.ps1`](../scripts/powershell/batch-prefix-file-dates.ps1) selects one date per file, puts it at the start of the filename, and removes recognized valid date tokens from the original stem. The separate [date normalizer](../scripts/powershell/batch-normalize-dates-in-names.ps1) formats dates where they already appear.
 
-Add `scripts/powershell/batch-prefix-file-dates.ps1` to select one date per file, put it at the start of the filename, and remove the other recognized date tokens from the stem. Keep the existing [date normalizer](../scripts/powershell/batch-normalize-dates-in-names.ps1) unchanged: it formats dates where they already appear.
-
-The new command renames files only. It does not rename directories, rewrite metadata or contents, or use filesystem creation or modification times as a fallback.
+The command renames files only. It does not rename directories, rewrite metadata or contents, or use filesystem creation or modification times as a fallback.
 
 ## Date selection
 
 1. **Use a valid priority date first.** Image Date Taken always wins: EXIF `DateTimeOriginal` in ExifTool or `System.Photo.DateTaken` in Windows Shell. In ExifTool mode, the first valid QuickTime date for a supported video or M4A file also wins, even if the filename has an earlier date. See [Metadata source](#metadata-source) for the tag order.
-2. **Without a priority date, choose the earliest valid candidate.** Consider every valid date in the original filename stem. For ExifTool images, also consider [IPTC Date Created](https://www.iptc.org/std/photometadata/specification/IPTC-PhotoMetadata-2023.1.html#date-created). For Windows Shell videos, also consider `System.Media.DateEncoded`. Either the filename or the applicable metadata field can win. Initially recognize `YYYYMMDD` and `YYYYMMDD_HHMMSS` in stems, using digit boundaries and strict calendar and clock validation. Treat a full timestamp as one token. Compare calendar days first; for candidates on the same day, use the earliest valid timestamp if there is one. Otherwise use `YYYYMMDD`. Do not invent midnight for date-only values or fill in an unknown month or day.
+2. **Without a priority date, choose the earliest valid candidate.** Every valid date in the original filename stem competes with the applicable metadata fallback: IPTC or XMP Date Created for ExifTool images, or `System.Media.DateEncoded` for Windows Shell videos. The command recognizes `YYYYMMDD` and `YYYYMMDD_HHMMSS` at digit boundaries and validates calendar and clock values. It treats a full timestamp as one token. It compares calendar days first and uses the earliest valid timestamp on the winning day, if available. Otherwise the prefix is `YYYYMMDD`, without an invented time.
 3. If no source yields a valid date, leave the file unchanged. Report invalid tokens without removing them. Distinguish missing metadata from a failed metadata read; fail preflight on a read error instead of silently changing the source of truth.
 
 Keep the date and clock fields reported by the reader, omit fractional seconds, and do not infer or apply a time-zone offset. `DateTimeOriginal` is a capture-time signal, not proof that the camera clock was correct. The [Windows Date Taken metadata policy](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-photoprop-system-photo-datetaken) can consult other fields, and [DateEncoded](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-media-dateencoded) describes encoding, not capture. The two readers may choose different dates for the same file.
@@ -19,7 +17,7 @@ Keep the date and clock fields reported by the reader, omit fractional seconds, 
 ## Name construction
 
 - Preserve the final extension exactly. Remove all recognized valid date tokens from the stem, including the winner at its old position. For a removed token between two text fragments, keep one adjacent separator when present; insert the configured separator if two words would otherwise run together. Trim only separators exposed by removing a date, not unrelated punctuation.
-- Prefix the winning date with no preceding text. Use `-Separator` between the date and remaining stem. Default to `_`; initially support `_` and `-`. The separator never changes the underscore inside `YYYYMMDD_HHMMSS`. If no stem remains, omit the suffix separator.
+- The winning date comes first. `-Separator` accepts `_` (the default) or `-` and does not change the underscore inside `YYYYMMDD_HHMMSS`. If no stem remains, the name has no trailing separator.
 - A second run with the same inputs and options must propose no further changes.
 - Optional `-DateSourceLabel` inserts `MET` for metadata or `NAM` for a filename date after the date prefix, using the configured separator. For an unchanged prefix, keep `MET` even when the filename wins, and upgrade `NAM` when metadata wins. If the prefix changes, use the new winner's label. The switch is off by default and does not change date selection.
 
@@ -33,20 +31,21 @@ Expected examples (illustrative, not execution results):
 - `trip_20260702.mp4`, Windows Shell DateEncoded is `2026-08-01 01:02:03` → `20260702_trip.mp4`.
 - `trip_20260802.mp4`, Windows Shell DateEncoded is `2026-08-01 01:02:03` → `20260801_010203_trip.mp4`.
 
-## Command and implementation
+## Command behavior
 
-1. Keep the PowerShell entry point independent. Use `-Path` and optional `-Recurse` with the existing [directory exclusion helpers](../scripts/powershell/lib/directory-exclusions.ps1). Apply the existing traversal and hidden-item policy.
-2. Support `-FileType` with `[ValidateSet('All', 'Video', 'Image', 'Audio')]`. Default to `All` so non-media files remain eligible. Apply the [shared media presets](../scripts/powershell/lib/media-extensions.ps1) to original file extensions, case-insensitively, before reading metadata or planning renames. This filters candidates only; it does not choose a metadata reader or imply that a reader supports every image format in the preset.
-3. Validate `-MetadataSource` and check the [selected reader's prerequisites](#metadata-source) before enumerating files. Validate supported formats with real fixtures; use filename dates for selected formats that have no applicable reader rule.
-4. Build the full rename plan and run [collision preflight](#collision-handling) before applying it. Show original and final names plus the exact winning tag, property, or `filename` in `-WhatIf`. Fix destination names before prompting with `-Confirm`; declining an item must not renumber the remaining items. Pass only approved entries to the [shared rename executor](../scripts/powershell/lib/rename-helpers.ps1).
-5. Document the command, `-FileType`, and all `-MetadataSource` values in the [script CLI reference](../scripts/README.md) when implementation is approved. Do not present these examples as successful playground runs.
+- `-Path` scans immediate files. Add `-Recurse` to include subdirectories. The command applies the shared [directory exclusions](../scripts/README.md#exclude-directory-names) and skips hidden files, links, and special files.
+- `-FileType All|Video|Image|Audio` defaults to `All`, so non-media files remain eligible. The [media presets](../scripts/README.md#filter-files-by-media-type) match original extensions case-insensitively before any metadata reads. A preset neither selects a reader nor guarantees metadata support for every matching format.
+- The command checks the [selected reader's prerequisites](#metadata-source) before scanning. Files with no applicable reader rule use filename dates.
+- The command builds the full rename plan and checks for [collisions](#collision-handling) before making changes. Use `-WhatIf` to see the original path, final name, and exact winning tag, property, or `filename`. With `-Confirm`, declining a rename leaves that file untouched and does not renumber the other targets. When a preview looks right, remove `-WhatIf` to apply it.
+
+See the [script CLI reference](../scripts/README.md#prefix-files-with-their-dates) for the full option list.
 
 ### Metadata source
 
 Use one parameter, `-MetadataSource ExifTool|WindowsShell|Filename`. Reject unknown values during parameter validation.
 
 - **`ExifTool` (default):** Resolve [ExifTool](https://github.com/exiftool/exiftool/blob/master/html/exiftool_pod.html) as a native application on PATH before scanning. Read structured results and match them by file path. If ExifTool is missing, exit nonzero and point to the setup instructions and alternatives. Do not install it automatically.
-  - Images use EXIF `DateTimeOriginal`, with IPTC Date Created and its associated time as a fallback candidate. Do not substitute EXIF `CreateDate` or filesystem timestamps.
+  - For JPEG, TIFF, HEIC, and HEIF, EXIF `DateTimeOriginal` has priority. Otherwise, IPTC Date Created (with its associated time when valid) competes with filename dates. If IPTC provides no valid date, the command uses XMP `XMP-photoshop:DateCreated` as the fallback candidate. It does not substitute EXIF `CreateDate` or filesystem timestamps.
   - MP4 and MOV use `QuickTime:CreationDate`, then `QuickTime:CreateDate`; M4A uses `QuickTime:CreateDate`. Require a complete timestamp and reject zero values and the QuickTime epoch sentinel `1904-01-01 00:00:00`. Do not convert QuickTime integer timestamps to local time: the [QuickTime tag reference](https://exiftool.sourceforge.net/TagNames/QuickTime.html) notes that these are specified as UTC, but some cameras store local clock values. An export can replace the embedded date, and that date can still beat an earlier filename date.
 - **`WindowsShell`:** On Windows 10, use the built-in [Windows Shell property API](https://learn.microsoft.com/en-us/windows/win32/shell/shellfolderitem-extendedproperty) with canonical property names, not localized Explorer column names. Images use `System.Photo.DateTaken`; MP4 and MOV use `System.Media.DateEncoded` as a candidate against filename dates. Audio uses the filename rule. Do not run a separate IPTC lookup, look up or invoke ExifTool, or require a third-party module. Reject this value off Windows and stop before scanning if the Shell reader cannot initialize.
 - **`Filename`:** Use filename dates for every selected file. Do not initialize either reader or check its dependencies.
@@ -77,11 +76,9 @@ On later runs, preserve existing names and numbers. Recognize only terminal suff
 - If the clean file is gone, keep the existing alternate and duplicate names. After matching existing alternates, assign the free clean name to the largest remaining unmatched group. If a duplicate's representative is missing, reserve the duplicate's existing name without promoting it. Never renumber existing files.
 - Check every assigned name against existing entries and the whole batch, including other collision groups. Treat generated suffixes as reserved naming patterns; preview any ambiguity before applying. The same inputs and options must produce no changes on a repeat run.
 
-### Apply-time safety and delivery
+### Apply-time safety
 
-Recheck each destination immediately before finalizing it and use a rename operation that refuses to overwrite. A preflight or recheck alone does not guarantee that a destination stays free. If a destination appears, stop and report the path. Restore entries still at temporary names where possible; completed renames stay in place.
-
-Implement and verify default rejection first. Add suffix allocation and later-arrival behavior as a second stage.
+The command rechecks each destination immediately before finalizing it and uses a rename operation that refuses to overwrite. If a destination appears, the command stops and reports the path. It attempts to restore files still at temporary names; completed renames stay in place.
 
 ## Set up ExifTool on Windows 10
 
@@ -121,9 +118,9 @@ You only need this setup for the default ExifTool source on Windows 10. Skip it 
 
    If the full path worked in step 3 but the command isn't found here, check the new user PATH entry and restart the app that launched the shell.
 
-## Regression test plan
+## Regression checks
 
-These are acceptance cases for implementation, not test results. Use isolated temporary directories and non-sensitive image fixtures with independently verified metadata. Keep deterministic selection and error-path tests runnable without ExifTool or the Windows Shell by substituting the metadata reader. Run the real-reader tests separately and report any skipped coverage.
+Use isolated temporary directories and non-sensitive fixtures. The regression suite exercises date selection and error paths without requiring ExifTool or Windows Shell. Run the real-media checks separately. See the [validation record](#validation-record) for the checks that have run.
 
 ### Date selection and filename output
 
@@ -136,7 +133,7 @@ These are acceptance cases for implementation, not test results. Use isolated te
 
 ### Real metadata readers and image formats
 
-- **ExifTool:** Test real JPEG and TIFF files with and without capture metadata. Check a genuine iPhone `.heic` file against a known Date Taken value and use a second HEIC fixture without a usable capture date to exercise the fallback. Verify that the extension stays intact and compare file hashes before and after the rename. ExifTool HEIC support is an acceptance check, not a claim that the script already supports it.
+- **ExifTool:** Test real JPEG and TIFF files with and without capture metadata. Check a genuine iPhone `.heic` file against a known capture timestamp and use a second HEIC fixture without a usable capture date to exercise the fallback. Verify that the extension stays intact and compare file hashes before and after the rename.
 - **ExifTool video and audio:** Test real MP4 and MOV files with both QuickTime tags, with only `CreateDate`, and with zero or epoch values. Cover a UTC timestamp, a re-encoded file whose later embedded date still wins, a full M4A timestamp, and an MP3 with a year-only tag that must use the filename.
 - **Windows Shell:** On Windows 10 without ExifTool on PATH, verify that `-MetadataSource WindowsShell` reads Date Taken from JPEG or TIFF and DateEncoded from real MP4 and MOV fixtures. Include a known encoded timestamp, a missing property, and a UTC-versus-local case that verifies the script preserves the fields Shell actually reports. Check HEIC separately; do not claim Shell-mode HEIC support if Windows does not expose its capture date. Verify that Shell mode never invokes ExifTool even when present.
 - **Preflight failures:** Missing ExifTool in default mode, failed Shell initialization, invalid `-MetadataSource` values, and `WindowsShell` off Windows must stop before scanning or renaming. A reader error must stop before any batch mutation; a successful read with no usable metadata must use the normal fallback. `-MetadataSource Filename` must work without either reader and must not attempt to initialize one.
@@ -148,7 +145,7 @@ These are acceptance cases for implementation, not test results. Use isolated te
 - **Suffix allocation:** Verify size ordering, ordinal ties, identical copies, distinct alternates, separate duplicate numbering for two alternate groups, and reservation of occupied suffixes. Check that filenames and content are unchanged in preview and that a second run is a no-op.
 - **Later arrivals:** Test matching and distinct arrivals, an arrival larger than the clean file, and a missing clean file or representative. Existing files must not be renamed or renumbered. Verify that declining a confirmation does not change other planned targets.
 - **Apply and recovery:** Create a destination after preflight and verify that it is not overwritten. Inject failures during staging and finalization; completed renames stay in place, staged files are restored where possible, and a blocked restoration reports the affected path.
-- Run the PowerShell regression suites and `git diff --check` after implementation. Record the tested OS, PowerShell edition and version, available metadata readers, and separate HEIC results for ExifTool and Windows Shell.
+- After changes, run the PowerShell regression suites and `git diff --check`. Record the OS, PowerShell edition and version, metadata readers tested, and separate HEIC results for ExifTool and Windows Shell.
 
 An eight-digit identifier can still look like a valid date. Inspect the preview before applying changes, especially on mixed document collections.
 

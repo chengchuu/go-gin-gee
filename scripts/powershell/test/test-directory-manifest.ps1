@@ -120,6 +120,12 @@ try {
     if ((Invoke-Check Verify 0 $unfiltered -Strict) -notmatch 'excludedFiles=0') {
       throw 'Verification did not replay the baseline opt-out.'
     }
+    $originalCommonContent = [IO.File]::ReadAllText($excluded)
+    [IO.File]::WriteAllText($excluded, 'different common file contents')
+    if ((Invoke-Check Verify 1 $unfiltered -Strict) -notmatch 'missing=1 unexpected=1 .*excludedFiles=0') {
+      throw 'Verification ignored changes to a common file recorded in an unfiltered baseline.'
+    }
+    [IO.File]::WriteAllText($excluded, $originalCommonContent)
 
     # Fail if the scoped scan attempts to hash either excluded file.
     function Get-FileHash($Algorithm, $InputStream) {

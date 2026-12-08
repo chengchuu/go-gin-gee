@@ -204,7 +204,7 @@ All 10 PowerShell utilities apply [default directory exclusions](#exclude-direct
 
 Each utility reports elapsed time, for example `Elapsed: 420 ms` or `Elapsed: 2 min 14 s`. This includes preview, no-op, and failed runs after the script starts, plus time spent waiting for confirmation. The line is a console message, not a PowerShell pipeline result. Parameter-binding failures and forced termination can prevent it from appearing.
 
-Supply switches by name, without a value. Video numbering only processes immediate files; asset copying uses an explicit path list. To move a selected date to the front of a filename, see [Prefix files with their dates](#prefix-files-with-their-dates).
+Supply switches by name to turn them on. To opt out of the default common-file filter in Windows PowerShell 5.1, call the script directly from a PowerShell session with `-SkipCommonFiles:$false`, as shown below; do not pass an explicit switch value through `powershell.exe -File`. Video numbering only processes immediate files; asset copying uses an explicit path list. To move a selected date to the front of a filename, see [Prefix files with their dates](#prefix-files-with-their-dates).
 
 Case conversion and text replacement check for collisions before making changes, including in previews. `-WhatIf` shows one original-to-final operation per item without renaming anything. `-Confirm` asks once per logical rename; declined items are not renamed.
 

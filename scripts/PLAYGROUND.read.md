@@ -4,6 +4,10 @@ Use the [CLI reference](./README.md) to build a command. Use this playground to 
 
 After a successful run, append a case under a heading that names the goal and link it in the table of contents. Include the situation, OS and shell, command you ran, and result you observed. Redact credentials and private paths. If you ran only a preview, record what it showed, not what an actual run would change.
 
+For new PowerShell runs, [directory exclusions](./README.md#exclude-directory-names) are on by default in all 10 utilities. Use `-NoDefaultExclusions` to disable the built-in directory list. File renamers and new manifests also [skip common filenames](./README.md#skip-common-files) by default. To include those files, call the script from a PowerShell session with `-SkipCommonFiles:$false`. Manifest verification uses the directory and filename exclusions saved in the baseline, even if it was created before the defaults changed.
+
+The current utilities print an `Elapsed:` line after previews, no-op runs, and ordinary failures or successful runs. The recorded commands and output below reflect the versions used for those runs.
+
 <!-- omit from toc -->
 ## Table of contents
 
@@ -336,7 +340,7 @@ The successful strict verification confirms that all in-scope baseline file cont
 - The current manifest uses schema version 4.
 - Scanning is always recursive.
 - The default directory exclusion policy applies automatically.
-- `-SkipCommonFiles` excludes common filenames using exact, case-insensitive matching at every scanned depth.
+- Manifest creation now skips common filenames by default using exact, case-insensitive matching at every scanned depth. The recorded command passes `-SkipCommonFiles` explicitly.
 - Excluded files and directory subtrees are not hashed or included in `totalSizeBytes`.
 - Verification matches files by SHA-256 hash and byte size, counting identical content copies.
 - File paths, filenames, and modification timestamps are informational.

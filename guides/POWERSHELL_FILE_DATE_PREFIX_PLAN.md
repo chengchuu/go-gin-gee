@@ -152,7 +152,32 @@ An eight-digit identifier can still look like a valid date. Inspect the preview 
 
 ### Run the real-media check
 
-Put `exiftool` on PATH. Use the `t/images` directory from the [ExifTool 13.50 source archive](https://github.com/exiftool/exiftool/tree/13.50), the [MDN flower MP4](https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4), and the [GPS-redacted iPhone HEIC sample](https://managingwp.github.io/heic-ios18-fix/samples/). The check copies the fixtures to a temporary directory before adding test metadata or renaming files, then compares every file's SHA-256 before and after the rename.
+Put `exiftool` on PATH and download these fixtures:
+
+- [ExifTool 13.50 source ZIP](https://github.com/exiftool/exiftool/archive/refs/tags/13.50.zip). Extract it and use its `t/images` directory. The Windows executable ZIP does not contain these fixtures.
+- [MDN's `flower.mp4`](https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4).
+- [`failure_magick.HEIC`](https://raw.githubusercontent.com/managingwp/heic-ios18-fix/main/samples/failure_magick.HEIC), a [GPS-redacted iPhone sample](https://managingwp.github.io/heic-ios18-fix/samples/) with an expected capture prefix of `20240616_060233`.
+
+The check copies the fixtures to a temporary directory before adding test metadata or renaming files, then compares every file's SHA-256 before and after the rename.
+
+**Windows 10, Windows PowerShell 5.1:** Run from the repository root. This example assumes you extracted the source ZIP and saved both media files in `Downloads`. Adjust the paths if you used a different location.
+
+```powershell
+$fixtures = Join-Path $env:USERPROFILE 'Downloads'
+
+powershell.exe -NoProfile -ExecutionPolicy Bypass `
+  -File '.\scripts\powershell\test\check-file-date-exiftool.ps1' `
+  -SamplesPath (Join-Path $fixtures 'exiftool-13.50\t\images') `
+  -Mp4Path (Join-Path $fixtures 'flower.mp4') `
+  -IPhoneHeicPath (Join-Path $fixtures 'failure_magick.HEIC') `
+  -IPhoneCapturePrefix '20240616_060233'
+
+$LASTEXITCODE
+```
+
+On success, the script reports that all file hashes were preserved and `$LASTEXITCODE` prints `0`. This checks ExifTool, not Windows Shell metadata reads.
+
+**macOS, PowerShell 7:** Run from the repository root, replacing the example paths with your fixture locations.
 
 ```powershell
 pwsh -NoProfile -File ./scripts/powershell/test/check-file-date-exiftool.ps1 `

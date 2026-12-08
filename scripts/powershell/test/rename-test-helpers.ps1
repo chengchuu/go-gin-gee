@@ -216,16 +216,20 @@ function Assert-RenameFailure {
 }
 
 function Assert-RenameConfirmation {
-  param([string[]]$Arguments, [string[]]$FinalNames)
+  param([string[]]$Arguments, [string]$Directory, [string[]]$ExpectedNames)
 
   $engine = (Get-Process -Id $PID).Path
   $output = @("n", "y" | & $engine -NoProfile -File @Arguments -Confirm)
-  $operations = @($output | Where-Object { $_ -like '*Rename to *' })
-  if ($LASTEXITCODE -ne 0 -or $operations.Count -ne 2 -or
-      $operations[0] -cnotlike "*Rename to $($FinalNames[0])*" -or
-      $operations[1] -cnotlike "*Rename to $($FinalNames[1])*" -or
-      ($output -join ' ') -match '__tmp_' -or
-      ($output -join ' ') -notlike '*Task Complete! Renamed 1 file*') {
-    throw "Unexpected confirmation output: $($output -join ' ')"
+  if ($LASTEXITCODE -ne 0) {
+    throw "Confirmation run exited with status ${LASTEXITCODE}: $($output -join ' ')"
+  }
+  # Windows PowerShell can display prompts without capturing them in $output.
+  if (!($output -match '^Task Complete! Renamed 1 file\(s\)(?:\.| to )')) {
+    throw "Expected exactly one reported rename: $($output -join ' ')"
+  }
+  [string[]]$names = @(Get-ChildItem -LiteralPath $Directory -Force | ForEach-Object Name)
+  $expected = [System.Collections.Generic.HashSet[string]]::new($ExpectedNames, [StringComparer]::Ordinal)
+  if ($names.Count -ne $ExpectedNames.Count -or !$expected.SetEquals($names)) {
+    throw "Expected entries [$($ExpectedNames -join ', ')], found [$($names -join ', ')]."
   }
 }

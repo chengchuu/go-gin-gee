@@ -174,14 +174,8 @@ try {
   if (@(Get-ChildItem -LiteralPath $previewRoot.FullName -Force).Count -ne $original.Count) {
     throw "Preview changed the fixture directory contents."
   }
-  Assert-RenameConfirmation -Arguments @($scriptPath, "-Path", $previewRoot.FullName) -FinalNames $final
-  Assert-DirectoryHasName $previewRoot.FullName $original[0]
-  Assert-DirectoryHasName $previewRoot.FullName $final[1]
-  Assert-DirectoryDoesNotHaveName $previewRoot.FullName $original[1]
-  Assert-DirectoryDoesNotHaveName $previewRoot.FullName $final[0]
-  if (@(Get-ChildItem -LiteralPath $previewRoot.FullName -Force).Count -ne 2) {
-    throw "Confirmation left unexpected fixture entries."
-  }
+  Assert-RenameConfirmation -Arguments @($scriptPath, "-Path", $previewRoot.FullName) `
+    -Directory $previewRoot.FullName -ExpectedNames @($original[0], $final[1])
   Write-Host ("Case-insensitive fixture lookup: {0}" -f (Test-Path -LiteralPath (Join-Path $previewRoot.FullName $final[0])))
 
   $collisionRoot = New-Item -ItemType Directory -Path (Join-Path $testRoot "collision")

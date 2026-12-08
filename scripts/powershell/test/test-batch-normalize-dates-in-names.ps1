@@ -228,9 +228,8 @@ try {
     foreach ($name in $original) { New-Item -ItemType File -Path (Join-Path $fixture.FullName $name) | Out-Null }
     if ($scenario -eq "confirm") {
       Assert-RenamePreview -Arguments @($scriptPath, "-Path", $fixture.FullName) -OriginalNames $original -FinalNames $final
-      Assert-RenameConfirmation -Arguments @($scriptPath, "-Path", $fixture.FullName) -FinalNames $final
-      Assert-DirectoryHasName $fixture.FullName $original[0]
-      Assert-DirectoryHasName $fixture.FullName $final[1]
+      Assert-RenameConfirmation -Arguments @($scriptPath, "-Path", $fixture.FullName) `
+        -Directory $fixture.FullName -ExpectedNames @($original[0], $final[1])
     } else {
       $expected = if ($scenario -eq "restore") { $final[0] } else { $final[0]; $original[1] }
       Assert-RenameFailure -Directory $fixture.FullName -Original $original -Final $final -Expected $expected `

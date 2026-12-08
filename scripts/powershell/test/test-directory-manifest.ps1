@@ -23,7 +23,9 @@ try {
   $null = Invoke-Check Create 2
   [IO.File]::Delete($manifest)
   $nested = [IO.Directory]::CreateDirectory((Join-Path $root 'album'))
-  $asset = Join-Path $nested.FullName "a[1] $([char]0xe9).jpg"
+  # Keep the source ASCII so Windows PowerShell 5.1 reads the fixture correctly.
+  $accentedName = "a[1] $([char]0x00E9).jpg"
+  $asset = Join-Path $nested.FullName $accentedName
   [IO.File]::WriteAllText($asset, 'abc')
   foreach ($name in 'Keys','Values','Count','.hidden') {
     [IO.File]::WriteAllText((Join-Path $root $name), '')
@@ -49,7 +51,7 @@ try {
     throw 'Expected five bytes across nested and hidden files'
   }
   $paths = $doc.files.path -join '|'
-  if ($paths -cne "./.hidden|./Count|./Keys|./Values|./album/a[1] $([char]0xe9).jpg" -or
+  if (![string]::Equals($paths, "./.hidden|./Count|./Keys|./Values|./album/$accentedName", [StringComparison]::Ordinal) -or
       $doc.version -ne 4 -or $doc.excludeFileNames -isnot [array] -or $doc.excludeFileNames.Count -ne 0 -or
       $doc.files[-1].fullPath -cne $asset -or
       $doc.files[-1].sizeBytes -ne 3 -or $doc.files[-1].sha256 -ine 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') {
@@ -60,7 +62,7 @@ try {
   [IO.Directory]::Move($root, $moved)
   $root = $moved
   $asset = Join-Path $root 'renamed.jpg'
-  [IO.File]::Move((Join-Path $root "album/a[1] $([char]0xe9).jpg"), $asset)
+  [IO.File]::Move((Join-Path $root "album/$accentedName"), $asset)
   [IO.File]::Move((Join-Path $root 'Count'), (Join-Path $root 'New'))
   [IO.File]::SetLastWriteTimeUtc($asset, [datetime]::UtcNow.AddDays(-1))
   if ((Invoke-Check Verify 0 -Strict) -notmatch 'missing=0 unexpected=0') { throw 'Rename, move or timestamp change failed' }
@@ -158,11 +160,27 @@ try {
   # Change a file after it has been read but before the post-hash check.
   function Get-FileHash($Algorithm,$InputStream) {
     $hash = Microsoft.PowerShell.Utility\Get-FileHash -Algorithm $Algorithm -InputStream $InputStream
-    if ($InputStream.Name -eq $asset) { [IO.File]::SetLastWriteTimeUtc($asset, [datetime]::UtcNow.AddDays(-2)) }
+    if ($InputStream.Name -eq $asset) {
+      # OpenRead does not share writes on Windows. Release it after hashing.
+      $InputStream.Dispose()
+      [IO.File]::SetLastWriteTimeUtc($asset, $mtime.AddDays(-1))
+    }
     return $hash
   }
   $failed = Join-Path $fixture.FullName 'incomplete.json'
-  $null = Invoke-Check Create 2 $failed
+  $stderr = [Console]::Error
+  $diagnostics = [IO.StringWriter]::new()
+  try {
+    [Console]::SetError($diagnostics)
+    $null = Invoke-Check Create 2 $failed
+    $message = $diagnostics.ToString().Trim()
+    if ($message -cne 'Manifest operation incomplete: File changed during scan: ./renamed.jpg') {
+      throw "Expected the post-hash file-change diagnostic, got: $message"
+    }
+  } finally {
+    [Console]::SetError($stderr)
+    $diagnostics.Dispose()
+  }
   if (Test-Path -LiteralPath $failed) { throw 'Incomplete baseline was published' }
   Write-Host 'Directory manifest regressions passed.'
 } finally { Remove-Item -LiteralPath $fixture.FullName -Recurse -Force }

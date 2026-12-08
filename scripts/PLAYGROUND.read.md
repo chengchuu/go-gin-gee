@@ -7,6 +7,12 @@ After a successful run, append a case under a heading that names the goal and li
 <!-- omit from toc -->
 ## Table of contents
 
+- [Normalize dates and Unix timestamps in image filenames](#normalize-dates-and-unix-timestamps-in-image-filenames)
+  - [Set the target directory and manifest path](#set-the-target-directory-and-manifest-path)
+  - [Normalize image filename dates](#normalize-image-filename-dates)
+  - [Verify file integrity against the existing manifest](#verify-file-integrity-against-the-existing-manifest)
+  - [Date normalization results](#date-normalization-results)
+  - [Date normalization notes](#date-normalization-notes)
 - [Create and strictly verify a content-based directory manifest](#create-and-strictly-verify-a-content-based-directory-manifest)
   - [Set the paths](#set-the-paths)
   - [Create the manifest](#create-the-manifest)
@@ -47,6 +53,174 @@ After a successful run, append a case under a heading that names the goal and li
 - [Find empty directory trees](#find-empty-directory-trees)
 - [Restore assets from an access-log path list](#restore-assets-from-an-access-log-path-list)
 - [Save a deployed site's link report](#save-a-deployed-sites-link-report)
+
+## Normalize dates and Unix timestamps in image filenames
+
+Use Windows PowerShell on Windows 10 to normalize calendar dates and Unix millisecond timestamps in image filenames recursively, then verify file integrity against an existing content-based directory manifest.
+
+The following operations were successfully completed on December 8, 2026:
+
+- Normalize supported calendar date formats to `YYYYMMDD`.
+- Convert eligible 13-digit Unix millisecond timestamps to UTC `YYYYMMDD_HHMMSS`.
+- Process image files recursively.
+- Preserve original file extensions and directory names.
+- Leave non-image files unchanged.
+- Respect the default directory and common filename exclusion policies.
+- Verify file contents and copy counts against the existing manifest using `-Strict`.
+
+Environment:
+
+- OS: Windows 10
+- Architecture: x64
+- CPU: AMD Ryzen 7 1700X
+- Shell: Windows PowerShell
+
+Run the commands from the repository root.
+
+### Set the target directory and manifest path
+
+```powershell
+$path = "C:\Example\Images"
+$manifestPath = "C:\Example\Manifests\Images-20261208-214440.manifest.json"
+```
+
+The manifest must already exist and contain a valid version 4 baseline created before filename normalization.
+
+Reuse the original manifest rather than creating a new one after renaming.
+
+### Normalize image filename dates
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-normalize-dates-in-names.ps1 `
+    -Path $path `
+    -TargetType File `
+    -FileType Image `
+    -ConvertUnixMilliseconds `
+    -SkipCommonFiles `
+    -Recurse `
+    -WhatIf
+```
+
+Review the proposed transformations before applying them.
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-normalize-dates-in-names.ps1 `
+    -Path $path `
+    -TargetType File `
+    -FileType Image `
+    -ConvertUnixMilliseconds `
+    -SkipCommonFiles `
+    -Recurse
+```
+
+Observed execution output:
+
+```text
+Task Complete! Renamed 207 file(s).
+Elapsed: 4.4 s
+```
+
+Example transformations using anonymized or synthetic filenames:
+
+| Before | After |
+|:-------|:------|
+| `2022_10_27_201509.jpg` | `20221027_201509.jpg` |
+| `SAMPLE_1682870037150.jpg` | `SAMPLE_20230430_155357.jpg` |
+| `SAMPLE_1683191319138.jpg` | `SAMPLE_20230504_090839.jpg` |
+| `SAMPLE_2023_07_17_20_50_50.MP4_20231208_224012.702.jpg` | `SAMPLE_20230717_20_50_50.MP4_20231208_224012.702.jpg` |
+| `2020_08_12_015512_2020_08_12_A_2020_08_12_B.jpg` | `20200812_015512_20200812_A_20200812_B.jpg` |
+| `25_0714.PNG` | `20250714.PNG` |
+| `2025_0714.jpg` | `20250714.jpg` |
+| `202507_14.jpg` | `20250714.jpg` |
+| `1682870037150.mp3` | Unchanged |
+
+### Verify file integrity against the existing manifest
+
+After filename normalization, verify the directory against the original manifest:
+
+```powershell
+./scripts/powershell/directory-manifest.ps1 `
+    -Mode Verify `
+    -Path $path `
+    -ManifestPath $manifestPath `
+    -Strict
+
+$LASTEXITCODE
+```
+
+Actual verification output:
+
+```text
+Summary: files=3416 missing=0 unexpected=0 skipped=0 excludedDirectories=2 excludedFiles=8
+OK: all baseline file content copies are present.
+Elapsed: 2 min 25 s
+0
+```
+
+Verification automatically reuses the directory and filename exclusions recorded in the manifest. There is no need to repeat `-SkipCommonFiles`.
+
+Strict verification confirms that all baseline content copies remain present and that no unexpected content copies exist within the scanned scope.
+
+### Date normalization results
+
+Both filename normalization and strict content-based integrity verification completed successfully.
+
+| Metric                     |        Result |
+|:---------------------------|--------------:|
+| Image files renamed        |           207 |
+| Normalization elapsed time |         4.4 s |
+| Files verified             |          3416 |
+| Missing copies             |             0 |
+| Unexpected copies          |             0 |
+| Skipped items              |             0 |
+| Excluded directories       |             2 |
+| Excluded files             |             8 |
+| Verification elapsed time  | 2 min 25 s    |
+| Verification exit code     |             0 |
+
+The successful verification confirms that filename normalization preserved all in-scope file contents and copy counts.
+
+No new manifest was required.
+
+### Date normalization notes
+
+- `-TargetType File` limits processing to files and is the default target type.
+- `-FileType Image` selects supported image extensions case-insensitively.
+- Media type selection uses the final file extension rather than intermediate periods or embedded extensions in the filename.
+- `-Recurse` includes files in non-excluded subdirectories.
+- `-WhatIf` previews changes without renaming files.
+- `-SkipCommonFiles` is enabled by default and is specified explicitly for clarity.
+- The default directory exclusion policy protects excluded subtrees automatically.
+- The script preserves the original file extension, including its period and case.
+- Leading `YY-MMDD` and `YY_MMDD` dates normalize to `YYYYMMDD`.
+- Supported four-digit-year date formats include `YYYY_MM_DD`, `YYYY_MMDD`, and `YYYYMM_DD`.
+- Multiple eligible calendar date occurrences in a filename can be normalized in a single execution.
+- Invalid calendar dates remain unchanged with a warning.
+- `-ConvertUnixMilliseconds` converts runs of exactly 13 consecutive ASCII digits to UTC `YYYYMMDD_HHMMSS`.
+- Milliseconds are discarded during Unix timestamp conversion.
+- Unix timestamps from the current UTC day or later remain unchanged with a warning.
+- A 13-digit numeric identifier may resemble a Unix timestamp. Review the preview carefully.
+- Different Unix timestamps within the same second may produce identical destination names.
+- Hyphen-separated four-digit-year dates such as `YYYY-MM-DD` are not supported by the implementation used in this case.
+- Date normalization does not remove redundant date tokens or move a selected date to the beginning of a filename.
+- Use `batch-prefix-file-dates.ps1` for date prefixing and redundant date token removal.
+- Destination collisions must be resolved before applying changes.
+- Stop after any unexpected result before proceeding to the next operation.
+- Completed renames are not automatically rolled back after a runtime failure.
+- The existing version 4 manifest matches files by SHA-256 hash and byte size, counting identical content copies.
+- Filename changes and directory reorganizations within the scanned scope do not cause strict verification to fail when file contents and copy counts remain unchanged.
+- Verification is read-only and does not repair files.
+- Excluded files, excluded directory contents, empty directories, and file permissions are outside content verification.
+- Preserve the original manifest for subsequent integrity verification.
+- See [Normalize dates in names](./README.md#normalize-dates-in-names), [Skip common files](./README.md#skip-common-files), [Exclude directory names](./README.md#exclude-directory-names), and [Create or verify a directory manifest](./README.md#create-or-verify-a-directory-manifest).
+
+The original preview, normalization, and strict verification commands were confirmed successful. Private paths, filename prefixes, and selected example filenames have been replaced with generic examples.
+
+The execution counts, elapsed times, verification output, and verification exit code are preserved from the actual run. Synthetic examples illustrate supported transformations but were not independently executed.
 
 ## Create and strictly verify a content-based directory manifest
 

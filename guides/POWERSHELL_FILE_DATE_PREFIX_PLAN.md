@@ -103,7 +103,13 @@ You only need this setup for the default ExifTool source on Windows 10. Skip it 
    rundll32.exe sysdm.cpl,EditEnvironmentVariables
    ```
 
-   In **Environment Variables**, select **Path** under **User variables**, then select **Edit** > **New**. Add the full path to the folder that contains `exiftool.exe`, not the executable itself. Leave existing entries intact and select **OK** to save and close the dialogs. This changes only your [user environment](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_environment_variables#use-the-system-control-panel).
+   In **Environment Variables**, select **Path** under **User variables**, then select **Edit** > **New**. Paste the folder path into the new row. For example, if you used the location from step 2 and your Windows username is `Alex`, paste:
+
+   ```text
+   C:\Users\Alex\AppData\Local\Programs\ExifTool
+   ```
+
+   Use your actual folder path. In File Explorer, open the folder that contains `exiftool.exe` and copy the path from the address bar. Do not include `exiftool.exe` at the end. Leave existing entries intact and select **OK** to save and close the dialogs. This changes only your [user environment](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_environment_variables#use-the-system-control-panel).
 5. Close the terminal and open a new Windows PowerShell window. Confirm that it finds the expected executable:
 
    ```powershell

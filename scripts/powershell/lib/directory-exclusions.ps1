@@ -33,7 +33,7 @@ function Assert-IncludedDirectory($Directory, $Exclusions) {
   }
 }
 
-function Get-IncludedRenameItems($Root, $Exclusions, $TargetType, [bool]$Recursive) {
+function Get-IncludedRenameItems($Root, $Exclusions, $TargetType, [bool]$Recursive, [switch]$RequireLiteralDirectories) {
   $pending = [Collections.Generic.Stack[string]]::new()
   $pending.Push($Root)
   while ($pending.Count) {
@@ -42,6 +42,9 @@ function Get-IncludedRenameItems($Root, $Exclusions, $TargetType, [bool]$Recursi
         if ($Exclusions.Contains($item.Name)) { continue }
         if ($TargetType -eq 'Directory') { $item }
         if ($Recursive -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+          if ($RequireLiteralDirectories -and [IO.Path]::DirectorySeparatorChar -eq '/' -and $item.Name.Contains('\')) {
+            throw "PowerShell treats a backslash in this directory name as a path separator: '$($item.FullName)'."
+          }
           $pending.Push($item.FullName)
         }
       } elseif ($TargetType -eq 'File') { $item }

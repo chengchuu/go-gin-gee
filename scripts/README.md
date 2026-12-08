@@ -54,7 +54,7 @@ See the [TypeScript setup and input formats](./typescript/README.md) for install
 
 Run these commands in PowerShell. Use `pwsh` for PowerShell 7 or `powershell.exe` for Windows PowerShell. The [playground](./PLAYGROUND.read.md) includes Windows 10 command lines. From outside a PowerShell session, invoke the script with `pwsh -NoProfile -File` or, on Windows 10, `powershell.exe -NoProfile -File`, followed by the script path and its arguments.
 
-All nine utilities protect [excluded directory names](#exclude-directory-names) by default. When copying the tools elsewhere, keep their `lib` directory alongside them.
+The utilities protect [excluded directory names](#exclude-directory-names) by default. When copying the tools elsewhere, keep their `lib` directory alongside them.
 
 For case conversion, text replacement, date formatting, prefix padding, and both cleanup tools, `-Path` is a required directory and `-Recurse` is optional (off by default). Supply switches by name, without a value. Video numbering only processes immediate files; asset copying uses an explicit path list.
 
@@ -73,6 +73,7 @@ If a rename fails, the batch stops and attempts to restore items still at tempor
   - Leading `YY-MMDD` and `YY_MMDD` keep their existing behavior. `-Century` is an integer base added to the two-digit year (default `2000`).
   - `YYYY_MM_DD`, `YYYY_MMDD`, and `YYYYMM_DD` normalize to `YYYYMMDD` anywhere in a filename stem or directory name. The date can touch letters but cannot be part of a longer digit run. For example, `A2025_07_14_B.MD` becomes `A20250714_B.MD`. Invalid calendar dates are left unchanged with a warning. File extensions are preserved.
   - Add `-ConvertUnixMilliseconds` to convert runs of exactly 13 ASCII digits to UTC `YYYYMMDD_HHMMSS`, dropping milliseconds. Only timestamps strictly before the start of the current UTC day qualify; today's and future timestamps are left unchanged with a warning. For example, `A_1796630061100_B.md` becomes `A_20261207_075421_B.md` when run after December 7, 2026 UTC. Preview first: a 13-digit ID can look like a timestamp, and timestamps in the same second can produce the same destination name.
+- **Prefix files with their dates:** Use [the date prefix command](#prefix-files-with-their-dates) to move the selected capture or filename date to the front and remove other valid date tokens from the name.
 - **Pad numeric prefixes:** `./scripts/powershell/batch-pad-numeric-filename-prefixes.ps1 -Path "<directory>" -Separator S -Length 3 -WhatIf` previews changes such as `1S_A.mp3` to `001S_A.mp3`. Operates on files only and checks for conflicting targets before renaming.
   - Required: `-Separator` is nonempty literal text (case-sensitive); `-Length` is the desired minimum width, a positive integer. `-PadChar` defaults to `0` and must be one filename-safe character. Only ASCII digits before the first separator qualify; existing longer prefixes are not shortened. No `-TargetType` parameter.
 - **Find empty directories:** `./scripts/powershell/batch-remove-empty-directories.ps1 -Path "<directory>"` lists candidates without deleting them. Add `-Recurse -IncludeEmptySubtrees` to include parents that become empty. Only `-IncludePlaceholderFiles` permits removing `.gitkeep` and `.DS_Store`; only `-Delete` enables deletion. The root is preserved.
@@ -83,6 +84,31 @@ If a rename fails, the batch stops and attempts to restore items still at tempor
   - The entire list is checked before copying. An existing destination file blocks the batch unless you explicitly add `-Force` (including for previews). Both endpoints must be regular files when present; Unix pipes and devices are rejected, even in previews. `-Force` cannot overwrite a listed source through a different spelling of its path, or override directory, link, or traversal conflicts. Keep the trees stable while copying. Remove `-WhatIf` to create child directories and copy files; runtime failures do not undo completed copies.
 - **Number video files:** `./scripts/powershell/batch-number-video-files.ps1 -Path "<directory>" -WhatIf` previews immediate video files numbered from `VID0001` by modification time then name, preserving extension case. It selects mp4, mov, mkv, avi, wmv, flv, webm, m4v, mpeg, mpg, 3gp, and ts. No recursion.
   - Video numbering and date formatting ask once per logical rename with `-Confirm`. Numbering can reuse a name another approved file will vacate. If a declined rename blocks an approved target, nothing moves. On failure both scripts attempt to restore still-staged items and report paths they cannot restore; finalized renames are not rolled back.
+
+### Prefix files with their dates
+
+`batch-prefix-file-dates.ps1` renames files without changing their contents or metadata. It keeps the final extension, prefixes the winning date, and removes every valid `YYYYMMDD` or `YYYYMMDD_HHMMSS` token from the original stem. Invalid dates stay in the name and produce a warning. Preview first: an eight-digit identifier can look like a date.
+
+```powershell
+./scripts/powershell/batch-prefix-file-dates.ps1 -Path "./Photos" -FileType Image -Recurse -WhatIf
+./scripts/powershell/batch-prefix-file-dates.ps1 -Path "./Notes" -MetadataSource Filename -Separator '-' -WhatIf
+```
+
+| Option | Behavior |
+| --- | --- |
+| `-Path <directory>` | Required. Scans immediate files. Add `-Recurse` to scan subdirectories. Hidden files, links, and special files are not rename candidates. On macOS and Linux, the command rejects directory names containing literal backslashes because PowerShell resolves them as path separators. |
+| `-FileType All\|Video\|Image\|Audio` | Defaults to `All`. Filters by [original extension](#filter-files-by-media-type) before reading metadata. |
+| `-MetadataSource ExifTool\|WindowsShell\|Filename` | Defaults to `ExifTool`. See the reader rules below. |
+| `-Separator '_'\|'-'` | Defaults to `_`. Separates the prefix from the remaining stem, not the date from the time. If prefixing would create an ambiguous date token, the command stops; try `'-'`. |
+| `-OnCollision Stop\|SuffixBySize` | Defaults to `Stop`. `SuffixBySize` keeps the largest distinct group at the free clean name, numbers other distinct versions `_ALT_01`, and numbers identical copies `_DUP_01` per representative. It reuses eligible existing representatives without renumbering them. |
+| `-ExcludeNames <string[]>`, `-NoDefaultExclusions` | Control [directory exclusions](#exclude-directory-names). |
+| `-WhatIf`, `-Confirm` | Preview old and new names and the winning metadata tag or `filename`, or ask before each rename. Declining does not renumber the remaining targets. |
+
+- **`ExifTool`:** Requires `exiftool` on PATH before scanning. See the [Windows 10 setup](../guides/POWERSHELL_FILE_DATE_PREFIX_PLAN.md#set-up-exiftool-on-windows-10). JPEG, TIFF, HEIC, and HEIF use EXIF `DateTimeOriginal` first; without it, IPTC Date Created competes with dates in the filename. MP4 and MOV use `QuickTime:CreationDate` first, then `QuickTime:CreateDate`; M4A uses `QuickTime:CreateDate` only. Valid priority timestamps win even if the filename is earlier.
+- **`WindowsShell`:** Requires Windows, not ExifTool. Image Date Taken wins when available; MP4 and MOV DateEncoded competes with filename dates. HEIC metadata availability depends on whether Windows exposes Date Taken for the file. Audio uses filename dates.
+- **`Filename`:** Reads only names and requires neither reader. Where metadata and filenames compete, the earliest date wins; on the same day, the earliest timestamp wins over a date without a time. The command preserves the clock fields the reader reports and does not convert them to UTC or infer a time zone.
+
+Remove `-WhatIf` to apply. A missing dependency, metadata read failure, or unresolved collision stops the batch before any rename. Files cannot overwrite existing targets or use another moving file's current name. The destination filesystem must support exclusive renames; the command does not fall back to overwriting operations. Keep the directory stable during the operation. The command attempts to restore still-staged files after an apply failure; completed renames stay in place.
 
 ### Create or verify a directory manifest
 
@@ -132,9 +158,11 @@ Get-ChildItem -LiteralPath '.\scripts\powershell\test' -Filter 'test-*.ps1' -Fil
 
 Each suite runs in a separate process. `-ExecutionPolicy Bypass` applies only to that process; it does not change the machine's execution policy. If PowerShell 7 is installed on Windows, replace `powershell.exe` with `pwsh`. On macOS or Linux, use `pwsh -NoProfile -File ./scripts/powershell/test/test-directory-manifest.ps1`.
 
+The date-prefix regression suite (`test-batch-prefix-file-dates.ps1`) does not require a metadata reader. Run the optional [real-media ExifTool check](../guides/POWERSHELL_FILE_DATE_PREFIX_PLAN.md#run-the-real-media-check) separately.
+
 ### Filter files by media type
 
-Case conversion, text replacement, date normalization, and numeric prefix padding accept `-FileType All|Video|Image|Audio`. The default, `All`, also considers non-media files. Presets match the original extension case-insensitively, without inspecting file contents. Directory mode ignores the preset.
+Case conversion, text replacement, date normalization, date prefixing, and numeric prefix padding accept `-FileType All|Video|Image|Audio`. The default, `All`, also considers non-media files. Presets match the original extension case-insensitively, without inspecting file contents. Directory mode ignores the preset.
 
 - **Video:** mp4, mov, mkv, avi, wmv, flv, webm, m4v, mpeg, mpg, 3gp, ts, m2ts, mts, ogv.
 - **Image:** jpg, jpeg, png, gif, webp, bmp, tif, tiff, heic, heif, svg, avif.

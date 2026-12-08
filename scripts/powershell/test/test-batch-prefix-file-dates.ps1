@@ -1,0 +1,314 @@
+$ErrorActionPreference = 'Stop'
+$base = Split-Path -Parent $PSScriptRoot
+$subject = Join-Path $base 'batch-prefix-file-dates.ps1'
+. (Join-Path $base 'lib/file-date-names.ps1')
+. (Join-Path $base 'lib/file-date-metadata.ps1')
+. (Join-Path $base 'lib/rename-helpers.ps1')
+. (Join-Path $PSScriptRoot 'rename-test-helpers.ps1')
+$root = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N'))))
+$win = [IO.Path]::DirectorySeparatorChar -eq '\'
+
+function Assert-Equal($Actual, $Expected) {
+  if (![string]::Equals([string]$Actual, [string]$Expected, [StringComparison]::Ordinal)) {
+    throw "Expected [$Expected], got [$Actual]."
+  }
+}
+
+function New-Case([string]$Name, $Files) {
+  $directory = [IO.Directory]::CreateDirectory((Join-Path $root.FullName $Name)).FullName
+  foreach ($pair in $Files.GetEnumerator()) {
+    $file = Join-Path $directory $pair.Key
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file))
+    [IO.File]::WriteAllText($file, $pair.Value)
+  }
+  return $directory
+}
+
+function Assert-DirectoryHasName([string]$Path, [string]$Name) {
+  $found = Get-ChildItem -LiteralPath $Path -Force | Where-Object { [string]::Equals($_.Name, $Name, [StringComparison]::Ordinal) }
+  if (!$found) { throw "Expected '$Name' in '$Path'." }
+}
+
+function Assert-Contents([string]$Directory, $Files) {
+  foreach ($pair in $Files.GetEnumerator()) {
+    $file = Join-Path $Directory $pair.Key
+    Assert-DirectoryHasName ([IO.Path]::GetDirectoryName($file)) ([IO.Path]::GetFileName($file))
+    Assert-Equal ([IO.File]::ReadAllText($file)) $pair.Value
+  }
+  Assert-Equal @(Get-ChildItem -LiteralPath $Directory -Recurse -Force -File).Count $Files.Count
+}
+
+function Assert-Winner([string]$InputName, $Metadata, [string]$Name, [string]$Source) {
+  $item = [IO.FileInfo]::new((Join-Path $root.FullName $InputName))
+  $result = Get-DatePrefixedName $item $Metadata '_'
+  Assert-Equal $result.Name $Name
+  Assert-Equal $result.Source $Source
+}
+
+function Test-RenameRecovery([string]$Scenario) {
+  $folder = New-Case $Scenario @{'a.md'='a'; 'b.md'='b'; 'c.md'='c'}
+  $plan = foreach ($item in (Get-ChildItem -LiteralPath $folder | Sort-Object Name)) {
+    $name = "new-$($item.Name)"
+    [pscustomobject]@{ Item=$item; ParentPath=$folder; NewName=$name; TargetPath=Join-Path $folder $name; TempPath=$null }
+  }
+  $move = (Get-Command Invoke-RenameStep).ScriptBlock
+  function Invoke-RenameStep($Entry, [string]$Source, [string]$Destination, [switch]$NoOverwrite) {
+    if ($Scenario -eq 'stage-failure' -and $Source -eq $plan[1].Item.FullName) { throw 'Injected staging failure.' }
+    if ($Destination -eq 'new-b.md') {
+      [IO.File]::WriteAllText($Entry.TargetPath, 'late destination')
+      if ($Scenario -eq 'restore-blocker') { [IO.File]::WriteAllText($Entry.Item.FullName, 'late restore blocker') }
+    }
+    & $move -Entry $Entry -Source $Source -Destination $Destination -NoOverwrite:$NoOverwrite
+  }
+  $failure = if ($Scenario -eq 'stage-failure') { '*Injected staging failure*' } else { '*Destination already exists*new-b.md*' }
+  $messages = @(Assert-ExclusionError { Invoke-ApprovedRenamePlan -Entries $plan -TemporaryPrefix '__tmp_test_' -NoOverwrite } $failure 3>&1) -join "`n"
+  if ($Scenario -eq 'stage-failure') {
+    Assert-Contents $folder @{'a.md'='a'; 'b.md'='b'; 'c.md'='c'}
+  } elseif ($Scenario -eq 'restore-blocker') {
+    if ($messages -notmatch 'Could not restore.*__tmp_test_' -or $messages -notmatch 'b.md') { throw "Missing recovery paths: $messages" }
+    $expected = @{'new-a.md'='a'; 'new-b.md'='late destination'; 'b.md'='late restore blocker'; 'c.md'='c'}
+    $expected[[IO.Path]::GetFileName($plan[1].TempPath)] = 'b'
+    Assert-Contents $folder $expected
+  } else {
+    Assert-Contents $folder @{'new-a.md'='a'; 'new-b.md'='late destination'; 'b.md'='b'; 'c.md'='c'}
+  }
+}
+
+try {
+  $capture = [pscustomobject]@{'ExifIFD:DateTimeOriginal'='2026:08:01 01:02:03.456+09:00'; 'IPTC:DateCreated'='2026:07:01'}
+  Assert-Winner 'trip_20260601.jpg' (Convert-ExifToolFileMetadata $capture 'Image') '20260801_010203_trip.jpg' 'EXIF:DateTimeOriginal'
+  $capture.'ExifIFD:DateTimeOriginal' = '0000:00:00 00:00:00'
+  Assert-Winner 'trip_20260802_20260704_20260803.JPG' (Convert-ExifToolFileMetadata $capture 'Image') '20260701_trip.JPG' 'IPTC:DateCreated'
+  Assert-Winner 'trip_20260601.jpg' (Convert-ExifToolFileMetadata $capture 'Image') '20260601_trip.jpg' 'filename'
+  $capture.'IPTC:DateCreated' = '2026:07'
+  Assert-Winner 'trip_20260802.jpg' (Convert-ExifToolFileMetadata $capture 'Image') '20260802_trip.jpg' 'filename'
+  $iptc = [pscustomobject]@{'IPTC:DateCreated'='2026:07:01'; 'IPTC:TimeCreated'='04:05:06+02:00'}
+  Assert-Winner 'trip_20260701.jpg' (Convert-ExifToolFileMetadata $iptc 'Image') '20260701_040506_trip.jpg' 'IPTC:DateCreated'
+  $quickTime = [pscustomobject]@{'Keys:CreationDate'='2026:08:02 07:20:30-04:00'; 'QuickTime:CreateDate'='2026:08:01 12:00:00'}
+  Assert-Winner 'trip_20260601.mp4' (Convert-ExifToolFileMetadata $quickTime 'Video') '20260802_072030_trip.mp4' 'QuickTime:CreationDate'
+  Assert-Winner 'trip_20260601.m4a' (Convert-ExifToolFileMetadata $quickTime 'Audio') '20260801_120000_trip.m4a' 'QuickTime:CreateDate'
+  $quickTime.'Keys:CreationDate' = '2026:08:02'
+  $quickTime.'QuickTime:CreateDate' = '1904:01:01 00:00:00'
+  Assert-Winner 'trip_20260601.mov' (Convert-ExifToolFileMetadata $quickTime 'Video') '20260601_trip.mov' 'filename'
+  $encoded = Convert-WindowsShellFileDate ([datetime]::new(2026, 8, 1, 1, 2, 3, [DateTimeKind]::Utc).AddMilliseconds(42)) 'System.Media.DateEncoded'
+  Assert-Winner 'trip_20260802.mp4' $encoded '20260801_010203_trip.mp4' 'System.Media.DateEncoded'
+  Assert-Winner 'trip_20260702.mp4' $encoded '20260702_trip.mp4' 'filename'
+  Assert-Winner 'trip_20260802.mp4' (Convert-WindowsShellFileDate '' 'System.Media.DateEncoded') '20260802_trip.mp4' 'filename'
+
+  $decomposed = 'cafe' + [char]0x0301
+  $supplementaryLetter = [char]::ConvertFromUtf32(0x10400)
+  Assert-Winner "${decomposed}20260802menu.md" $null "20260802_${decomposed}_menu.md" 'filename'
+  Assert-Winner "${supplementaryLetter}20260802${supplementaryLetter}.md" $null "20260802_${supplementaryLetter}_${supplementaryLetter}.md" 'filename'
+  $arabicDigit = [char]0x0662
+  $supplementaryDigit = [char]::ConvertFromUtf32(0x1D7CF)
+  Assert-Winner "id_${arabicDigit}20260802.md" $null '' ''
+  Assert-Winner "id_20260802${supplementaryDigit}.md" $null '' ''
+
+  $photoPath = Join-Path $root.FullName 'synthetic.jpg'
+  $videoPath = Join-Path $root.FullName 'synthetic.mov'
+  $records = @(@{SourceFile=$videoPath; 'QuickTime:CreateDate'='2026:08:01 01:02:03'}, @{SourceFile=$photoPath}) |
+    ConvertTo-Json -Compress
+  $byPath = ConvertFrom-ExifToolFileDates $records @($photoPath, $videoPath)
+  Assert-Equal $byPath[$videoPath].'QuickTime:CreateDate' '2026:08:01 01:02:03'
+  Assert-Equal $byPath[$photoPath].SourceFile $photoPath
+  Assert-ExclusionError { ConvertFrom-ExifToolFileDates $records @((Join-Path $root.FullName 'missing.jpg')) } '*no metadata result*'
+  $warning = @{SourceFile=$photoPath; 'ExifTool:Warning'='JPEG format error'} | ConvertTo-Json -Compress
+  Assert-ExclusionError { ConvertFrom-ExifToolFileDates $warning @($photoPath) } '*metadata read failed*JPEG format error*'
+
+  $inputFiles = @{
+    'project_20260702_topic_20260802.MD'='one'; '20240229_220101_a_20240229_b_20240229_010101.txt'='two'
+    '20260101.txt'='date-only'; 'bad_20250229_20260801_250000.md'='invalid'
+    'ref_1202608021.md'='id'; 'word+20260101!name.md'='punctuation'; 'a20260102b.md'='joined'
+    'q_20240229_20240229_240000.md'='invalid-clock-left'
+  }
+  $folder = New-Case 'selection' $inputFiles
+  $engine = (Get-Process -Id $PID).Path
+  $preview = (& $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -WhatIf) -join "`n"
+  if ($LASTEXITCODE -ne 0 -or $preview -notmatch 'Would rename 5 file' -or
+      $preview -notmatch "Rename to '20260702_project_topic.MD' \[filename\]" -or $preview -notmatch 'Invalid date') {
+    throw "Unexpected preview: $preview"
+  }
+  Assert-Contents $folder $inputFiles
+  & $subject -Path $folder -MetadataSource Filename
+  Assert-Contents $folder @{
+    '20260702_project_topic.MD'='one'; '20240229_010101_a_b.txt'='two'; '20260101.txt'='date-only'
+    'bad_20250229_20260801_250000.md'='invalid'; 'ref_1202608021.md'='id'; '20260101_word+!name.md'='punctuation'
+    '20260102_a_b.md'='joined'; '20240229_q_20240229_240000.md'='invalid-clock-left'
+  }
+  $preview = (& $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -WhatIf) -join "`n"
+  if ($LASTEXITCODE -ne 0 -or $preview -notmatch 'Would rename 0 file') { throw "Not idempotent: $preview" }
+  $dash = New-Case 'separator' @{'20240229_010203_a.md'='clock'; 'x_20260601.md'='date'}
+  & $subject -Path $dash -MetadataSource Filename -Separator '-'
+  Assert-Contents $dash @{'20240229_010203-a.md'='clock'; '20260601-x.md'='date'}
+
+  $mixed = @{
+    'photo_20260802.HEIC'='image'; 'movie_20260802.MP4'='video'; 'audio_20260802.MP3'='audio'
+    'doc_20260802.md'='doc'; 'sub/sub_20260802.png'='sub'; '.git/keep_20260802.jpg'='excluded'; 'hold/cover_20260802.jpg'='excluded'
+  }
+  $folder = New-Case 'media' $mixed
+  & $subject -Path $folder -MetadataSource Filename -FileType Image -Recurse -ExcludeNames hold
+  & $subject -Path $folder -MetadataSource Filename -FileType Video
+  & $subject -Path $folder -MetadataSource Filename -FileType Audio
+  Assert-Contents $folder @{
+    '20260802_photo.HEIC'='image'; '20260802_movie.MP4'='video'; '20260802_audio.MP3'='audio'
+    'doc_20260802.md'='doc'; 'sub/20260802_sub.png'='sub'; '.git/keep_20260802.jpg'='excluded'; 'hold/cover_20260802.jpg'='excluded'
+  }
+  & $subject -Path $folder -MetadataSource Filename -FileType All
+  Assert-DirectoryHasName $folder '20260802_doc.md'
+  Assert-ExclusionError { & $subject -Path $folder -FileType Bad } '*FileType*'
+  Assert-ExclusionError { & $subject -Path $folder -MetadataSource Bad } '*MetadataSource*'
+  if (!$win) { Assert-ExclusionError { & $subject -Path $folder -MetadataSource WindowsShell } '*requires Windows*' }
+  $savedPath = $env:PATH
+  try {
+    $env:PATH = $folder
+    Assert-ExclusionError { & $subject -Path (Join-Path $folder 'absent') } '*ExifTool is not on PATH*'
+    & $subject -Path $folder -MetadataSource Filename
+  } finally { $env:PATH = $savedPath }
+
+  $inputFiles = @{
+    'one_20260802.md'='same'; '20260802one.md'='same'; 'two_20260802.md'='diff'; '20260802two.md'='DIFF'
+    'sub/one_20260802.md'='different folder'; 'block_20260802.md'='one'; 'hidden_20260802.md'='two'; '20260802_hidden.md'='hidden'
+  }
+  $folder = New-Case 'collisions' $inputFiles
+  $null = [IO.Directory]::CreateDirectory((Join-Path $folder '20260802_block.md'))
+  $hidden = Get-Item -LiteralPath (Join-Path $folder '20260802_hidden.md')
+  if ($win) { $hidden.Attributes = $hidden.Attributes -bor [IO.FileAttributes]::Hidden }
+  $report = & {
+    $ErrorActionPreference = 'Continue'
+    @(& $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -Recurse -WhatIf 2>&1) -join "`n"
+  }
+  if ($LASTEXITCODE -eq 0 -or $report -notmatch 'Identical content' -or $report -notmatch 'Distinct content groups: 2' -or
+      $report -notmatch 'Blocker: .*20260802_block.md' -or $report -notmatch '20260802_hidden.md') { throw "Incomplete collision report: $report" }
+  Assert-Contents $folder $inputFiles
+  Assert-ExclusionError { & $subject -Path $folder -MetadataSource Filename -OnCollision SuffixBySize } '*ineligible occupant*'
+
+  if (!$win) {
+    $folder = New-Case 'link' @{'link_20260802.md'='candidate'}
+    $link = Join-Path $folder '20260802_link.md'
+    $null = [IO.File]::CreateSymbolicLink($link, (Join-Path $folder 'dangling'))
+    Assert-ExclusionError { & $subject -Path $folder -MetadataSource Filename -OnCollision SuffixBySize } '*ineligible occupant*'
+    Assert-DirectoryHasName $folder '20260802_link.md'
+    Assert-Equal ([IO.File]::ReadAllText((Join-Path $folder 'link_20260802.md'))) 'candidate'
+
+    $folder = New-Case 'ambiguous-directory' @{'top_20260802.md'='top'}
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::Combine($folder, 'dir\child'))
+    Assert-ExclusionError { & $subject -Path $folder -MetadataSource Filename -Recurse } '*backslash in this directory name*'
+    Assert-DirectoryHasName $folder 'top_20260802.md'
+  }
+
+  # Both source spellings point at the same destination only on insensitive filesystems.
+  $case = New-Case 'case' @{'clip_20260802.md'='one'; '20260802Clip.md'='two'}
+  if (Test-Path -LiteralPath (Join-Path $case 'CLIP_20260802.md')) {
+    Assert-ExclusionError { & $subject -Path $case -MetadataSource Filename } '*collision detected*'
+  } else {
+    & $subject -Path $case -MetadataSource Filename
+    $caseNames = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    $caseNames['20260802_clip.md'] = 'one'
+    $caseNames['20260802_Clip.md'] = 'two'
+    Assert-Contents $case $caseNames
+
+    $case = New-Case 'case-with-opposite-directories' @{'clip_20260802.md'='one'; 'Clip-20260802.md'='two'}
+    $null = [IO.Directory]::CreateDirectory((Join-Path $case 'Clip_20260802.md'))
+    $null = [IO.Directory]::CreateDirectory((Join-Path $case 'clip-20260802.md'))
+    & $subject -Path $case -MetadataSource Filename
+    Assert-Contents $case $caseNames
+  }
+  if ($IsMacOS -and ([IO.DriveInfo]::new($root.FullName)).DriveFormat -eq 'apfs') {
+    $sharpS = [char]0x00DF
+    $foldedInputs = @{ "stra${sharpS}e_20260802.md"='one'; '20260802-strasse.md'='two'; 'probe-ss.md'='probe' }
+    $case = New-Case 'apfs-case-folding' $foldedInputs
+    if ([IO.File]::Exists((Join-Path $case "probe-${sharpS}.md"))) {
+      Assert-ExclusionError { & $subject -Path $case -MetadataSource Filename } '*collision detected*'
+      Assert-Contents $case $foldedInputs
+    } else {
+      & $subject -Path $case -MetadataSource Filename
+      Assert-Contents $case @{ "20260802_stra${sharpS}e.md"='one'; '20260802_strasse.md'='two'; 'probe-ss.md'='probe' }
+    }
+    # Canonically equivalent spellings can fold differently without normalization first.
+    $greek = ([string][char]0x1F88 + [char]0x0301).Normalize()
+    $greekDecomposed = $greek.Normalize([Text.NormalizationForm]::FormD)
+    $foldedInputs = @{ "${greek}_20260802.md"='one'; "20260802-${greekDecomposed}.md"='two' }
+    $case = New-Case 'apfs-normalization' $foldedInputs
+    Assert-ExclusionError { & $subject -Path $case -MetadataSource Filename } '*collision detected*'
+    Assert-Contents $case $foldedInputs
+  }
+  $chain = New-Case 'chain' @{'20260802_title.md'='stable only with no metadata'; 'title_20260802.md'='other'}
+  # A moving source must not count as a vacancy, even when opting into suffixes.
+  . (Join-Path $base 'lib/file-date-collisions.ps1')
+  $directories = @{$chain = New-DateDirectoryIndex $chain}
+  $plans = foreach ($item in (Get-ChildItem -LiteralPath $chain)) {
+    $new = if ($item.Name -eq '20260802_title.md') { '20260801_title.md' } else { '20260802_title.md' }
+    [pscustomobject]@{ Item=$item; ParentPath=$chain; NewName=$new; TargetPath=Join-Path $chain $new; Source='filename'; Hash=$null }
+  }
+  Assert-ExclusionError { Set-DateCollisionSuffixes $plans $directories @{} } '*ineligible occupant*'
+
+  $folder = New-Case 'suffix' @{
+    '20260802-topic.md'='biggest'; 'topic_20260802.md'='aa'; '20260802topic.md'='aa'; 'topic-20260802.md'='bb'
+    'topic20260802.md'='bb'; '20260802_topic_ALT_01.md'='reserved'; '20260802_topic_ALT_02_DUP_01.md'='orphan'
+  }
+  & $subject -Path $folder -MetadataSource Filename -OnCollision SuffixBySize
+  $expected = @{
+    '20260802_topic.md'='biggest'; '20260802_topic_ALT_01.md'='reserved'; '20260802_topic_ALT_02.md'='aa'
+    '20260802_topic_ALT_02_DUP_01.md'='orphan'; '20260802_topic_ALT_02_DUP_02.md'='aa'
+    '20260802_topic_ALT_03.md'='bb'; '20260802_topic_ALT_03_DUP_01.md'='bb'
+  }
+  Assert-Contents $folder $expected
+  [IO.File]::WriteAllText((Join-Path $folder 'topic_20260802.md'), 'aa')
+  [IO.File]::WriteAllText((Join-Path $folder 'topic-20260802.md'), 'larger than clean')
+  & $subject -Path $folder -MetadataSource Filename -OnCollision SuffixBySize
+  $expected['20260802_topic_ALT_02_DUP_03.md'] = 'aa'
+  $expected['20260802_topic_ALT_04.md'] = 'larger than clean'
+  Assert-Contents $folder $expected
+  [IO.File]::Delete((Join-Path $folder '20260802_topic.md'))
+  [IO.File]::Delete((Join-Path $folder '20260802_topic_ALT_02.md'))
+  $expected.Remove('20260802_topic_ALT_02.md')
+  [IO.File]::WriteAllText((Join-Path $folder 'topic_20260802.md'), 'aa')
+  [IO.File]::WriteAllText((Join-Path $folder 'topic-20260802.md'), 'bb')
+  & $subject -Path $folder -MetadataSource Filename -OnCollision SuffixBySize
+  $expected['20260802_topic.md'] = 'aa'
+  $expected['20260802_topic_ALT_03_DUP_02.md'] = 'bb'
+  Assert-Contents $folder $expected
+  $preview = (& $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -OnCollision SuffixBySize -WhatIf) -join "`n"
+  if ($LASTEXITCODE -ne 0 -or $preview -notmatch 'Would rename 0 file') { throw "Suffixes are not idempotent: $preview" }
+
+  $folder = New-Case 'one-content-group' @{'20260802-topic.md'='same'; 'topic_20260802.md'='same'}
+  & $subject -Path $folder -MetadataSource Filename -OnCollision SuffixBySize
+  Assert-Contents $folder @{'20260802_topic.md'='same'; '20260802_topic_DUP_01.md'='same'}
+
+  foreach ($separator in '_', '-') {
+    $folder = New-Case "suffix-like-body-$separator" @{'_ALT_01_20260802.md'='same'; '_ALT_01-20260802.md'='same'}
+    $stem = "20260802${separator}_ALT_01"
+    $expected = @{ "$stem.md"='same'; "${stem}_DUP_01.md"='same' }
+    & $subject -Path $folder -MetadataSource Filename -OnCollision SuffixBySize -Separator $separator
+    Assert-Contents $folder $expected
+    & $subject -Path $folder -MetadataSource Filename -OnCollision SuffixBySize -Separator $separator
+    Assert-Contents $folder $expected
+    [IO.File]::WriteAllText((Join-Path $folder '_ALT_01_20260802.md'), 'same')
+    & $subject -Path $folder -MetadataSource Filename -OnCollision SuffixBySize -Separator $separator
+    $expected["${stem}_DUP_02.md"] = 'same'
+    Assert-Contents $folder $expected
+  }
+  $reservedText = @{'ALT_01_20260802.md'='one'; 'other_20260802.md'='two'}
+  $folder = New-Case 'reserved-output' $reservedText
+  Assert-ExclusionError { & $subject -Path $folder -MetadataSource Filename -OnCollision SuffixBySize } '*would look like a generated collision name*'
+  Assert-Contents $folder $reservedText
+  $folder = New-Case 'date-looks-like-suffix-number' @{'orphan_ALT_20260802.md'='one'}
+  & $subject -Path $folder -MetadataSource Filename -OnCollision SuffixBySize
+  Assert-Contents $folder @{'20260802_orphan_ALT.md'='one'}
+
+  $folder = New-Case 'confirm' @{'20260802-topic.md'='largest'; 'topic_20260802.md'='small'}
+  'n', 'y' | & $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -OnCollision SuffixBySize -Confirm
+  if ($LASTEXITCODE -ne 0) { throw 'Confirmation run failed.' }
+  Assert-Contents $folder @{'20260802-topic.md'='largest'; '20260802_topic_ALT_01.md'='small'}
+  foreach ($scenario in 'stage-failure', 'late-target', 'restore-blocker') { Test-RenameRecovery $scenario }
+
+  $folder = New-Case 'exclusive' @{'file.md'='source'; 'existing.md'='target'}
+  # Exercise the underlying operation directly, with no pre-check to mask an overwrite.
+  $refused = $false
+  try { Move-FileExclusively (Join-Path $folder 'file.md') (Join-Path $folder 'existing.md') }
+  catch [System.Management.Automation.MethodInvocationException] { $refused = $true }
+  if (!$refused) { throw 'Exclusive rename accepted an existing target.' }
+  Assert-Contents $folder @{'file.md'='source'; 'existing.md'='target'}
+
+  Write-Host 'Date prefix regression tests passed.'
+} finally { $root.Delete($true) }

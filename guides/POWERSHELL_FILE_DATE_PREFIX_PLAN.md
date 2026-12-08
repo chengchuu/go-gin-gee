@@ -136,3 +136,21 @@ These are acceptance cases for implementation, not test results. Use isolated te
 - Run the PowerShell regression suites and `git diff --check` after implementation. Record the tested OS, PowerShell edition and version, available metadata readers, and separate HEIC results for ExifTool and Windows Shell.
 
 An eight-digit identifier can still look like a valid date. Inspect the preview before applying changes, especially on mixed document collections.
+
+### Run the real-media check
+
+Put `exiftool` on PATH. Use the `t/images` directory from the [ExifTool 13.50 source archive](https://github.com/exiftool/exiftool/tree/13.50), the [MDN flower MP4](https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4), and the [GPS-redacted iPhone HEIC sample](https://managingwp.github.io/heic-ios18-fix/samples/). The check copies the fixtures to a temporary directory before adding test metadata or renaming files, then compares every file's SHA-256 before and after the rename.
+
+```powershell
+pwsh -NoProfile -File ./scripts/powershell/test/check-file-date-exiftool.ps1 `
+  -SamplesPath '<exiftool-source>/t/images' -Mp4Path '<fixtures>/flower.mp4' `
+  -IPhoneHeicPath '<fixtures>/failure_magick.HEIC' -IPhoneCapturePrefix 20240616_060233
+```
+
+On Windows 10, preview a separate set of fixtures with `powershell.exe -NoProfile -File .\scripts\powershell\batch-prefix-file-dates.ps1 -Path '<fixtures>' -MetadataSource WindowsShell -WhatIf`. Compare the winning source and clock fields with the canonical Shell properties on that machine. Test a HEIC separately; the ExifTool result does not establish Windows Shell support.
+
+### Validation record
+
+- **macOS 12.7.6 (Intel), PowerShell 7.4.18:** All 11 PowerShell regression suites passed. The focused date-prefix suite passed on both case-insensitive and case-sensitive APFS and covers previews, confirmation without renumbering, collisions, late destinations, and restoration.
+- **ExifTool 13.50 on macOS:** The real-media check passed for 17 files, including the iPhone HEIC with capture metadata and a HEIC without it. All file hashes matched after renaming. A malformed JPEG stopped the unfiltered batch before any rename.
+- **Not run:** Native Windows 10 Shell property reads, Windows PowerShell 5.1, and Linux apply behavior. Windows Shell support for HEIC remains unverified.

@@ -1,18 +1,65 @@
-function Invoke-RenameStep {
-  param($Entry, [string]$Source, [string]$Destination)
+function Test-RenameDestinationExists([string]$Path) {
+  try { $null = [IO.File]::GetAttributes($Path); return $true }
+  catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return $false }
+}
 
+function Move-FileExclusively([string]$Source, [string]$Destination) {
+  if ([IO.Path]::DirectorySeparatorChar -eq '\') {
+    [IO.File]::Move($Source, $Destination)
+    return
+  }
+  if (!$IsMacOS -and !$IsLinux) { throw 'Exclusive renames require Windows, macOS, or Linux.' }
+  # .NET's Unix File.Move can call overwriting rename after a separate existence check.
+  if (!('GeeScripts.ExclusiveRename' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
+namespace GeeScripts {
+    public static class ExclusiveRename {
+        private const int AtCurrentDirectory = -100;
+        private const uint MacRenameExclusive = 4;
+        private const uint LinuxRenameNoReplace = 1;
+
+        [DllImport("libSystem.B.dylib", EntryPoint = "renamex_np", SetLastError = true)]
+        private static extern int RenameMac(string source, string destination, uint flags);
+
+        [DllImport("libc", EntryPoint = "renameat2", SetLastError = true)]
+        private static extern int RenameLinux(int sourceDirectory, string source,
+            int destinationDirectory, string destination, uint flags);
+
+        public static void Move(string source, string destination, bool macOS) {
+            int result = macOS ? RenameMac(source, destination, MacRenameExclusive)
+                : RenameLinux(AtCurrentDirectory, source, AtCurrentDirectory, destination, LinuxRenameNoReplace);
+            if (result != 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+        }
+    }
+}
+'@
+  }
+  [GeeScripts.ExclusiveRename]::Move($Source, $Destination, $IsMacOS)
+}
+
+function Invoke-RenameStep {
+  param($Entry, [string]$Source, [string]$Destination, [switch]$NoOverwrite)
+
+  $destinationPath = [IO.Path]::Combine($Entry.ParentPath, $Destination)
   try {
-    Rename-Item -LiteralPath $Source -NewName $Destination -ErrorAction Stop -Confirm:$false -WhatIf:$false
+    if ($NoOverwrite) {
+      if (Test-RenameDestinationExists $destinationPath) { throw "Destination already exists: '$destinationPath'." }
+      Move-FileExclusively $Source $destinationPath
+    } else {
+      Rename-Item -LiteralPath $Source -NewName $Destination -ErrorAction Stop -Confirm:$false -WhatIf:$false
+    }
   } catch {
-    $destinationPath = Join-Path $Entry.ParentPath $Destination
     throw "Rename failed: '$Source' -> '$destinationPath' (original: '$($Entry.Item.FullName)', final: '$($Entry.TargetPath)'). $($_.Exception.Message)"
   }
 }
 
 function Complete-PlannedRename {
-  param($Entry)
+  param($Entry, [switch]$NoOverwrite)
 
-  Invoke-RenameStep -Entry $Entry -Source $Entry.TempPath -Destination $Entry.NewName
+  Invoke-RenameStep -Entry $Entry -Source $Entry.TempPath -Destination $Entry.NewName -NoOverwrite:$NoOverwrite
   $Entry.TempPath = $null
   Write-Host ("Renamed: {0} -> {1}" -f $Entry.Item.Name, $Entry.NewName)
 }
@@ -21,7 +68,8 @@ function Invoke-ApprovedRenamePlan {
   param(
     [object[]]$Entries,
     [string]$TemporaryPrefix,
-    [switch]$FinalizeEach
+    [switch]$FinalizeEach,
+    [switch]$NoOverwrite
   )
 
   # The caller supplies the approved order. Directories finish individually
@@ -32,18 +80,18 @@ function Invoke-ApprovedRenamePlan {
         $tempName = '{0}{1}.tmp' -f $TemporaryPrefix, [guid]::NewGuid().ToString('N')
         $tempPath = Join-Path $entry.ParentPath $tempName
       } while (Test-Path -LiteralPath $tempPath)
-      Invoke-RenameStep -Entry $entry -Source $entry.Item.FullName -Destination $tempName
+      Invoke-RenameStep -Entry $entry -Source $entry.Item.FullName -Destination $tempName -NoOverwrite:$NoOverwrite
       $entry.TempPath = $tempPath
-      if ($FinalizeEach) { Complete-PlannedRename -Entry $entry }
+      if ($FinalizeEach) { Complete-PlannedRename -Entry $entry -NoOverwrite:$NoOverwrite }
     }
     if (!$FinalizeEach) {
-      foreach ($entry in $Entries) { Complete-PlannedRename -Entry $entry }
+      foreach ($entry in $Entries) { Complete-PlannedRename -Entry $entry -NoOverwrite:$NoOverwrite }
     }
   } catch {
     foreach ($entry in $Entries) {
       if ($null -eq $entry.TempPath) { continue }
       try {
-        Invoke-RenameStep -Entry $entry -Source $entry.TempPath -Destination $entry.Item.Name
+        Invoke-RenameStep -Entry $entry -Source $entry.TempPath -Destination $entry.Item.Name -NoOverwrite:$NoOverwrite
       } catch {
         Write-Warning "Could not restore temporary item: $($_.Exception.Message)" -WarningAction Continue
       }

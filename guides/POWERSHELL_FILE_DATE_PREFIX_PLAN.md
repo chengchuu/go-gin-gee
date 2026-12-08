@@ -103,7 +103,9 @@ You only need this setup for the default ExifTool source on Windows 10. Skip it 
    rundll32.exe sysdm.cpl,EditEnvironmentVariables
    ```
 
-   In **Environment Variables**, select **Path** under **User variables**, then select **Edit** > **New**. Paste the folder path into the new row. For example, if you used the location from step 2 and your Windows username is `Alex`, paste:
+   In **Environment Variables**, select the existing **Path** row under **User variables** and select **Edit**. In the Path editor that opens, select **New**. Do not select **New** in the main **Environment Variables** window; that creates a separate variable.
+
+   Paste the folder path into the new row. For example, if you used the location from step 2 and your Windows username is `Alex`, paste:
 
    ```text
    C:\Users\Alex\AppData\Local\Programs\ExifTool
@@ -191,5 +193,6 @@ On Windows 10, preview a separate set of fixtures with `powershell.exe -NoProfil
 
 - **macOS 12.7.6 (Intel), PowerShell 7.4.18:** All 11 PowerShell regression suites passed. The focused date-prefix suite passed on both case-insensitive and case-sensitive APFS and covers previews, confirmation without renumbering, collisions, late destinations, and restoration.
 - **ExifTool 13.50 on macOS:** The real-media check passed for 17 files, including the iPhone HEIC with capture metadata and a HEIC without it. All file hashes matched after renaming. A malformed JPEG stopped the unfiltered batch before any rename.
-- **Windows 10, Windows PowerShell 5.1:** All 11 PowerShell regression suites passed. This run did not include the ExifTool integration check or metadata reads from real files through Windows Shell.
-- **Not run:** Linux apply behavior. Windows Shell support for HEIC remains unverified.
+- **Windows 10, Windows PowerShell 5.1:** All 11 PowerShell regression suites passed.
+- **ExifTool 13.66 on Windows 10, Windows PowerShell 5.1:** The separate real-media check passed for all 16 files, with SHA-256 hashes preserved. ExifTool emitted a nonfatal filename encoding warning while preparing `café_20260802.jpg`; the rename preserved the accented filename.
+- **Not run:** Real-media metadata reads through Windows Shell and Linux apply behavior. Windows Shell support for HEIC remains unverified.

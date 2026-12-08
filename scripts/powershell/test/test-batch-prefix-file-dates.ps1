@@ -198,14 +198,24 @@ try {
       $expectedLabels["20260801${separator}NAM${separator}$body.md"] = $body
     }
     $folder = New-Case "labels-$separator" $inputs
-    $preview = (& $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -DateSourceLabel -Separator $separator -WhatIf) -join "`n"
-    if ($LASTEXITCODE -ne 0 -or $preview -notmatch "Rename to '20260801${separator}NAM.md' \[filename\]" -or
-        $preview -notmatch 'Would rename 8 file') { throw "Unexpected label preview: $preview" }
+    # Windows PowerShell 5.1 can misinterpret a bare '-' passed through -File.
+    $quotedScript = $subject.Replace("'", "''")
+    $quotedFolder = $folder.Replace("'", "''")
+    $command = "& '$quotedScript' -Path '$quotedFolder' -MetadataSource Filename -DateSourceLabel -Separator '$separator' -WhatIf"
+    $preview = (& $engine -NoProfile -Command $command) -join "`n"
+    $previewExitCode = $LASTEXITCODE
+    if ($previewExitCode -ne 0 -or $preview -notmatch "Rename to '20260801${separator}NAM.md' \[filename\]" -or
+        $preview -notmatch 'Would rename 8 file') {
+      throw "Unexpected label preview for separator '$separator' (child exit code ${previewExitCode}): $preview"
+    }
     Assert-Contents $folder $inputs
     & $subject -Path $folder -MetadataSource Filename -DateSourceLabel -Separator $separator
     Assert-Contents $folder $expectedLabels
-    $preview = (& $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -DateSourceLabel -Separator $separator -WhatIf) -join "`n"
-    if ($LASTEXITCODE -ne 0 -or $preview -notmatch 'Would rename 0 file') { throw "Labels are not idempotent: $preview" }
+    $preview = (& $engine -NoProfile -Command $command) -join "`n"
+    $previewExitCode = $LASTEXITCODE
+    if ($previewExitCode -ne 0 -or $preview -notmatch 'Would rename 0 file') {
+      throw "Unexpected repeat preview for separator '$separator' (child exit code ${previewExitCode}): $preview"
+    }
   }
 
   $folder = New-Case 'labeled-collisions' @{

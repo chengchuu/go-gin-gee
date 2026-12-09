@@ -4,6 +4,8 @@ param(
   [Parameter(Mandatory)][string]$Path,
   [switch]$Recurse,
   [string[]]$ExcludeNames,
+  [string[]]$IncludeText,
+  [string[]]$ExcludeText,
   [switch]$NoDefaultExclusions,
   [switch]$SkipCommonFiles = $true,
   [ValidateSet('All', 'Video', 'Image', 'Audio')][string]$FileType = 'All',
@@ -23,10 +25,12 @@ try {
   . (Join-Path $PSScriptRoot 'lib/file-date-names.ps1')
   . (Join-Path $PSScriptRoot 'lib/file-date-metadata.ps1')
   . (Join-Path $PSScriptRoot 'lib/file-date-collisions.ps1')
+  . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
 
   $ErrorActionPreference = 'Stop'
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
   $suffixBySize = $OnCollision -eq 'SuffixBySize'
+  $filenameFilter = New-FilenameTextFilter $PSBoundParameters
   $shellReader = $null
 
   try {
@@ -52,6 +56,7 @@ try {
     $extensions = Get-MediaExtensions -FileType $FileType
     $items = @(Get-IncludedRenameItems $root.FullName $exclusions 'File' $Recurse -RequireLiteralDirectories | Where-Object {
       (!$SkipCommonFiles -or !$commonFileNames.Contains($_.Name)) -and
+      (Test-FilenameTextFilter $filenameFilter $_.Name) -and
       (Test-RegularDateFile $_) -and ($FileType -eq 'All' -or $extensions -icontains $_.Extension.TrimStart('.'))
     })
     [string[]]$paths = @($items | ForEach-Object { $_.FullName })

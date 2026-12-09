@@ -208,6 +208,8 @@ Each utility reports elapsed time, for example `Elapsed: 420 ms` or `Elapsed: 2 
 
 Supply switches by name to turn them on. To opt out of the default common-file filter in Windows PowerShell 5.1, call the script directly from a PowerShell session with `-SkipCommonFiles:$false`, as shown below; do not pass an explicit switch value through `powershell.exe -File`. Video numbering only processes immediate files; asset copying uses an explicit path list. To move a selected date to the front of a filename, see [Prefix files with their dates](#prefix-files-with-their-dates).
 
+Utilities that scan filenames support `-IncludeText` and `-ExcludeText`. Values are literal, case-insensitive substrings of the filename stem; the final extension is ignored. Repeat a value or pass a native string array for OR matching. Exclusions take precedence. For directory candidates, the directory name is matched without extension removal. Example: `-IncludeText 'camera','phone' -ExcludeText 'draft'`.
+
 Case conversion and text replacement check for collisions before making changes, including in previews. `-WhatIf` shows one original-to-final operation per item without renaming anything. `-Confirm` asks once per logical rename; declined items are not renamed.
 
 If a rename fails, the batch stops and attempts to restore items still at temporary names. Completed renames stay in place. If a restore fails, the script reports the temporary, original, and intended final paths. This is not a transaction and cannot recover from forced termination or power loss.

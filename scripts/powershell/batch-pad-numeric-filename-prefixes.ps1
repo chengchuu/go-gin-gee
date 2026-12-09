@@ -20,6 +20,8 @@ param(
 
   [switch]$Recurse,
   [string[]]$ExcludeNames,
+  [string[]]$IncludeText,
+  [string[]]$ExcludeText,
   [switch]$NoDefaultExclusions,
   [switch]$SkipCommonFiles = $true,
 
@@ -34,7 +36,9 @@ try {
   . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1')
   . (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
   . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
+  . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
+  $filenameFilter = New-FilenameTextFilter $PSBoundParameters
 
   $ErrorActionPreference = 'Stop'
 
@@ -53,6 +57,7 @@ try {
     }
     $plan = @(
       foreach ($file in $files) {
+        if (!(Test-FilenameTextFilter $filenameFilter $file.Name)) { continue }
         $index = $file.BaseName.IndexOf($Separator, [System.StringComparison]::Ordinal)
         if ($index -le 0) { continue }
         $prefix = $file.BaseName.Substring(0, $index)

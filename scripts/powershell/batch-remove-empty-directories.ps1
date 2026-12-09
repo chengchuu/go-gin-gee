@@ -11,6 +11,8 @@ param(
   [switch]$IncludeEmptySubtrees,
   [switch]$Delete,
   [string[]]$ExcludeNames,
+  [string[]]$IncludeText,
+  [string[]]$ExcludeText,
   [switch]$NoDefaultExclusions
 )
 
@@ -18,7 +20,9 @@ param(
 $elapsedTimer = [Diagnostics.Stopwatch]::StartNew()
 try {
   . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+  . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
+  $filenameFilter = New-FilenameTextFilter $PSBoundParameters
 
   $ErrorActionPreference = 'Stop'
 
@@ -81,6 +85,8 @@ try {
     $plan = [System.Collections.Generic.List[object]]::new()
     for ($index = $scanned.Count - 1; $index -ge 0; $index--) {
       $node = $scanned[$index]
+      $directoryName = [IO.Path]::GetFileName($node.Path)
+      if (!(Test-FilenameTextFilter $filenameFilter $directoryName -Directory)) { $node.Eligible = $false }
       if ($node.Eligible) {
         $plan.Add($node)
       } else {

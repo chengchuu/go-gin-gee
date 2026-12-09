@@ -4,6 +4,7 @@ $temp = [IO.Path]::GetTempPath()
 # Copy requires a physical root; macOS exposes its temporary directory via /var.
 if ($IsMacOS) { $temp = & /bin/sh -c 'cd "$1" && pwd -P' sh $temp }
 $fixture = [IO.Directory]::CreateDirectory((Join-Path $temp ([guid]::NewGuid().ToString()))).FullName
+. (Join-Path $tools 'lib/filename-text-filter.ps1')
 
 function New-FixtureDirectory($Relative) {
   return [IO.Directory]::CreateDirectory((Join-Path $fixture $Relative)).FullName
@@ -20,6 +21,46 @@ function Assert-Rejected($Script, $Arguments) {
 
 try {
   $root = New-FixtureDirectory 'sample'
+  $filter = New-FilenameTextFilter @{ IncludeText=@('CAMERA','Phone'); ExcludeText=@('draft') }
+  if (!(Test-FilenameTextFilter $filter 'Camera_001.MP3') -or
+      !(Test-FilenameTextFilter $filter 'PHONE_002.jpg') -or
+      (Test-FilenameTextFilter $filter 'Camera_DRAFT_001.MP3') -or
+      (Test-FilenameTextFilter $filter 'Other.MP3')) { throw 'Incorrect filename text filter semantics.' }
+  $dotFilter = New-FilenameTextFilter @{ IncludeText=@('.bashrc') }
+  if (!(Test-FilenameTextFilter $dotFilter '.bashrc') -or
+      (Test-FilenameTextFilter $dotFilter 'other.txt')) { throw 'Incorrect dotfile stem matching.' }
+  foreach ($empty in @('','   ')) {
+    try {
+      $null = New-FilenameTextFilter @{ IncludeText=@($empty) }
+      throw 'Empty filename filter was accepted.'
+    } catch {
+      if ($_.Exception.Message -ne 'Empty filename filter was accepted.' -and
+          $_.Exception.Message -notmatch '-IncludeText requires') { throw }
+    }
+  }
+  $textRoot = New-FixtureDirectory 'text-filter'
+  [IO.File]::WriteAllText((Join-Path $textRoot 'CAMERA_KEEP.MP3'), 'camera')
+  [IO.File]::WriteAllText((Join-Path $textRoot 'PHONE_KEEP.jpg'), 'phone')
+  [IO.File]::WriteAllText((Join-Path $textRoot 'PHONE_DRAFT.MP3'), 'draft')
+  [IO.File]::WriteAllText((Join-Path $textRoot 'OTHER.MP3'), 'other')
+  & (Join-Path $tools 'batch-convert-name-case.ps1') -Path $textRoot -Mode Lower -IncludeText 'camera','PHONE' -ExcludeText 'draft'
+  Assert-File (Join-Path $textRoot 'camera_keep.MP3') $true
+  Assert-File (Join-Path $textRoot 'phone_keep.jpg') $true
+  Assert-File (Join-Path $textRoot 'PHONE_DRAFT.MP3') $true
+  Assert-File (Join-Path $textRoot 'other.MP3') $true
+  $filterDest = New-FixtureDirectory 'text-filter-dest'
+  $filterList = Join-Path $fixture 'text-filter-list.txt'
+  [IO.File]::WriteAllLines($filterList, @('camera_keep.MP3','phone_keep.jpg','PHONE_DRAFT.MP3','other.MP3'))
+  & (Join-Path $tools 'batch-copy-listed-files.ps1') -SourceRoot $textRoot -DestinationRoot $filterDest -FileList $filterList -IncludeText 'camera','PHONE' -ExcludeText 'draft'
+  Assert-File (Join-Path $filterDest 'camera_keep.MP3') $true
+  Assert-File (Join-Path $filterDest 'phone_keep.jpg') $true
+  Assert-File (Join-Path $filterDest 'PHONE_DRAFT.MP3') $false
+  Assert-File (Join-Path $filterDest 'other.MP3') $false
+  [IO.File]::WriteAllText((Join-Path $textRoot 'camera_lyrics.lrc'), '')
+  [IO.File]::WriteAllText((Join-Path $textRoot 'phone_draft.lrc'), '')
+  & (Join-Path $tools 'batch-remove-orphan-lrc-files.ps1') -Path $textRoot -IncludeText 'camera' -ExcludeText 'draft'
+  Assert-File (Join-Path $textRoot 'camera_lyrics.lrc') $false
+  Assert-File (Join-Path $textRoot 'phone_draft.lrc') $true
   $defaults = '.git','.svn','.hg','.bzr','.jj','.sl','.vscode','.idea','.vs','NODE_MODULES'
   foreach ($name in $defaults) {
     $dir = New-FixtureDirectory "sample/parent-dir/$name/inner"
@@ -48,6 +89,10 @@ try {
   $other = New-FixtureDirectory 'empty/remove'
   & $cleanup -Path (Join-Path $fixture 'empty') -Recurse -IncludeEmptySubtrees -Delete
   if (![IO.Directory]::Exists($empty) -or [IO.Directory]::Exists($other)) { throw 'Incorrect empty subtree plan.' }
+  $filterKeep = New-FixtureDirectory 'filter-empty/keep_me'
+  $filterDrop = New-FixtureDirectory 'filter-empty/drop_me'
+  & $cleanup -Path (Join-Path $fixture 'filter-empty') -Recurse -IncludeEmptySubtrees -IncludeText 'keep','drop' -ExcludeText 'drop' -Delete
+  if ([IO.Directory]::Exists($filterKeep) -or ![IO.Directory]::Exists($filterDrop)) { throw 'Incorrect filename text filter on empty-directory cleanup.' }
   $orphan = Join-Path $protected 'orphan.lrc'
   [IO.File]::WriteAllText($orphan,'')
   [IO.File]::WriteAllText((Join-Path $root 'orphan.lrc'),'')
@@ -109,6 +154,18 @@ try {
   [IO.File]::WriteAllText($orphan,'unfiltered change')
   $null = & $manifest -Path $root -Mode Verify -ManifestPath $unfiltered
   if ($LASTEXITCODE -ne 1) { throw 'Recorded empty exclusion scope was narrowed.' }
+  $filteredManifest = Join-Path $fixture 'filtered.json'
+  $null = & $manifest -Path $textRoot -Mode Create -ManifestPath $filteredManifest -IncludeText 'camera','phone' -ExcludeText 'draft'
+  if ($LASTEXITCODE) { throw 'Filtered manifest creation failed.' }
+  $filteredDoc = ConvertFrom-Json ([IO.File]::ReadAllText($filteredManifest))
+  if ($filteredDoc.includeText.Count -ne 2 -or $filteredDoc.excludeText.Count -ne 1 -or
+      $filteredDoc.files.Count -ne 2) { throw 'Incorrect filename text filter manifest scope.' }
+  $null = & $manifest -Path $textRoot -Mode Verify -ManifestPath $filteredManifest
+  if ($LASTEXITCODE) { throw 'Saved filename text filter scope did not replay.' }
+  $null = & $manifest -Path $textRoot -Mode Verify -ManifestPath $filteredManifest -IncludeText 'camera'
+  if ($LASTEXITCODE -ne 2) { throw 'Conflicting filename include scope was accepted.' }
+  $null = & $manifest -Path $textRoot -Mode Verify -ManifestPath $filteredManifest -IncludeText 'CAMERA','camera','PHONE' -ExcludeText 'DRAFT','draft'
+  if ($LASTEXITCODE) { throw 'Case or duplicate-equivalent filename filters were rejected.' }
   $dated = Join-Path $fixture 'dated.json'
   $datedArgs = @{ Path=$root; ManifestPath=$dated; ExcludeNames='2026-12-06T01:02:03.000Z' }
   $null = & $manifest @datedArgs -Mode Create

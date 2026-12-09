@@ -32,6 +32,8 @@ param(
   [switch]$Recurse,
 
   [string[]]$ExcludeNames,
+  [string[]]$IncludeText,
+  [string[]]$ExcludeText,
   [switch]$NoDefaultExclusions,
   [switch]$SkipCommonFiles = $true,
 
@@ -45,7 +47,9 @@ try {
   . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
   . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
   . (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
+  . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
+  $filenameFilter = New-FilenameTextFilter $PSBoundParameters
 
   [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
   [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -143,6 +147,7 @@ try {
   $skipFiles = $SkipCommonFiles -and $TargetType -eq 'File'
   if ($skipFiles) { . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1') }
   foreach ($item in $items) {
+    if (!(Test-FilenameTextFilter $filenameFilter $item.Name -Directory:$($TargetType -eq 'Directory'))) { continue }
     if ($skipFiles -and $commonFileNames.Contains($item.Name)) { continue }
     $newName = if ($TargetType -eq "File" -and $ExcludeExtension) {
       (Convert-NameWithReplacementRules -Name $item.BaseName -Rules $replacementRules) + $item.Extension

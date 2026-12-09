@@ -5,6 +5,8 @@ param(
   [Parameter(Mandatory)][string]$Path,
   [string]$ManifestPath,
   [string[]]$ExcludeNames,
+  [string[]]$IncludeText,
+  [string[]]$ExcludeText,
   [switch]$NoDefaultExclusions,
   [switch]$Strict,
   [switch]$SkipCommonFiles = $true
@@ -15,8 +17,10 @@ $elapsedTimer = [Diagnostics.Stopwatch]::StartNew()
 try {
   . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
   . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1')
+  . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
 
   $ErrorActionPreference = 'Stop'
+  $filenameFilter = New-FilenameTextFilter $PSBoundParameters
   $unix = [IO.Path]::DirectorySeparatorChar -eq '/'
   $utf8 = [Text.UTF8Encoding]::new($false, $true)
   $ordinal = [StringComparer]::Ordinal
@@ -92,6 +96,18 @@ try {
       }
       $null = $recordedFiles.Add($name)
     }
+    $includeText = [string[]]@()
+    if ($doc.PSObject.Properties['includeText'] -and $null -ne $doc.includeText) {
+      $includeText = [string[]]@($doc.includeText)
+    }
+    $excludeText = [string[]]@()
+    if ($doc.PSObject.Properties['excludeText'] -and $null -ne $doc.excludeText) {
+      $excludeText = [string[]]@($doc.excludeText)
+    }
+    $recordedFilter = New-FilenameTextFilter @{
+      IncludeText=$includeText
+      ExcludeText=$excludeText
+    }
     $entries = [Collections.Generic.SortedDictionary[string,object]]::new($ordinal)
     foreach ($record in $doc.files) {
       # Paths describe the original inventory; never open a path supplied by the baseline.
@@ -117,7 +133,7 @@ try {
         $doc.totalSizeBytes -ne (Get-TotalSizeBytes $doc.files)) {
       throw 'Invalid manifest: totalSizeBytes must be the integer sum of file sizes.'
     }
-    return @{ Files = (Group-FileContent $entries.get_Values()); Exclusions = $recorded; FileExclusions = $recordedFiles }
+    return @{ Files = (Group-FileContent $entries.get_Values()); Exclusions = $recorded; FileExclusions = $recordedFiles; Filter = $recordedFilter }
   }
 
   try {
@@ -151,6 +167,24 @@ try {
         throw 'Requested file exclusions differ from the manifest scope.'
       }
       $fileExclusions = $saved.FileExclusions
+      if ($PSBoundParameters.ContainsKey('IncludeText') -or $PSBoundParameters.ContainsKey('ExcludeText')) {
+        $requestedInclude = [string[]]@($filenameFilter.IncludeText)
+        $requestedExclude = [string[]]@($filenameFilter.ExcludeText)
+        $savedInclude = [string[]]@($saved.Filter.IncludeText)
+        $savedExclude = [string[]]@($saved.Filter.ExcludeText)
+        $requestedIncludeSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($text in $requestedInclude) { $null = $requestedIncludeSet.Add($text) }
+        $savedIncludeSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($text in $savedInclude) { $null = $savedIncludeSet.Add($text) }
+        $requestedExcludeSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($text in $requestedExclude) { $null = $requestedExcludeSet.Add($text) }
+        $savedExcludeSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach ($text in $savedExclude) { $null = $savedExcludeSet.Add($text) }
+        if (!$requestedIncludeSet.SetEquals($savedIncludeSet) -or !$requestedExcludeSet.SetEquals($savedExcludeSet)) {
+          throw 'Requested filename text filters differ from the manifest scope.'
+        }
+      }
+      $filenameFilter = $saved.Filter
       $baseline = $saved.Files
     }
     elseif (Test-Path -LiteralPath $file) { throw "Manifest already exists: $file" }
@@ -179,6 +213,7 @@ try {
         $relative = $node.prefix + $item.Name
         if (Test-RegularFile $item) {
           if ($fileExclusions.Contains($item.Name)) { $excludedFiles++; continue }
+          if (!(Test-FilenameTextFilter $filenameFilter $item.Name)) { $excludedFiles++; continue }
           $files.Add($relative, (Get-FileRecord $item $relative))
         } elseif ($item -is [IO.DirectoryInfo] -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
           if ($exclusions.Contains($item.Name)) { $excludedDirectories++; continue }
@@ -195,8 +230,12 @@ try {
       [Array]::Sort($names, [StringComparer]::OrdinalIgnoreCase)
       [string[]]$fileNames = @($fileExclusions)
       [Array]::Sort($fileNames, [StringComparer]::OrdinalIgnoreCase)
+      [string[]]$includeText = @($filenameFilter.IncludeText)
+      [Array]::Sort($includeText, [StringComparer]::OrdinalIgnoreCase)
+      [string[]]$excludeText = @($filenameFilter.ExcludeText)
+      [Array]::Sort($excludeText, [StringComparer]::OrdinalIgnoreCase)
       $json = [ordered]@{
-        version=4; excludeNames=$names; excludeFileNames=$fileNames; algorithm='SHA256'
+        version=4; excludeNames=$names; excludeFileNames=$fileNames; includeText=$includeText; excludeText=$excludeText; algorithm='SHA256'
         totalSizeBytes=(Get-TotalSizeBytes $records); files=$records
       } | ConvertTo-Json -Depth 4
       $temp = Join-Path $parent.FullName ([IO.Path]::GetRandomFileName())

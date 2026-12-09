@@ -6,6 +6,8 @@ param(
   [Parameter(Mandatory = $true)][string]$FileList,
   [switch]$Force,
   [string[]]$ExcludeNames,
+  [string[]]$IncludeText,
+  [string[]]$ExcludeText,
   [switch]$NoDefaultExclusions
 )
 
@@ -14,7 +16,9 @@ $elapsedTimer = [Diagnostics.Stopwatch]::StartNew()
 try {
   . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
   . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
+  . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
+  $filenameFilter = New-FilenameTextFilter $PSBoundParameters
 
   $ErrorActionPreference = 'Stop'
   function Get-RootDirectory([string]$Path) {
@@ -119,6 +123,7 @@ try {
         throw "Asset path not allowed: $name"
       }
     }
+    if (!(Test-FilenameTextFilter $filenameFilter $parts[-1])) { continue }
     $src = Resolve-AssetPath $source $parts
     $dst = Resolve-AssetPath $destination $parts
     if (!(Test-Path -LiteralPath $src -PathType Leaf)) { Write-Warning "Source file not found, skipping: $src"; continue }

@@ -9,6 +9,8 @@ param(
 
   [switch]$Recurse,
   [string[]]$ExcludeNames,
+  [string[]]$IncludeText,
+  [string[]]$ExcludeText,
   [switch]$NoDefaultExclusions
 )
 
@@ -17,7 +19,9 @@ $elapsedTimer = [Diagnostics.Stopwatch]::StartNew()
 try {
   . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
   . (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
+  . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
+  $filenameFilter = New-FilenameTextFilter $PSBoundParameters
 
   $ErrorActionPreference = 'Stop'
   $audioExtensions = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -54,6 +58,7 @@ try {
     foreach ($entry in $entries) {
       if (!$entry.PSIsContainer -and $entry.Extension -ieq '.lrc' -and
           !($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and
+          (Test-FilenameTextFilter $filenameFilter $entry.Name) -and
           !$audioNames.Contains($entry.BaseName)) {
         $orphans.Add($entry.FullName)
       }

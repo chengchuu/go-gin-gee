@@ -30,6 +30,8 @@ param(
 
   [switch]$Recurse,
   [string[]]$ExcludeNames,
+  [string[]]$IncludeText,
+  [string[]]$ExcludeText,
   [switch]$NoDefaultExclusions,
   [switch]$SkipCommonFiles = $true,
   [switch]$ConvertUnixMilliseconds,
@@ -45,7 +47,9 @@ try {
   . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1')
   . (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
   . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
+  . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
+  $filenameFilter = New-FilenameTextFilter $PSBoundParameters
   $utcCutoff = if ($ConvertUnixMilliseconds) { (Get-Date).ToUniversalTime().Date }
 
   [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
@@ -137,6 +141,7 @@ try {
 
   $renamePlan = @()
   foreach ($item in $items) {
+    if (!(Test-FilenameTextFilter $filenameFilter $item.Name -Directory:$($TargetType -eq 'Directory'))) { continue }
     $extension = if ($TargetType -eq 'File') { $item.Extension } else { '' }
     $newName = Convert-DateName -Name $item.Name -Extension $extension -Century $Century -UtcCutoff $utcCutoff
     if ($newName -ceq $item.Name) {

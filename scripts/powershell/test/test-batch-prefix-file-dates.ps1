@@ -130,6 +130,78 @@ try {
   Assert-ExclusionError { ConvertFrom-ExifToolFileDates $malformed @($photoPath) } '*Invalid metadata value*DateTimeOriginal*'
 
   & {
+    $makerPath = Join-Path $root.FullName 'A9C3DA14E560B0D.jpg'
+    [IO.File]::WriteAllText($makerPath, 'maker')
+    $makerWarning = '[minor] Unrecognized MakerNotes'
+    $makerRecord = @{
+      SourceFile=$makerPath
+      'ExifIFD:DateTimeOriginal'='2016:09:10 18:21:18'
+      'ExifTool:Warning'=$makerWarning
+    }
+    $makerJson = ConvertTo-Json -InputObject @($makerRecord) -Compress
+    $messages = @(ConvertFrom-ExifToolFileDates $makerJson @($makerPath) 3>&1)
+    $makerWarnings = @($messages | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+    Assert-Equal $makerWarnings.Count 1
+    if (!$makerWarnings.Message.Contains($makerWarning)) { throw "Missing MakerNotes warning: $makerWarnings" }
+    $makerResult = $messages[-1]
+    $makerItem = Get-Item -LiteralPath $makerPath
+    $makerName = Get-DatePrefixedName $makerItem (Convert-ExifToolFileMetadata $makerResult[$makerPath] 'Image') '_' -DateSourceLabel
+    Assert-Equal $makerName.Name '20160910_182118_MET_A9C3DA14E560B0D.jpg'
+    Assert-Equal $makerName.Source 'EXIF:DateTimeOriginal'
+
+    $repeated = @{
+      SourceFile=$makerPath
+      'ExifIFD:DateTimeOriginal'='2016:09:10 18:21:18'
+      'ExifTool:Warning'= "$makerWarning [x2]"
+    }
+    $messages = @(ConvertFrom-ExifToolFileDates (ConvertTo-Json -InputObject @($repeated) -Compress) @($makerPath) 3>&1)
+    $repeatedWarnings = @($messages | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+    Assert-Equal $repeatedWarnings.Count 1
+    if (!$repeatedWarnings.Message.Contains('[x2]')) { throw "Missing repetition suffix: $repeatedWarnings" }
+
+    $fallbackMakerPath = Join-Path $root.FullName 'maker_20260702.jpg'
+    [IO.File]::WriteAllText($fallbackMakerPath, 'fallback')
+    $fallbackRecord = @{
+      SourceFile=$fallbackMakerPath
+      'ExifTool:Warning'=$makerWarning
+    }
+    $fallbackJson = ConvertTo-Json -InputObject @($fallbackRecord) -Compress
+    $fallbackMessages = @(ConvertFrom-ExifToolFileDates $fallbackJson @($fallbackMakerPath) 3>&1)
+    $fallbackResult = $fallbackMessages[-1]
+    $fallbackItem = Get-Item -LiteralPath $fallbackMakerPath
+    $fallbackName = Get-DatePrefixedName $fallbackItem (Convert-ExifToolFileMetadata $fallbackResult[$fallbackMakerPath] 'Image') '_' -DateSourceLabel
+    Assert-Equal $fallbackName.Name '20260702_NAM_maker.jpg'
+    Assert-Equal $fallbackName.Source 'filename'
+
+    $multipleRecord = @{
+      SourceFile=$makerPath
+      'ExifIFD:DateTimeOriginal'='2016:09:10 18:21:18'
+      'ExifTool:Warning'=$makerWarning
+      'ExifTool:Copy1:Warning'='Invalid EXIF text encoding for UserComment'
+      'ExifTool:Copy2:Warning'='IPTCDigest is not current. XMP may be out of sync'
+    }
+    $multipleMessages = @(ConvertFrom-ExifToolFileDates (ConvertTo-Json -InputObject @($multipleRecord) -Compress) @($makerPath) 3>&1)
+    Assert-Equal @($multipleMessages | Where-Object { $_ -is [System.Management.Automation.WarningRecord] }).Count 3
+
+    foreach ($combined in @(
+      @{ Key='ExifTool:Copy1:Warning'; Value='JPEG format error'; Match='*metadata read failed*JPEG format error*' },
+      @{ Key='ExifTool:Copy1:Warning'; Value='[minor] ImageDataValue is not supported'; Match='*metadata read failed*ImageDataValue is not supported*' },
+      @{ Key='ExifTool:Error'; Value='File read error'; Match='*metadata read failed*File read error*' }
+    )) {
+      $mixedRecord = @{
+        SourceFile=$makerPath
+        'ExifIFD:DateTimeOriginal'='2016:09:10 18:21:18'
+        'ExifTool:Warning'= $makerWarning
+      }
+      $mixedRecord[$combined.Key] = $combined.Value
+      Assert-ExclusionError {
+        ConvertFrom-ExifToolFileDates (ConvertTo-Json -InputObject @($mixedRecord) -Compress) @($makerPath) 3>$null
+      } $combined.Match
+    }
+
+  }
+
+  & {
     $unicode = -join ([char[]](0x4E2D, 0x65E5, 0xD55C, 0x00E9))
     $folder = New-Case 'exiftool-diagnostics' @{
       "$unicode [album] (one)'/20230415_0132_8.jpg"='capture'
@@ -144,6 +216,7 @@ try {
       'ExifIFD:DateTimeOriginal'='2019:12:15 13:39:21'
       'ExifTool:Warning'=$warningText
       'ExifTool:Copy1:Warning'="$warningText [x2]"
+      'ExifTool:Copy2:Warning'='[minor] Unrecognized MakerNotes [x2]'
     }
     $fallbackRecord = @{
       SourceFile=$fallbackFile.FullName
@@ -160,10 +233,11 @@ try {
     $processResult.Json = ConvertTo-Json -InputObject @($fallbackRecord, $captureRecord) -Compress
     $messages = @(Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>&1)
     $warnings = @($messages | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
-    Assert-Equal $warnings.Count 4
+    Assert-Equal $warnings.Count 5
     if (@($warnings | Where-Object { $_.Message.Contains($fallbackFile.FullName) }).Count -ne 2 -or
-        @($warnings | Where-Object { $_.Message.Contains($captureFile.FullName) }).Count -ne 2 -or
+        @($warnings | Where-Object { $_.Message.Contains($captureFile.FullName) }).Count -ne 3 -or
         !($warnings.Message -match 'IPTCDigest is not current') -or
+        !($warnings.Message -match 'Unrecognized MakerNotes') -or
         !($warnings.Message -match '\[x2\]')) { throw "Unexpected ExifTool warnings: $warnings" }
     $result = $messages[-1]
     $name = Get-DatePrefixedName $captureFile (Convert-ExifToolFileMetadata $result[$captureFile.FullName] 'Image') '_' -DateSourceLabel

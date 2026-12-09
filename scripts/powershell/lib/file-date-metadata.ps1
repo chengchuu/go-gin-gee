@@ -146,7 +146,7 @@ function ConvertFrom-ExifToolFileDates([string]$Json, [string[]]$Paths) {
         $kind = $Matches[1]
         $diagnostic = $property.Value
         if ($kind -ieq 'Warning' -and
-            $diagnostic -cmatch '\A(?:Invalid EXIF text encoding for UserComment|IPTCDigest is not current[.] XMP may be out of sync)(?: \[x[1-9][0-9]*\])?\z') {
+            $diagnostic -cmatch '\A(?:Invalid EXIF text encoding for UserComment|IPTCDigest is not current[.] XMP may be out of sync|\[minor\] Unrecognized MakerNotes)(?: \[x[1-9][0-9]*\])?\z') {
           Write-Warning "ExifTool warning for '${file}': $diagnostic"
         } else {
           "${kind}: $diagnostic"

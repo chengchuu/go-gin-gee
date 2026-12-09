@@ -426,6 +426,8 @@ Hidden files, links, and special files are not rename candidates. On macOS and L
 - **`WindowsShell`:** Requires Windows, not ExifTool. Image Date Taken wins when available; MP4 and MOV DateEncoded competes with filename dates. HEIC metadata availability depends on whether Windows exposes Date Taken for the file. Audio uses filename dates.
 - **`Filename`:** Reads only names and requires neither reader. Where metadata and filenames compete, the earliest date wins; on the same day, the earliest timestamp wins over a date without a time. The command preserves the clock fields the reader reports and does not convert them to UTC or infer a time zone.
 
+ExifTool receives paths through a UTF-8 argument stream. The reader reports the [allowlisted UserComment and IPTC digest warnings](../guides/POWERSHELL_FILE_DATE_PREFIX.md#metadata-source) without discarding usable metadata. Other diagnostics and read failures stop preflight. The command never repairs or rewrites metadata.
+
 For example, the second command previews `trip_20260702.md` as `20260702-NAM-trip.md`. When the date prefix is unchanged, an existing `MET` stays even on a filename-only run, and `NAM` upgrades to `MET` when metadata wins. A changed prefix gets a label from the new winner. Preview and confirmation still show the exact winning source.
 
 With the switch on, uppercase `MET` or `NAM` immediately after the date and configured separator is treated as a label, even if you wrote it as part of the stem. Lowercase variants are ordinary text. Turning the switch off does not remove labels. Labels affect filename sort order and collision grouping: otherwise identical names with different labels do not collide.

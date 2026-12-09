@@ -56,7 +56,7 @@ try {
   Copy-DateFixture (Join-Path $SamplesPath 'QuickTime.m4a') 'audio_20250101.m4a' '20260801_010203_audio.m4a' @('-QuickTime:CreateDate=2026:08:01 01:02:03')
   Copy-DateFixture (Join-Path $SamplesPath 'MP3.mp3') 'year_20250101.mp3' '20250101_year.mp3' -FilenameDate
   $unicode = 'caf' + [char]0x00E9
-  Copy-DateFixture $jpeg "${unicode}_20260802.jpg" "20260802_${unicode}.jpg" $missing -FilenameDate
+  Copy-DateFixture (Join-Path $root.FullName 'jpeg-missing_20260802.jpg') "${unicode}_20260802.jpg" "20260802_${unicode}.jpg" -FilenameDate
   if ([IO.Path]::DirectorySeparatorChar -eq '/') {
     Copy-DateFixture (Join-Path $root.FullName 'jpeg-missing_20260802.jpg') "raw\line`nbreak_20260802.jpg" "20260802_raw\line`nbreak.jpg" -FilenameDate
   }

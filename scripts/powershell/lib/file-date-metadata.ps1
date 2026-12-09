@@ -46,16 +46,28 @@ function Convert-ExifToolFileMetadata($Record, [string]$Kind) {
 
 function Read-ExifToolFileDates([string]$Application, $Items) {
   if (!$Items.Count) { return }
-  # An argument file on stdin avoids the Windows command-line limit and preserves Unicode paths.
   $paths = @($Items | ForEach-Object { $_.FullName })
-  $argLines = foreach ($path in $paths) {
+  $result = Invoke-ExifToolDateRead $Application $paths
+  if ($result.ExitCode -ne 0) {
+    throw "ExifTool metadata read failed (exit $($result.ExitCode)): $($result.ErrorText.Trim())"
+  }
+  if (![string]::IsNullOrWhiteSpace($result.ErrorText)) {
+    throw "ExifTool metadata read failed (stderr): $($result.ErrorText.Trim())"
+  }
+  ConvertFrom-ExifToolFileDates $result.Json $paths
+}
+
+function Invoke-ExifToolDateRead([string]$Application, [string[]]$Paths) {
+  # The stdin argfile avoids Windows command-line recoding and path quoting.
+  $argLines = foreach ($path in $Paths) {
     if ($path -match '[\r\n]') { '#[CSTR]' + $path.Replace('\', '\\').Replace("`r", '\r').Replace("`n", '\n') }
     else { $path }
   }
   $utf8 = [Text.UTF8Encoding]::new($false, $true)
+  $bytes = $utf8.GetBytes(($argLines -join "`n") + "`n")
   $start = [Diagnostics.ProcessStartInfo]::new($Application)
-  # A stale sync digest is advisory; other parser warnings can indicate a partial read even at exit 0.
-  $start.Arguments = '-config "" -charset filename=UTF8 -json -G1 -api QuickTimeUTC=0 -api "NoWarning=^IPTCDigest is not current[.] XMP may be out of sync$" -EXIF:DateTimeOriginal -IPTC:DateCreated -IPTC:TimeCreated -XMP-photoshop:DateCreated -Keys:CreationDate -QuickTime:CreateDate -Error -Warning -@ -'
+  # One -q removes progress summaries; family 4 keeps duplicate diagnostics in JSON.
+  $start.Arguments = '-config "" -q -charset filename=UTF8 -json -G1:4 -api QuickTimeUTC=0 -EXIF:DateTimeOriginal -IPTC:DateCreated -IPTC:TimeCreated -XMP-photoshop:DateCreated -Keys:CreationDate -QuickTime:CreateDate -Error -Warning -@ -'
   $start.UseShellExecute = $false
   $start.RedirectStandardInput = $true
   $start.RedirectStandardOutput = $true
@@ -66,27 +78,82 @@ function Read-ExifToolFileDates([string]$Application, $Items) {
   try {
     $output = $process.StandardOutput.ReadToEndAsync()
     $errors = $process.StandardError.ReadToEndAsync()
-    $bytes = $utf8.GetBytes(($argLines -join "`n") + "`n")
     $inputStream = $process.StandardInput.BaseStream
     try { $inputStream.Write($bytes, 0, $bytes.Length) } finally { $inputStream.Dispose() }
     $process.WaitForExit()
-    if ($process.ExitCode -ne 0) { throw "ExifTool metadata read failed (exit $($process.ExitCode)): $($errors.GetAwaiter().GetResult().Trim())" }
-    $json = $output.GetAwaiter().GetResult()
+    [pscustomobject]@{
+      ExitCode = $process.ExitCode
+      ErrorText = $errors.GetAwaiter().GetResult()
+      Json = $output.GetAwaiter().GetResult()
+    }
   } finally {
     $process.Dispose()
   }
-  ConvertFrom-ExifToolFileDates $json $paths
+}
+
+function Read-ExifToolDateRecords([string]$Json) {
+  # ConvertFrom-Json overwrites duplicate keys, which could hide a warning or error.
+  if ($PSVersionTable.PSEdition -eq 'Desktop') { Add-Type -AssemblyName System.Runtime.Serialization -ErrorAction Stop }
+  $bytes = [Text.UTF8Encoding]::new($false, $true).GetBytes($Json)
+  $reader = [Runtime.Serialization.Json.JsonReaderWriterFactory]::CreateJsonReader($bytes, [Xml.XmlDictionaryReaderQuotas]::Max)
+  try {
+    if ($reader.MoveToContent() -ne 'Element' -or $reader.GetAttribute('type') -cne 'array') {
+      throw 'ExifTool metadata read failed: expected a JSON array.'
+    }
+    $reader.ReadStartElement()
+    while ($reader.MoveToContent() -eq 'Element') {
+      if ($reader.GetAttribute('type') -cne 'object') {
+        throw 'ExifTool metadata read failed: expected a JSON record object.'
+      }
+      $record = @{}
+      $reader.ReadStartElement()
+      while ($reader.MoveToContent() -eq 'Element') {
+        $key = $reader.LocalName
+        if ($reader.NamespaceURI -ceq 'item') { $key = $reader.GetAttribute('item') }
+        if ($record.ContainsKey($key)) {
+          throw "ExifTool metadata read failed: duplicate JSON field '$key'."
+        }
+        $type = $reader.GetAttribute('type')
+        if ($type -cne 'string' -and ($type -cne 'number' -or $key -notmatch '\A(?:ExifIFD|IPTC|XMP-photoshop|Keys|QuickTime):')) {
+          throw "ExifTool metadata read failed: invalid metadata value for '$key'."
+        }
+        $record.Add($key, $reader.ReadElementContentAsString())
+      }
+      $reader.ReadEndElement()
+      [pscustomobject]$record
+    }
+    $reader.ReadEndElement()
+    if ($reader.MoveToContent() -ne 'None') { throw 'ExifTool metadata read failed: data after JSON array.' }
+  } finally {
+    $reader.Dispose()
+  }
 }
 
 function ConvertFrom-ExifToolFileDates([string]$Json, [string[]]$Paths) {
   $records = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
-  # Preserve timestamps as strings on versions where ConvertFrom-Json parses ISO strings by default.
-  $jsonOptions = @{}
-  if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $jsonOptions.DateKind = 'String' }
-  foreach ($record in ($json | ConvertFrom-Json @jsonOptions)) {
+  $requested = [Collections.Generic.HashSet[string]]::new($Paths, [StringComparer]::Ordinal)
+  foreach ($record in (Read-ExifToolDateRecords $Json)) {
+    if ($record.SourceFile -isnot [string] -or
+        ![IO.Path]::IsPathRooted($record.SourceFile) -or
+        ([IO.Path]::DirectorySeparatorChar -eq '\' -and [IO.Path]::GetPathRoot($record.SourceFile).Length -lt 3)) {
+      throw 'ExifTool metadata read failed: expected a record with an absolute SourceFile.'
+    }
     $file = [IO.Path]::GetFullPath($record.SourceFile)
-    $diagnostic = @($record.'ExifTool:Error', $record.'ExifTool:Warning' | Where-Object { $_ }) -join '; '
-    if ($diagnostic) { throw "ExifTool metadata read failed for '$file': $diagnostic" }
+    if (!$requested.Contains($file)) { throw "ExifTool returned an unexpected metadata result for '$file'." }
+    if ($records.ContainsKey($file)) { throw "ExifTool returned duplicate metadata results for '$file'." }
+    $fatal = @(foreach ($property in $record.PSObject.Properties) {
+      if ($property.Name -match '\AExifTool:(?:Copy[0-9]+:)?(Warning|Error)\z') {
+        $kind = $Matches[1]
+        $diagnostic = $property.Value
+        if ($kind -ieq 'Warning' -and
+            $diagnostic -cmatch '\A(?:Invalid EXIF text encoding for UserComment|IPTCDigest is not current[.] XMP may be out of sync)(?: \[x[1-9][0-9]*\])?\z') {
+          Write-Warning "ExifTool warning for '${file}': $diagnostic"
+        } else {
+          "${kind}: $diagnostic"
+        }
+      }
+    })
+    if ($fatal.Count) { throw "ExifTool metadata read failed for '${file}': $($fatal -join '; ')" }
     $records.Add($file, $record)
   }
   foreach ($path in $paths) {

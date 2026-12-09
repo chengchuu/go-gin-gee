@@ -52,6 +52,10 @@ Use one parameter, `-MetadataSource ExifTool|WindowsShell|Filename`. Reject unkn
 
 When the selected reader yields no usable metadata, fall back to filename dates. A reader error stops preflight; never switch readers silently or rename from an incomplete plan.
 
+The ExifTool reader reports two recoverable warnings with the affected path: `Invalid EXIF text encoding for UserComment` and `IPTCDigest is not current. XMP may be out of sync`. These warnings do not discard valid dates or modify metadata. Other warnings, errors, unexpected stderr, nonzero exit codes, and incomplete or malformed responses stop the batch before renaming.
+
+The reader streams literal paths as UTF-8 to ExifTool's `-@` input with `-charset filename=UTF8`. It does not change the console code page or write an argument file. A direct ExifTool command using native path arguments does not use this transport. See [ExifTool's Windows Unicode notes](https://github.com/exiftool/exiftool/blob/master/html/exiftool_pod.html#windows-unicode-file-names) for limitations on filenames containing characters outside the Basic Multilingual Plane.
+
 ## Collision handling
 
 Removing date tokens can give distinct files the same final name.

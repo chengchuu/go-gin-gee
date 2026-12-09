@@ -111,9 +111,86 @@ try {
   $byPath = ConvertFrom-ExifToolFileDates $records @($photoPath, $videoPath)
   Assert-Equal $byPath[$videoPath].'QuickTime:CreateDate' '2026:08:01 01:02:03'
   Assert-Equal $byPath[$photoPath].SourceFile $photoPath
-  Assert-ExclusionError { ConvertFrom-ExifToolFileDates $records @((Join-Path $root.FullName 'missing.jpg')) } '*no metadata result*'
-  $warning = @{SourceFile=$photoPath; 'ExifTool:Warning'='JPEG format error'} | ConvertTo-Json -Compress
+  Assert-ExclusionError { ConvertFrom-ExifToolFileDates '[]' @($photoPath) } '*no metadata result*'
+  Assert-ExclusionError { ConvertFrom-ExifToolFileDates $records @($videoPath) } '*unexpected metadata result*'
+  $duplicate = ConvertTo-Json -InputObject @(@{SourceFile=$photoPath}, @{SourceFile=$photoPath}) -Compress
+  Assert-ExclusionError { ConvertFrom-ExifToolFileDates $duplicate @($photoPath) } '*duplicate metadata results*'
+  $quotedPhotoPath = ConvertTo-Json -InputObject $photoPath -Compress
+  foreach ($badJson in '{', '[', '[null]', '[{"SourceFile":"relative.jpg"}]', '[{"SourceFile":42}]',
+      "[[{`"SourceFile`":$quotedPhotoPath}]]") {
+    Assert-ExclusionError { ConvertFrom-ExifToolFileDates $badJson @($photoPath) } '*'
+  }
+  $warning = ConvertTo-Json -InputObject @(@{SourceFile=$photoPath; 'ExifTool:Warning'='JPEG format error'}) -Compress
   Assert-ExclusionError { ConvertFrom-ExifToolFileDates $warning @($photoPath) } '*metadata read failed*JPEG format error*'
+  $duplicateWarning = "[{`"SourceFile`":$quotedPhotoPath,`"ExifTool:Warning`":`"JPEG format error`",`"ExifTool:Warning`":`"Invalid EXIF text encoding for UserComment`"}]"
+  Assert-ExclusionError { ConvertFrom-ExifToolFileDates $duplicateWarning @($photoPath) } '*duplicate JSON field*ExifTool:Warning*'
+  $caseVariant = ConvertTo-Json -InputObject @(@{SourceFile=$photoPath; 'ExifTool:warning'='JPEG format error'}) -Compress
+  Assert-ExclusionError { ConvertFrom-ExifToolFileDates $caseVariant @($photoPath) } '*metadata read failed*JPEG format error*'
+  $malformed = ConvertTo-Json -InputObject @(@{SourceFile=$photoPath; 'ExifIFD:DateTimeOriginal'=@('2019:12:15 13:39:21', '2020:01:01 00:00:00')}) -Compress
+  Assert-ExclusionError { ConvertFrom-ExifToolFileDates $malformed @($photoPath) } '*Invalid metadata value*DateTimeOriginal*'
+
+  & {
+    $unicode = -join ([char[]](0x4E2D, 0x65E5, 0xD55C, 0x00E9))
+    $folder = New-Case 'exiftool-diagnostics' @{
+      "$unicode [album] (one)'/20230415_0132_8.jpg"='capture'
+      "$unicode [album] (one)'/${unicode}_20230416.JPG"='fallback'
+    }
+    $album = Join-Path $folder "$unicode [album] (one)'"
+    $captureFile = Get-Item -LiteralPath (Join-Path $album '20230415_0132_8.jpg')
+    $fallbackFile = Get-Item -LiteralPath (Join-Path $album "${unicode}_20230416.JPG")
+    $warningText = 'Invalid EXIF text encoding for UserComment'
+    $captureRecord = @{
+      SourceFile=$captureFile.FullName.Replace([IO.Path]::DirectorySeparatorChar, '/')
+      'ExifIFD:DateTimeOriginal'='2019:12:15 13:39:21'
+      'ExifTool:Warning'=$warningText
+      'ExifTool:Copy1:Warning'="$warningText [x2]"
+    }
+    $fallbackRecord = @{
+      SourceFile=$fallbackFile.FullName
+      'ExifTool:Warning'=$warningText
+      'ExifTool:Copy1:Warning'='IPTCDigest is not current. XMP may be out of sync'
+    }
+    $processResult = @{ExitCode=0; ErrorText=''; Json=''}
+    function Invoke-ExifToolDateRead($Application, $Paths) {
+      Assert-Equal $Paths.Count 2
+      Assert-Equal $Paths[0] $captureFile.FullName
+      Assert-Equal $Paths[1] $fallbackFile.FullName
+      $processResult
+    }
+    $processResult.Json = ConvertTo-Json -InputObject @($fallbackRecord, $captureRecord) -Compress
+    $messages = @(Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>&1)
+    $warnings = @($messages | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+    Assert-Equal $warnings.Count 4
+    if (@($warnings | Where-Object { $_.Message.Contains($fallbackFile.FullName) }).Count -ne 2 -or
+        @($warnings | Where-Object { $_.Message.Contains($captureFile.FullName) }).Count -ne 2 -or
+        !($warnings.Message -match 'IPTCDigest is not current') -or
+        !($warnings.Message -match '\[x2\]')) { throw "Unexpected ExifTool warnings: $warnings" }
+    $result = $messages[-1]
+    $name = Get-DatePrefixedName $captureFile (Convert-ExifToolFileMetadata $result[$captureFile.FullName] 'Image') '_' -DateSourceLabel
+    Assert-Equal $name.Name '20191215_133921_MET_0132_8.jpg'
+    Assert-Equal $name.Source 'EXIF:DateTimeOriginal'
+    $name = Get-DatePrefixedName $fallbackFile (Convert-ExifToolFileMetadata $result[$fallbackFile.FullName] 'Image') '_' -DateSourceLabel
+    Assert-Equal $name.Name "20230416_NAM_${unicode}.JPG"
+
+    $processResult.ExitCode = 1
+    Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) } '*exit 1*'
+    $processResult.ExitCode = 0
+    $processResult.ErrorText = 'FileName encoding must be specified'
+    Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) } '*stderr*FileName encoding*'
+    $processResult.ErrorText = ''
+    foreach ($diagnostic in @(
+      @{Key='ExifTool:Copy2:Warning'; Value="$warningText and another problem"}
+      @{Key='ExifTool:Error'; Value='File read error'}
+      @{Key='ExifTool:Copy2:Error'; Value='File not found'}
+    )) {
+      $captureRecord[$diagnostic.Key] = $diagnostic.Value
+      $processResult.Json = ConvertTo-Json -InputObject @($fallbackRecord, $captureRecord) -Compress
+      Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>$null } "*metadata read failed*$($diagnostic.Value)*"
+      $captureRecord.Remove($diagnostic.Key)
+    }
+    Assert-Equal ([IO.File]::ReadAllText($captureFile.FullName)) 'capture'
+    Assert-Equal ([IO.File]::ReadAllText($fallbackFile.FullName)) 'fallback'
+  }
 
   $inputFiles = @{
     'project_20260702_topic_20260802.MD'='one'; '20240229_220101_a_20240229_b_20240229_010101.txt'='two'

@@ -159,6 +159,8 @@ try {
   Assert-DirectoryHasName $media.FullName '20250714-folder'
 
   $calendar = New-Item -ItemType Directory -Path (Join-Path $testRoot 'calendar')
+  $chineseYear = [char]0x5E74
+  $chineseMonth = [char]0x6708
   $calendarCases = [ordered]@{
     '2025_07_14.md' = '20250714.md'
     'A_2025_07_14_B.md' = 'A_20250714_B.md'
@@ -172,16 +174,43 @@ try {
     'A_12025_07_14.md' = 'A_12025_07_14.md'
     'A_2025_07_140.md' = 'A_2025_07_140.md'
     'A.2025_07_14' = 'A.2025_07_14'
+    ("A2025${chineseYear}7${chineseMonth}B2024${chineseYear}12${chineseMonth}C.md") = 'A202507B202412C.md'
+    ("2025${chineseYear}13${chineseMonth}_topic.md") = "2025${chineseYear}13${chineseMonth}_topic.md"
+    ("2025${chineseYear}0${chineseMonth}_topic.md") = "2025${chineseYear}0${chineseMonth}_topic.md"
   }
   foreach ($name in $calendarCases.Keys) { [IO.File]::WriteAllText((Join-Path $calendar.FullName $name), $name) }
   $calendarWarnings = & $scriptPath -Path $calendar.FullName 3>&1
-  if ("$calendarWarnings" -notlike '*Invalid date*2025_02_29*') { throw 'No warning for invalid calendar date' }
+  $invalidThirteen = "2025${chineseYear}13${chineseMonth}"
+  $invalidZero = "2025${chineseYear}0${chineseMonth}"
+  if ("$calendarWarnings" -notlike '*Invalid date*2025_02_29*' -or
+      "$calendarWarnings" -notlike "*Invalid Chinese year/month*$invalidThirteen*" -or
+      "$calendarWarnings" -notlike "*Invalid Chinese year/month*$invalidZero*") { throw 'Missing invalid calendar or Chinese month warning' }
   foreach ($name in $calendarCases.Keys) {
     if ([IO.File]::ReadAllText((Join-Path $calendar.FullName $calendarCases[$name])) -cne $name) { throw "Wrong result for $name" }
+  }
+  $chineseCases = [ordered]@{
+    ("2025${chineseYear}07${chineseMonth}_topic") = '202507_topic'
+    ("2025${chineseYear}7${chineseMonth}_topic") = '202507_topic'
+    ("2025${chineseYear}7${chineseMonth}Topic") = '202507Topic'
+    ("2025${chineseYear}07${chineseMonth}") = '202507'
+    ("2025${chineseYear}7${chineseMonth}") = '202507'
+  }
+  foreach ($name in $chineseCases.Keys) {
+    $chineseCase = [IO.Directory]::CreateDirectory((Join-Path $testRoot ("chinese-" + [guid]::NewGuid().ToString('N'))))
+    [IO.File]::WriteAllText((Join-Path $chineseCase.FullName $name), $name)
+    & $scriptPath -Path $chineseCase.FullName
+    Assert-DirectoryHasName $chineseCase.FullName $chineseCases[$name]
   }
   $null = [IO.Directory]::CreateDirectory((Join-Path $calendar.FullName 'A_2025_0714_B'))
   & $scriptPath -Path $calendar.FullName -TargetType Directory
   Assert-DirectoryHasName $calendar.FullName 'A_20250714_B'
+  $chineseDirName = "2025${chineseYear}7${chineseMonth}_directory"
+  $invalidChineseDirName = "2025${chineseYear}13${chineseMonth}_directory"
+  $chineseDir = [IO.Directory]::CreateDirectory((Join-Path $calendar.FullName $chineseDirName))
+  $invalidChineseDir = [IO.Directory]::CreateDirectory((Join-Path $calendar.FullName $invalidChineseDirName))
+  & $scriptPath -Path $calendar.FullName -TargetType Directory
+  Assert-DirectoryHasName $calendar.FullName '202507_directory'
+  Assert-DirectoryHasName $calendar.FullName $invalidChineseDirName
 
   $timestamps = New-Item -ItemType Directory -Path (Join-Path $testRoot 'timestamps')
   $timestampCases = [ordered]@{

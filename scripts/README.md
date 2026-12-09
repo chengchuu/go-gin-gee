@@ -290,6 +290,8 @@ Leading `YY-MMDD` and `YY_MMDD` are supported.
 
 `YYYY_MM_DD`, `YYYY_MMDD`, and `YYYYMM_DD` normalize to `YYYYMMDD` anywhere in a filename stem or directory name. The date can touch letters but cannot be part of a longer digit run. For example, `A2025_07_14_B.MD` becomes `A20250714_B.MD`. Invalid calendar dates are left unchanged with a warning. File extensions are preserved.
 
+Chinese `YYYY年M月` and `YYYY年MM月` year/month forms normalize anywhere in a filename stem or directory name to `YYYYMM`, padding a one-digit month to two digits. Remaining text is preserved. For example, `2025年07月_主题` becomes `202507_主题`, and `A2025年7月Topic.md` becomes `A202507Topic.md`. Invalid month values are left unchanged with a warning. File extensions are preserved.
+
 Add `-ConvertUnixMilliseconds` to convert runs of exactly 13 ASCII digits to UTC `YYYYMMDD_HHMMSS`, dropping milliseconds. Only timestamps strictly before the start of the current UTC day qualify; today's and future timestamps are left unchanged with a warning. For example, `A_1796630061100_B.md` becomes `A_20261207_075421_B.md` when run after December 7, 2026 UTC. Preview first: a 13-digit ID can look like a timestamp, and timestamps in the same second can produce the same destination name.
 
 

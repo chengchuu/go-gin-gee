@@ -90,6 +90,23 @@ try {
     $normalized = Convert-LeadingDateString -Name $Name -Century $Century
     $stem = $normalized.Substring(0, $normalized.Length - $Extension.Length)
     $culture = [Globalization.CultureInfo]::InvariantCulture
+    $chineseMonth = [regex]'(?<![0-9])[0-9]{4}\u5E74[0-9]{1,2}\u6708(?=$|[^0-9]|[0-9]{4}\u5E74)'
+    $chineseResult = [Text.StringBuilder]::new()
+    $chineseEnd = 0
+    for ($candidate = $chineseMonth.Match($stem); $candidate.Success; $candidate = $chineseMonth.Match($stem, $next)) {
+      $parts = [regex]::Match($candidate.Value, '^(?<year>[0-9]{4})\u5E74(?<month>[0-9]{1,2})\u6708$')
+      $compact = '{0}{1:D2}' -f $parts.Groups['year'].Value, [int]$parts.Groups['month'].Value
+      $month = [datetime]::MinValue
+      if (![datetime]::TryParseExact($compact, 'yyyyMM', $culture, [Globalization.DateTimeStyles]::None, [ref]$month)) {
+        Write-Warning "Invalid Chinese year/month '$($candidate.Value)' in '$Name', skipping."
+        $next = $candidate.Index + 1
+        continue
+      }
+      $null = $chineseResult.Append($stem, $chineseEnd, $candidate.Index - $chineseEnd).Append($compact)
+      $chineseEnd = $next = $candidate.Index + $candidate.Length
+    }
+    $stem = $chineseResult.Append($stem, $chineseEnd, $stem.Length - $chineseEnd).ToString()
+
     # An invalid candidate must not consume the start of an overlapping valid date.
     $calendar = [regex]'(?<![0-9])(?:[0-9]{4}_[0-9]{2}_?[0-9]{2}|[0-9]{6}_[0-9]{2})(?![0-9])'
     $result = [Text.StringBuilder]::new()

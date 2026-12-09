@@ -175,15 +175,13 @@ try {
     return
   }
 
-  $collisions = $renamePlan |
-    Group-Object { "{0}`0{1}" -f $_.ParentPath, $_.NewName.ToUpperInvariant() } |
-    Where-Object { $_.Count -gt 1 }
+  $collisions = @(Get-RenameCollisionGroups $renamePlan)
 
   if ($collisions.Count -gt 0) {
     Write-Error "Rename collision detected after applying replacements. No files were renamed."
     foreach ($collision in $collisions) {
-      Write-Error ("Target collision: {0}" -f $collision.Group[0].TargetPath)
-      foreach ($item in $collision.Group) {
+      Write-Error ("Target collision: {0}" -f $collision[0].TargetPath)
+      foreach ($item in $collision) {
         Write-Error ("  Source: {0}" -f $item.Item.FullName)
       }
     }

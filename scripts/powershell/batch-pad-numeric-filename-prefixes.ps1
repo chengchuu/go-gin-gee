@@ -33,6 +33,7 @@ try {
   . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
   . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1')
   . (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
+  . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
   $ErrorActionPreference = 'Stop'
@@ -63,17 +64,22 @@ try {
           OriginalName = $file.Name
           NewName = $newName
           Target = Join-Path $file.DirectoryName $newName
+          Parent = $file.DirectoryName
         }
       }
     )
 
     # Preflight the entire batch before changing any files, including recursive results.
-    $targets = [System.Collections.Generic.Dictionary[string,string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $targetsByParent = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
     foreach ($item in $plan) {
-      if ($targets.ContainsKey($item.Target)) {
-        throw "Target collision: '$($targets[$item.Target])' and '$($item.Source)' -> '$($item.Target)'. No files were renamed."
+      if (!$targetsByParent.ContainsKey($item.Parent)) {
+        $targetsByParent[$item.Parent] = [Collections.Generic.Dictionary[string,string]]::new((Get-RenameTargetComparer $item.Parent))
       }
-      $targets.Add($item.Target, $item.Source)
+      $targets = $targetsByParent[$item.Parent]
+      if ($targets.ContainsKey($item.NewName)) {
+        throw "Target collision: '$($targets[$item.NewName])' and '$($item.Source)' -> '$($item.Target)'. No files were renamed."
+      }
+      $targets.Add($item.NewName, $item.Source)
       if (Test-Path -LiteralPath $item.Target) {
         throw "Target already exists: '$($item.Source)' -> '$($item.Target)'. No files were renamed."
       }

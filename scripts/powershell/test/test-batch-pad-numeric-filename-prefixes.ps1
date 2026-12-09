@@ -95,6 +95,13 @@ try {
   Invoke-Padding 0 @('-Path', $separate, '-Separator', 'S', '-Length', '3', '-Recurse')
   foreach ($name in @('a', 'b')) { Assert-Names (Join-Path $separate $name) @('001S_A.mp3') }
 
+  if ($IsLinux) {
+    $caseDistinct = Join-Path $root 'case-distinct'
+    New-Fixture $caseDistinct @('1S_a.mp3', '1S_A.mp3')
+    Invoke-Padding 0 @('-Path', $caseDistinct, '-Separator', 'S', '-Length', '3')
+    Assert-Names $caseDistinct @('001S_a.mp3', '001S_A.mp3')
+  }
+
   $empty = Join-Path $root 'empty'
   $null = New-Item -ItemType Directory -Path $empty
   Invoke-Padding 0 @('-Path', $empty, '-Separator', 'S', '-Length', '3')

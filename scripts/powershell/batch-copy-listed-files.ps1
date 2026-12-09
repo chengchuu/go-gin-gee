@@ -13,6 +13,7 @@ param(
 $elapsedTimer = [Diagnostics.Stopwatch]::StartNew()
 try {
   . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
+  . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
 
   $ErrorActionPreference = 'Stop'
@@ -105,8 +106,9 @@ try {
   $sourceIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
   $source = Get-RootDirectory $SourceRoot
   $destination = Get-RootDirectory $DestinationRoot
-  if ($source -ieq $destination) { throw 'Source and destination roots must be distinct.' }
-  $seen = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
+  if (Test-SameFilesystemPath -Left $source -Right $destination) { throw 'Source and destination roots must be distinct.' }
+  $seenComparer = Get-RenameTargetComparer $destination
+  $seen = [Collections.Generic.Dictionary[string,string]]::new($seenComparer)
   $plan = @(foreach ($line in Get-Content -LiteralPath $FileList -Encoding UTF8) {
     $name = $line.Trim()
     if (!$name) { continue }

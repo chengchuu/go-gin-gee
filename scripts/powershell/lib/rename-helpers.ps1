@@ -76,24 +76,36 @@ function Invoke-ApprovedRenamePlan {
   # so moving a parent cannot invalidate a child's temporary path.
   try {
     foreach ($entry in $Entries) {
+      if ($null -eq $entry.PSObject.Properties['Finalized']) {
+        $entry | Add-Member -NotePropertyName Finalized -NotePropertyValue $false
+      }
       do {
         $tempName = '{0}{1}.tmp' -f $TemporaryPrefix, [guid]::NewGuid().ToString('N')
         $tempPath = Join-Path $entry.ParentPath $tempName
       } while (Test-Path -LiteralPath $tempPath)
       Invoke-RenameStep -Entry $entry -Source $entry.Item.FullName -Destination $tempName -NoOverwrite:$NoOverwrite
       $entry.TempPath = $tempPath
-      if ($FinalizeEach) { Complete-PlannedRename -Entry $entry -NoOverwrite:$NoOverwrite }
+      if ($FinalizeEach) {
+        Complete-PlannedRename -Entry $entry -NoOverwrite:$NoOverwrite
+        $entry.Finalized = $true
+      }
     }
     if (!$FinalizeEach) {
       foreach ($entry in $Entries) { Complete-PlannedRename -Entry $entry -NoOverwrite:$NoOverwrite }
     }
   } catch {
     foreach ($entry in $Entries) {
-      if ($null -eq $entry.TempPath) { continue }
       try {
-        Invoke-RenameStep -Entry $entry -Source $entry.TempPath -Destination $entry.Item.Name -NoOverwrite:$NoOverwrite
+        if ($null -ne $entry.TempPath) {
+          Invoke-RenameStep -Entry $entry -Source $entry.TempPath -Destination $entry.Item.Name -NoOverwrite:$NoOverwrite
+        } elseif ($entry.PSObject.Properties['Finalized'] -and $entry.Finalized) {
+          if (Test-RenameDestinationExists $entry.TargetPath) {
+            Invoke-RenameStep -Entry $entry -Source $entry.TargetPath -Destination $entry.Item.Name -NoOverwrite:$NoOverwrite
+          }
+        }
       } catch {
-        Write-Warning "Could not restore temporary item: $($_.Exception.Message)" -WarningAction Continue
+        $restoreKind = if ($null -ne $entry.TempPath) { 'temporary item' } else { 'renamed item' }
+        Write-Warning ("Could not restore {0}: {1}" -f $restoreKind, $_.Exception.Message) -WarningAction Continue
       }
     }
     throw
@@ -134,4 +146,35 @@ function Test-SameFilesystemPath {
   }
 
   return ($LASTEXITCODE -eq 0 -and $leftIdentity -eq $rightIdentity)
+}
+
+function Get-RenameTargetComparer([string]$Path) {
+  if ($IsWindows -or $env:OS -eq 'Windows_NT') {
+    return [StringComparer]::OrdinalIgnoreCase
+  }
+  if ($IsLinux) {
+    return [StringComparer]::Ordinal
+  }
+  if ($IsMacOS) {
+    return [StringComparer]::OrdinalIgnoreCase
+  }
+  return [StringComparer]::Ordinal
+}
+
+function Get-RenameCollisionGroups($Entries) {
+  $parents = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  foreach ($entry in $Entries) {
+    if (!$parents.ContainsKey($entry.ParentPath)) { $parents[$entry.ParentPath] = [Collections.Generic.List[object]]::new() }
+    $parents[$entry.ParentPath].Add($entry)
+  }
+  foreach ($parent in $parents.GetEnumerator()) {
+    $targets = [Collections.Generic.Dictionary[string,object]]::new((Get-RenameTargetComparer $parent.Key))
+    foreach ($entry in $parent.Value) {
+      if (!$targets.ContainsKey($entry.TargetPath)) { $targets[$entry.TargetPath] = [Collections.Generic.List[object]]::new() }
+      $targets[$entry.TargetPath].Add($entry)
+    }
+    foreach ($target in $targets.GetEnumerator()) {
+      if ($target.Value.Count -gt 1) { ,$target.Value }
+    }
+  }
 }

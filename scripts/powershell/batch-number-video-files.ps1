@@ -33,7 +33,8 @@ try {
   })
 
   function Assert-TargetsAvailable($Entries, $Occupants) {
-    $moving = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $comparer = Get-RenameTargetComparer $Path
+    $moving = [Collections.Generic.HashSet[string]]::new($comparer)
     foreach ($entry in $Entries) { $null = $moving.Add($entry.Item.Name) }
     foreach ($entry in $Entries) {
       foreach ($name in $Occupants[$entry.NewName]) {
@@ -44,7 +45,7 @@ try {
     }
   }
 
-  $occupants = @{}
+  $occupants = [Collections.Generic.Dictionary[string,object]]::new((Get-RenameTargetComparer $Path))
   foreach ($item in Get-ChildItem -LiteralPath $Path -Force) {
     if (!$occupants.ContainsKey($item.Name)) { $occupants[$item.Name] = @() }
     $occupants[$item.Name] += $item.Name

@@ -6,6 +6,8 @@ Run commands from the repository root unless noted. Replace quoted placeholders 
 
 [Go](#go) · [TypeScript](#typescript) · [PowerShell](#powershell) · [Bash](#bash)
 
+[Windows 10 tests](#run-powershell-regression-tests) · [PowerShell utilities](#convert-name-case) · [Date prefix](#prefix-files-with-their-dates) · [Exclusions](#exclude-directory-names)
+
 **When generating a command:** identify the shell, target path or URL, desired result, and whether changes should be recursive. If a missing detail could change which files or repositories are affected, ask for it. Quote paths and literal replacement values for the user's shell. Show the command without running it. For renames or deletion, give the documented preview first; if the tool has no preview, say so. Do not invent a dry-run flag or silently choose a destructive alternative.
 
 ## Go

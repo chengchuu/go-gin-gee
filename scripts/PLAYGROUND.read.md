@@ -11,8 +11,18 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 <!-- omit from toc -->
 ## Table of contents
 
-- [Normalize dates and Unix timestamps in image filenames](#normalize-dates-and-unix-timestamps-in-image-filenames)
+- [Prefix image filenames with metadata dates](#prefix-image-filenames-with-metadata-dates)
   - [Set the target directory and manifest path](#set-the-target-directory-and-manifest-path)
+  - [Check ExifTool availability](#check-exiftool-availability)
+  - [Handle recoverable metadata warnings](#handle-recoverable-metadata-warnings)
+  - [Detect and resolve filename collisions](#detect-and-resolve-filename-collisions)
+  - [Prefix image filenames](#prefix-image-filenames)
+  - [Verify consecutive underscores](#verify-consecutive-underscores)
+  - [Verify file integrity](#verify-file-integrity)
+  - [Date prefix results](#date-prefix-results)
+  - [Date prefix notes](#date-prefix-notes)
+- [Normalize dates and Unix timestamps in image filenames](#normalize-dates-and-unix-timestamps-in-image-filenames)
+  - [Set the target directory and manifest path](#set-the-target-directory-and-manifest-path-1)
   - [Normalize image filename dates](#normalize-image-filename-dates)
   - [Verify file integrity against the existing manifest](#verify-file-integrity-against-the-existing-manifest)
   - [Date normalization results](#date-normalization-results)
@@ -27,7 +37,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
   - [Set the image directory](#set-the-image-directory)
   - [Convert image filename stems to uppercase](#convert-image-filename-stems-to-uppercase)
   - [Normalize separators and abbreviate common names](#normalize-separators-and-abbreviate-common-names)
-  - [Verify consecutive underscores](#verify-consecutive-underscores)
+  - [Verify consecutive underscores](#verify-consecutive-underscores-1)
   - [Image normalization results](#image-normalization-results)
   - [Image normalization notes](#image-normalization-notes)
 - [Normalize audio filenames recursively](#normalize-audio-filenames-recursively)
@@ -58,6 +68,412 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 - [Restore assets from an access-log path list](#restore-assets-from-an-access-log-path-list)
 - [Save a deployed site's link report](#save-a-deployed-sites-link-report)
 
+## Prefix image filenames with metadata dates
+
+Use Windows PowerShell on Windows 10 to prefix image filenames with their
+selected dates recursively, resolve filename collisions without removing
+content copies, and verify filename normalization.
+
+The following operations were completed on December 9, 2026:
+
+- Read image capture dates using ExifTool.
+- Resolve Unicode filename and directory path encoding issues.
+- Handle allowlisted, recoverable metadata warnings.
+- Preserve valid metadata dates despite unrelated metadata warnings.
+- Remove redundant valid date tokens from filename stems.
+- Prefix filenames with the winning date.
+- Insert `MET` or `NAM` date-source labels.
+- Resolve eligible filename collisions using `SuffixBySize`.
+- Preserve original file extensions and directory names.
+- Preserve distinct files and identical content copies.
+- Verify that no consecutive underscores remain in eligible image filenames.
+
+Environment:
+
+- OS: Windows 10
+- Architecture: x64
+- CPU: AMD Ryzen 7 1700X
+- Shell: Windows PowerShell
+- ExifTool: 13.66
+
+Run the commands from the repository root.
+
+### Set the target directory and manifest path
+
+```powershell
+$path = "C:\Example\Images"
+$manifestPath = "C:\Example\Manifests\Images-XYZ.manifest.json"
+```
+
+The manifest must already exist and contain a valid version 4 baseline
+created before filename normalization.
+
+Reuse the original manifest rather than creating a new one after renaming.
+
+### Check ExifTool availability
+
+```powershell
+exiftool -ver
+```
+
+Observed output:
+
+```text
+13.66
+```
+
+ExifTool must be available on PATH before using the ExifTool metadata reader.
+
+### Handle recoverable metadata warnings
+
+The initial recursive preview failed when ExifTool returned the following
+warning:
+
+```text
+Invalid EXIF text encoding for UserComment
+```
+
+A separate read-only metadata diagnostic confirmed that ExifTool could
+still extract a valid EXIF capture date and returned exit code `0`.
+
+The metadata reader was subsequently improved to use UTF-8 argument
+streaming for Unicode filename handling and to distinguish recoverable
+warnings from fatal diagnostics.
+
+A subsequent preview encountered another warning:
+
+```text
+[minor] Unrecognized MakerNotes
+```
+
+A read-only diagnostic again confirmed that the required EXIF capture
+date remained readable and that ExifTool returned exit code `0`.
+
+The recoverable warning allowlist was extended accordingly.
+
+The updated metadata reader accepts the following specific warnings:
+
+| Warning | Behavior |
+|:--------|:---------|
+| `Invalid EXIF text encoding for UserComment` | Report warning and continue |
+| `IPTCDigest is not current. XMP may be out of sync` | Report warning and continue |
+| `[minor] Unrecognized MakerNotes` | Report warning and continue |
+
+The reader also accepts the supported repetition-count suffixes, such
+as `[x2]`, for these warnings.
+
+All three warning types were observed and successfully handled during
+the subsequent recursive preview.
+
+The reader preserves usable date metadata instead of discarding it
+because of an unrelated, allowlisted warning.
+
+Other warnings, explicit errors, unexpected diagnostics, malformed
+metadata responses, and nonzero ExifTool exit codes remain fatal.
+
+The utility does not repair or rewrite embedded metadata.
+
+### Detect and resolve filename collisions
+
+The initial collision-detection preview used the default `Stop` policy:
+
+```powershell
+./scripts/powershell/batch-prefix-file-dates.ps1 `
+    -Path $path `
+    -FileType Image `
+    -MetadataSource ExifTool `
+    -DateSourceLabel `
+    -SkipCommonFiles `
+    -Recurse `
+    -WhatIf
+```
+
+Metadata scanning completed, but two images produced the same
+destination filename because they shared the same winning EXIF
+capture timestamp.
+
+Representative collision output with private paths replaced:
+
+```text
+Target collision: C:\Example\Images\20200606_150505_MET.jpg
+  Source: C:\Example\Images\20200606_150504.jpg [EXIF:DateTimeOriginal]
+  Source: C:\Example\Images\20200606_15050401.jpg [EXIF:DateTimeOriginal]
+  Distinct content groups: 2
+Elapsed: 26.8 s
+Date prefix collision detected. No files were renamed.
+```
+
+The collision detector identified two distinct content groups.
+
+Neither file was removed or overwritten.
+
+Use `-OnCollision SuffixBySize` to resolve eligible filename collisions
+while preserving all file contents and content copies.
+
+| Suffix | Meaning |
+|:-------|:--------|
+| No suffix | Representative of a content group |
+| `_ALT_01` | Representative of another distinct content group |
+| `_ALT_02` | Representative of another distinct content group |
+| `_DUP_01` | An identical content copy |
+| `_DUP_02` | Another identical content copy |
+
+For a collision group without an existing representative, the expected
+result may include:
+
+```text
+20200606_150505_MET.jpg
+20200606_150505_MET_ALT_01.jpg
+```
+
+These names illustrate the collision-resolution policy. The exact source
+file assignments must be checked in the preview.
+
+### Prefix image filenames
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-prefix-file-dates.ps1 `
+    -Path $path `
+    -FileType Image `
+    -MetadataSource ExifTool `
+    -DateSourceLabel `
+    -OnCollision SuffixBySize `
+    -SkipCommonFiles `
+    -Recurse `
+    -WhatIf
+```
+
+Review the proposed filenames, selected date sources, metadata warnings,
+and collision suffix assignments before applying the changes.
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-prefix-file-dates.ps1 `
+    -Path $path `
+    -FileType Image `
+    -MetadataSource ExifTool `
+    -DateSourceLabel `
+    -OnCollision SuffixBySize `
+    -SkipCommonFiles `
+    -Recurse
+```
+
+The image date-prefix operation was reported successful after enabling
+the `SuffixBySize` collision policy.
+
+The total number of renamed files and the final execution elapsed time
+were not recorded.
+
+Example transformations based on observed metadata and synthetic filenames:
+
+| Before | Expected after | Winning source |
+|:-------|:---------------|:---------------|
+| `20230415_0132_8.jpg` | `20191215_133921_MET_0132_8.jpg` | EXIF DateTimeOriginal |
+| `SAMPLE.jpg` | `20160910_182118_MET_SAMPLE.jpg` | EXIF DateTimeOriginal |
+| `20200812_015512_20200812_A_20200812_B.jpg` | `20200812_015512_NAM_A_B.jpg` | Filename |
+| `PHOTO_20250714.jpg` | `20250714_NAM_PHOTO.jpg` | Filename |
+| `20250714_NAM_PHOTO.jpg` | Unchanged | Filename |
+| `20250714_MET_PHOTO.jpg` | Unchanged | Existing metadata label |
+
+The filename-based examples assume that no higher-priority metadata
+date changes the selected date.
+
+These examples illustrate the expected behavior and are not a complete
+record of the actual renamed files.
+
+### Verify consecutive underscores
+
+After the successful date-prefix operation, preview the replacement
+of consecutive underscores in image filename stems:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path `
+    -TargetType File `
+    -FileType Image `
+    -ExcludeExtension `
+    -Replace "__=_" `
+    -SkipCommonFiles `
+    -Recurse `
+    -WhatIf
+```
+
+Actual verification output:
+
+```text
+No file names need changes.
+Elapsed: 982 ms
+```
+
+The preview confirmed that no eligible image filename stems contained
+consecutive underscores requiring replacement.
+
+No additional rename operation was necessary.
+
+If a future preview identifies consecutive underscores, review the
+proposed changes and apply the replacement:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path `
+    -TargetType File `
+    -FileType Image `
+    -ExcludeExtension `
+    -Replace "__=_" `
+    -SkipCommonFiles `
+    -Recurse
+```
+
+Repeat the preview and apply commands as necessary until no filenames
+require changes.
+
+The apply command was not executed in this recorded underscore
+verification because the preview found no changes.
+
+### Verify file integrity
+
+After completing filename normalization, verify the directory against
+the original version 4 manifest:
+
+```powershell
+./scripts/powershell/directory-manifest.ps1 `
+    -Mode Verify `
+    -Path $path `
+    -ManifestPath $manifestPath `
+    -Strict
+
+$LASTEXITCODE
+```
+
+Expected verification output:
+
+```text
+Summary: files=3416 missing=0 unexpected=0 skipped=0 excludedDirectories=2 excludedFiles=8
+OK: all baseline file content copies are present.
+```
+
+Expected exit code:
+
+```text
+0
+```
+
+Verification automatically reuses the directory and filename exclusions
+recorded in the manifest.
+
+There is no need to repeat `-SkipCommonFiles`.
+
+Strict verification matches files by SHA-256 hash and byte size,
+counting identical content copies.
+
+The original baseline and the preceding image date normalization were
+already verified successfully. Strict verification after this date-prefix
+operation has not yet been recorded.
+
+### Date prefix results
+
+The metadata-reader improvements, collision detection, collision
+resolution, and final underscore verification were confirmed through
+the real-world workflow.
+
+| Operation | Result |
+|:----------|:-------|
+| ExifTool version | 13.66 |
+| Unicode path handling | Successful |
+| UserComment warning handling | Successful |
+| IPTC digest warning handling | Successful |
+| MakerNotes warning handling | Successful |
+| Metadata scanning | Successful |
+| Invalid date validation | Successful |
+| Default collision detection | Successfully blocked conflicting targets |
+| Collision-detection preview elapsed time | 26.8 s |
+| Collision-resolution policy | `SuffixBySize` |
+| Image date prefixing | Reported successful |
+| Date-prefix renamed file count | Not recorded |
+| Date-prefix execution elapsed time | Not recorded |
+| Final underscore verification | Successful |
+| Files requiring underscore replacement | 0 |
+| Final underscore preview elapsed time | 982 ms |
+| Additional underscore cleanup | Not required |
+| Post-operation strict manifest verification | Not yet recorded |
+
+### Date prefix notes
+
+- `batch-prefix-file-dates.ps1` operates on files only.
+- `-FileType Image` selects supported image extensions case-insensitively.
+- `-Recurse` includes files in non-excluded subdirectories.
+- `-MetadataSource ExifTool` selects the ExifTool metadata reader.
+- ExifTool is the default metadata reader.
+- ExifTool receives paths through a UTF-8 argument stream.
+- Unicode filenames and directory names are preserved.
+- Valid EXIF DateTimeOriginal metadata takes priority for supported
+  image formats.
+- Without a priority metadata date, eligible metadata dates and
+  filename dates follow the existing comparison rules.
+- The script preserves the clock fields returned by metadata readers.
+- Metadata timestamps are not implicitly converted to UTC.
+- Every valid `YYYYMMDD` or `YYYYMMDD_HHMMSS` date token is removed
+  from the original filename stem before adding the selected prefix.
+- Invalid calendar dates remain unchanged and produce a warning.
+- Numeric identifiers may resemble dates. Review the preview carefully.
+- `-DateSourceLabel` inserts `MET` for metadata dates or `NAM` for
+  filename dates.
+- An existing `MET` label remains when the date prefix is unchanged,
+  including during a filename-only run.
+- The default separator is `_`.
+- The date and time are separated by an underscore.
+- `-OnCollision Stop` is the default collision policy.
+- `-OnCollision SuffixBySize` resolves eligible naming collisions
+  using `_ALT_nn` and `_DUP_nn`.
+- Collision suffixes do not indicate that any file has been deleted.
+- The collision policy preserves distinct content and identical
+  content copies.
+- Existing representatives are not unnecessarily renumbered.
+- Unresolved destination collisions remain fatal.
+- A fatal metadata error stops preflight before any file is renamed.
+- `-WhatIf` previews changes without renaming files.
+- Recoverable metadata warnings do not prevent successful processing.
+- Do not globally suppress ExifTool warnings with `-m`.
+- Do not repair embedded metadata as part of filename normalization.
+- The script preserves the original file extension, including its
+  period and case.
+- `-SkipCommonFiles` is enabled by default and is specified explicitly
+  for clarity.
+- The default directory exclusion policy protects excluded subtrees.
+- The underscore replacement command uses `-ExcludeExtension` to
+  preserve the original extension.
+- A single underscore replacement pass may not collapse all consecutive
+  underscores.
+- If the preview reports no changes, do not execute an unnecessary
+  replacement operation.
+- Stop after any unexpected result before proceeding to the next operation.
+- Completed renames are not automatically rolled back after a runtime
+  failure.
+- Preserve the original manifest for subsequent integrity verification.
+- Strict manifest verification checks content copies rather than
+  original filenames.
+- See [Prefix files with their dates](./README.md#prefix-files-with-their-dates),
+  [Replace text in names](./README.md#replace-text-in-names),
+  [Skip common files](./README.md#skip-common-files),
+  [Exclude directory names](./README.md#exclude-directory-names), and
+  [Create or verify a directory manifest](./README.md#create-or-verify-a-directory-manifest).
+
+The original metadata diagnostics, collision-detection preview,
+successful date-prefix operation, and final underscore verification
+were recorded on Windows 10.
+
+Private paths and selected filenames have been replaced with generic
+examples.
+
+The recorded collision-preview elapsed time and final underscore
+verification output are preserved from the actual executions.
+
+The final rename count, successful date-prefix execution elapsed time,
+and post-operation strict manifest verification remain unrecorded.
+
 ## Normalize dates and Unix timestamps in image filenames
 
 Use Windows PowerShell on Windows 10 to normalize calendar dates and Unix millisecond timestamps in image filenames recursively, then verify file integrity against an existing content-based directory manifest.
@@ -85,7 +501,7 @@ Run the commands from the repository root.
 
 ```powershell
 $path = "C:\Example\Images"
-$manifestPath = "C:\Example\Manifests\Images-20261208-214440.manifest.json"
+$manifestPath = "C:\Example\Manifests\Images-XYZ.manifest.json"
 ```
 
 The manifest must already exist and contain a valid version 4 baseline created before filename normalization.
@@ -276,7 +692,7 @@ $LASTEXITCODE
 Observed output with the private manifest path replaced:
 
 ```text
-Created: C:\Example\Manifests\Directory-20261208-214440.manifest.json (files=3416 skipped=0 excludedDirectories=2 excludedFiles=8)
+Created: C:\Example\Manifests\Directory-XYZ.manifest.json (files=3416 skipped=0 excludedDirectories=2 excludedFiles=8)
 ```
 
 Exit code:

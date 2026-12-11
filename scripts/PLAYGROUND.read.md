@@ -11,6 +11,14 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 <!-- omit from toc -->
 ## Table of contents
 
+- [Normalize directory names recursively](#normalize-directory-names-recursively)
+  - [Set the directory normalization paths](#set-the-directory-normalization-paths)
+  - [Convert directory names to uppercase](#convert-directory-names-to-uppercase)
+  - [Normalize directory name separators](#normalize-directory-name-separators)
+  - [Verify consecutive underscores in directory names](#verify-consecutive-underscores-in-directory-names)
+  - [Verify integrity after directory normalization](#verify-integrity-after-directory-normalization)
+  - [Directory normalization results](#directory-normalization-results)
+  - [Directory normalization notes](#directory-normalization-notes)
 - [Prefix image filenames with metadata dates](#prefix-image-filenames-with-metadata-dates)
   - [Set the target directory and manifest path](#set-the-target-directory-and-manifest-path)
   - [Check ExifTool availability](#check-exiftool-availability)
@@ -67,6 +75,313 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 - [Find empty directory trees](#find-empty-directory-trees)
 - [Restore assets from an access-log path list](#restore-assets-from-an-access-log-path-list)
 - [Save a deployed site's link report](#save-a-deployed-sites-link-report)
+
+## Normalize directory names recursively
+
+Use Windows PowerShell on Windows 10 to normalize directory names recursively
+while preserving filenames, file contents, and existing content copies.
+
+The following operations were successfully completed on December 11, 2026:
+
+- Convert English letters in directory names to uppercase.
+- Replace hyphens (`-`) with underscores (`_`).
+- Replace spaces (` `) with underscores (`_`).
+- Replace opening parentheses (`(`) with underscores (`_`).
+- Replace closing parentheses (`)`) with underscores (`_`).
+- Collapse consecutive underscores into a single underscore.
+- Preserve Chinese characters and other unaffected characters.
+- Preserve the target root directory name.
+- Preserve filenames and file contents.
+- Respect the default directory exclusion policy.
+- Verify file integrity against the existing content-based directory
+  manifest using `-Strict`.
+
+Environment:
+
+- OS: Windows 10
+- Architecture: x64
+- CPU: AMD Ryzen 7 1700X
+- Shell: Windows PowerShell
+
+Run the commands from the repository root.
+
+### Set the directory normalization paths
+
+```powershell
+$path = "C:\Example\Directory"
+$manifestPath = "C:\Example\Manifests\Directory-XYZ.manifest.json"
+```
+
+The manifest must already exist and contain a valid version 4 baseline
+created before filename and directory normalization.
+
+Reuse the original manifest rather than creating a new one after
+renaming directories.
+
+### Convert directory names to uppercase
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-convert-name-case.ps1 `
+    -Path $path `
+    -TargetType Directory `
+    -Mode Upper `
+    -Recurse `
+    -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-convert-name-case.ps1 `
+    -Path $path `
+    -TargetType Directory `
+    -Mode Upper `
+    -Recurse
+```
+
+The uppercase conversion completed successfully.
+
+Only English letters in eligible directory names are converted.
+Chinese characters and filenames remain unchanged.
+
+The target root directory itself is not renamed.
+
+### Normalize directory name separators
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path `
+    -TargetType Directory `
+    -Recurse `
+    -Replace "-=_" `
+    -Replace " =_" `
+    -Replace "(=_" `
+    -Replace ")=_" `
+    -Replace "__=_" `
+    -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path `
+    -TargetType Directory `
+    -Recurse `
+    -Replace "-=_" `
+    -Replace " =_" `
+    -Replace "(=_" `
+    -Replace ")=_" `
+    -Replace "__=_"
+```
+
+The separator normalization completed successfully.
+
+Replacement rules are applied sequentially in the specified order.
+
+The final replacement rule collapses consecutive underscores introduced
+by the preceding rules. Additional passes may be necessary when a name
+contains more than two consecutive underscores.
+
+### Verify consecutive underscores in directory names
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path `
+    -TargetType Directory `
+    -Recurse `
+    -Replace "__=_" `
+    -WhatIf
+```
+
+If the preview identifies remaining consecutive underscores, apply
+the replacement:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path `
+    -TargetType Directory `
+    -Recurse `
+    -Replace "__=_"
+```
+
+Repeat the preview and apply commands as necessary until no eligible
+directory names require changes.
+
+For example, collapsing five consecutive underscores may require
+three replacement passes:
+
+```text
+A_____B
+A___B
+A__B
+A_B
+```
+
+The underscore cleanup workflow was reported successful.
+
+The number of replacement passes, renamed directory count, and final
+preview elapsed time were not recorded.
+
+### Verify integrity after directory normalization
+
+After completing directory normalization, verify the directory against
+the original version 4 manifest:
+
+```powershell
+./scripts/powershell/directory-manifest.ps1 `
+    -Mode Verify `
+    -Path $path `
+    -ManifestPath $manifestPath `
+    -Strict
+
+$LASTEXITCODE
+```
+
+Expected verification output based on the existing baseline:
+
+```text
+Summary: files=3416 missing=0 unexpected=0 skipped=0 excludedDirectories=2 excludedFiles=8
+OK: all baseline file content copies are present.
+```
+
+Expected exit code:
+
+```text
+0
+```
+
+Strict manifest verification was reported successful.
+
+The complete verification output and elapsed time were not recorded
+for this run.
+
+Verification automatically reuses the directory and filename exclusions
+recorded in the manifest. There is no need to repeat `-SkipCommonFiles`.
+
+The version 4 manifest matches files by SHA-256 hash and byte size,
+counting identical content copies.
+
+Directory renames change file paths but do not cause strict verification
+to fail when file contents and copy counts remain unchanged within
+the scanned scope.
+
+No new manifest was required.
+
+### Directory normalization results
+
+All directory normalization commands and strict manifest verification
+were reported successful on Windows 10.
+
+| Operation | Result |
+|:----------|:-------|
+| Recursive directory scanning | Successful |
+| Uppercase conversion | Successful |
+| Hyphen replacement | Successful |
+| Space replacement | Successful |
+| Parenthesis replacement | Successful |
+| Consecutive underscore cleanup | Successful |
+| Destination collision handling | No blocking collision reported |
+| Default directory exclusions | Enabled |
+| Root directory name | Preserved by design |
+| Filenames | Preserved by design |
+| Strict manifest verification | Reported successful |
+| Renamed directory count | Not recorded |
+| Normalization elapsed time | Not recorded |
+| Verification elapsed time | Not recorded |
+| New manifest required | No |
+
+Example transformations using synthetic directory names:
+
+| Before | Expected after |
+|:-------|:---------------|
+| `Group Photos` | `GROUP_PHOTOS` |
+| `personal-images` | `PERSONAL_IMAGES` |
+| `Images (2025)` | `IMAGES_2025_` |
+| `Sample - Photos` | `SAMPLE_PHOTOS` |
+| `sample___images` | `SAMPLE_IMAGES` |
+| `Photo (Original)` | `PHOTO_ORIGINAL_` |
+| `旅行 Photos` | `旅行_PHOTOS` |
+| `2025年07月` | Unchanged |
+| `ALREADY_NORMALIZED` | Unchanged |
+| `.git` | Excluded |
+| `.vscode` | Excluded |
+| `node_modules` | Excluded |
+
+The examples illustrate the expected final results after completing
+all normalization passes. They are not a complete record of the
+actual renamed directories.
+
+### Directory normalization notes
+
+- `-TargetType Directory` limits processing to directory names.
+- `-Recurse` includes eligible directories at every scanned depth.
+- `-Mode Upper` converts English letters to uppercase.
+- Chinese characters and other unaffected characters are preserved.
+- Uppercase conversion precedes separator normalization.
+- Text replacement is literal and case-sensitive.
+- Multiple replacement rules are applied sequentially in the
+  specified order.
+- The first `=` separates the source text from its replacement.
+- Hyphens, spaces, and parentheses are replaced with underscores.
+- A single replacement pass may not collapse all consecutive
+  underscores.
+- Repeat underscore replacement only when the preview identifies
+  remaining changes.
+- Leading and trailing underscores are not removed by this workflow.
+- Internal periods remain unchanged.
+- Calendar date normalization is outside the scope of this case.
+- The root directory itself is not renamed.
+- Directory renames change descendant paths without changing
+  descendant filenames.
+- `-FileType` is unnecessary because directory mode ignores media
+  type filters.
+- `-ExcludeExtension` is unnecessary because directory mode processes
+  the entire directory name.
+- `-SkipCommonFiles` is unnecessary because the common filename
+  preset applies to file candidates, not directory names.
+- The default directory exclusion policy remains enabled.
+- Excluded directory subtrees are protected automatically.
+- Ancestors of protected directories are preserved by the directory
+  rename utilities.
+- Destination collisions are checked before renaming, including
+  during previews.
+- `-WhatIf` previews changes without renaming directories.
+- Review the preview before each actual rename operation.
+- Stop after any unexpected result before proceeding to the
+  next operation.
+- The scripts attempt to restore unfinished renames after a
+  caught runtime error.
+- Completed renames are not automatically rolled back.
+- Keep the directory tree stable throughout preview, execution,
+  and verification.
+- Preserve the original manifest for subsequent integrity verification.
+- Strict manifest verification compares file contents and copy
+  counts rather than original paths.
+- Empty directories, directory names, file permissions, and
+  excluded contents are outside content-based verification.
+- Successful strict verification does not independently validate
+  the correctness of every directory rename.
+- See [Convert name case](./README.md#convert-name-case),
+  [Replace text in names](./README.md#replace-text-in-names),
+  [Exclude directory names](./README.md#exclude-directory-names),
+  and [Create or verify a directory manifest](./README.md#create-or-verify-a-directory-manifest).
+
+The original directory normalization commands and strict manifest
+verification were reported successful on Windows 10.
+
+Private paths and selected directory names have been replaced with
+generic examples.
+
+The exact rename counts, underscore replacement pass count,
+execution elapsed times, and final verification output were
+not recorded.
 
 ## Prefix image filenames with metadata dates
 

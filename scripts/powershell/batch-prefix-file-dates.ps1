@@ -12,12 +12,17 @@ param(
   [ValidateSet('ExifTool', 'WindowsShell', 'Filename')][string]$MetadataSource = 'ExifTool',
   [switch]$DateSourceLabel,
   [ValidateSet('_', '-')][string]$Separator = '_',
-  [ValidateSet('Stop', 'SuffixBySize')][string]$OnCollision = 'Stop'
+  [ValidateSet('Stop', 'SuffixBySize')][string]$OnCollision = 'Stop',
+  [switch]$UseFileSystemDates
 )
 
 . (Join-Path $PSScriptRoot 'lib/elapsed-time.ps1')
 $elapsedTimer = [Diagnostics.Stopwatch]::StartNew()
 try {
+  $cutoffUtc = if ($UseFileSystemDates) {
+    if (!$DateSourceLabel) { throw '-UseFileSystemDates requires -DateSourceLabel.' }
+    [datetime]::UtcNow
+  }
   . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
   . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1')
   . (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
@@ -72,7 +77,7 @@ try {
       $kind = Get-FileDateMetadataKind $item.Extension $MetadataSource
       $metadata = if ($kind -and $MetadataSource -eq 'ExifTool') { Convert-ExifToolFileMetadata $records[$item.FullName] $kind }
         elseif ($kind) { Read-WindowsShellFileDate $shellReader $item $kind }
-      $name = Get-DatePrefixedName $item $metadata $Separator -SuffixBySize:$suffixBySize -DateSourceLabel:$DateSourceLabel
+      $name = Get-DatePrefixedName $item $metadata $Separator -SuffixBySize:$suffixBySize -DateSourceLabel:$DateSourceLabel -FileSystemCutoffUtc $cutoffUtc
       if (!$name) { continue }
       $entry = [pscustomobject]@{
         Item = $item; ParentPath = $item.DirectoryName; NewName = $name.Name; CleanName = $name.CleanName

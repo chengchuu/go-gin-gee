@@ -266,6 +266,78 @@ try {
     Assert-Equal ([IO.File]::ReadAllText($fallbackFile.FullName)) 'fallback'
   }
 
+  & {
+    $cutoff = [datetime]::new(2025,1,1,0,0,0,[DateTimeKind]::Utc)
+    $early = $cutoff.AddHours(-1).AddTicks(1)
+    $prefix = $early.ToLocalTime().ToString('yyyyMMdd_HHmmss', [cultureinfo]::InvariantCulture)
+    $options = @{ DateSourceLabel=$true; FileSystemCutoffUtc=$cutoff }
+    $sample = @{Name='notes.PDF'; Extension='.PDF'; FullName='notes.PDF'; CreationTimeUtc=$early; LastWriteTimeUtc=$cutoff}
+    Assert-Equal (Get-DatePrefixedName $sample $null '_' -DateSourceLabel) $null
+    Assert-Equal (Get-DatePrefixedName $sample $null '_' @options).Name "$($prefix)_CRE_notes.PDF"
+    $sample.LastWriteTimeUtc = $early
+    Assert-Equal (Get-DatePrefixedName $sample $null '-' @options).Name "$($prefix)-CRE-notes.PDF"
+    $sample.CreationTimeUtc = $early.AddTicks(1)
+    Assert-Equal (Get-DatePrefixedName $sample $null '_' @options).Name "$($prefix)_MOD_notes.PDF"
+    $epoch = [datetime]::new(1970,1,1,0,0,0,[DateTimeKind]::Utc)
+    foreach ($invalid in $null, [datetime]::MinValue, [datetime]::FromFileTimeUtc(0), $epoch, $cutoff.AddTicks(1)) {
+      $sample.CreationTimeUtc = $invalid
+      $sample.LastWriteTimeUtc = $cutoff
+      Assert-Equal (Get-FileSystemDate $sample $cutoff).Source 'LastWriteTimeUtc'
+      $sample.LastWriteTimeUtc = $invalid
+      $warning = @(Get-DatePrefixedName $sample $null '_' @options 3>&1)
+      Assert-Equal $warning.Count 1
+      if ("$warning" -notmatch 'No usable filesystem timestamp') { throw "Unexpected output: $warning" }
+    }
+    $sample.CreationTimeUtc = $epoch.AddTicks(1)
+    Assert-Equal (Get-FileSystemDate $sample $cutoff).Source 'CreationTimeUtc'
+    $meta = New-FileDate $cutoff $false 'IPTC:DateCreated'
+    $chinese = '2020{0}01{1}15{2}' -f [char]0x5e74,[char]0x6708,[char]0x65e5
+    foreach ($pattern in '2020-01-15','2020_01_15','2020.01.15','2020_0115','202001_15',
+        '20-0115','20_0115',$chinese,"$($chinese)123456") {
+      $sample.Name = "$pattern-report.PDF"
+      Assert-Equal @(Get-DatePrefixedName $sample $null '_' -DateSourceLabel 3>&1).Count 0
+      $warning = @(Get-DatePrefixedName $sample $null '_' @options 3>&1)
+      Assert-Equal $warning.Count 1
+      if ("$warning" -notmatch 'Unsupported date format') { throw "Unexpected output: $warning" }
+      Assert-Equal (Get-DatePrefixedName $sample @{Fallback=$meta} '_' @options).Label 'MET'
+    }
+    foreach ($label in 'CRE','MOD') {
+      $sample.Name = "20250101_$($label)_report.PDF"
+      Assert-Equal (Get-DatePrefixedName $sample $null '_' -DateSourceLabel).Name "20250101_NAM_$($label)_report.PDF"
+      Assert-Equal (Get-DatePrefixedName $sample $null '_' @options).Name $sample.Name
+      Assert-Equal (Get-DatePrefixedName $sample @{Priority=$meta} '_' @options).Name '20250101_MET_report.PDF'
+    }
+    $sample.Name = 'trip_20230415.PDF'
+    Assert-Equal (Get-DatePrefixedName $sample $null '_' @options).Name '20230415_NAM_trip.PDF'
+
+    $files = @{'notes.PDF'='original'}
+    $folder = New-Case 'filesystem' $files
+    $original = Join-Path $folder 'notes.PDF'
+    [IO.File]::SetLastWriteTimeUtc($original, $early)
+    $hash = (Get-FileHash -LiteralPath $original -Algorithm SHA256).Hash
+    $argsFS = @{Path=$folder; MetadataSource='Filename'; UseFileSystemDates=$true; DateSourceLabel=$true}
+    Assert-ExclusionError { & $subject -Path 'missing' -UseFileSystemDates -WhatIf } '*requires -DateSourceLabel*'
+    Assert-ExclusionError { & $subject -Path $folder -UseFileSystemDates -DateSourceLabel:$false } '*requires -DateSourceLabel*'
+    & $subject -Path $folder -MetadataSource Filename -DateSourceLabel
+    & $subject @argsFS -WhatIf
+    Assert-Contents $folder $files
+    # Some filesystems report last write as creation time.
+    $file = Get-Item -LiteralPath $original
+    $result = Get-DatePrefixedName $file $null '_' -DateSourceLabel -FileSystemCutoffUtc ([datetime]::UtcNow)
+    $target = Join-Path $folder $result.Name
+    [IO.File]::WriteAllText($target, 'blocker')
+    Assert-ExclusionError { & $subject @argsFS } '*collision detected*'
+    Assert-Equal ([IO.File]::ReadAllText($original)) 'original'
+    Assert-Equal ([IO.File]::ReadAllText($target)) 'blocker'
+    [IO.File]::Delete($target)
+    & $subject @argsFS
+    & $subject @argsFS
+    Assert-Equal (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash $hash
+    Assert-ExclusionError {
+      Get-DatePrefixedName $file $null '_' @options
+    } '*File unavailable or changed*'
+  }
+
   $inputFiles = @{
     'project_20260702_topic_20260802.MD'='one'; '20240229_220101_a_20240229_b_20240229_010101.txt'='two'
     '20260101.txt'='date-only'; 'bad_20250229_20260801_250000.md'='invalid'

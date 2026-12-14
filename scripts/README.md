@@ -457,7 +457,8 @@ Video numbering and date formatting ask once per logical rename with `-Confirm`.
 | `-Recurse` | Switch | Off | Include subdirectories. |
 | `-FileType` | `All` or any combination of `Image`, `Video`, `Audio`, `Document` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-MetadataSource` | `ExifTool`, `WindowsShell`, `Filename` | `ExifTool` | Select a metadata reader or use filenames only. |
-| `-DateSourceLabel` | Switch | Off | Insert `MET` or `NAM` after the date prefix. |
+| `-DateSourceLabel` | Switch | Off | Label metadata (`MET`), filename (`NAM`), or optional filesystem estimates (`CRE` or `MOD`). |
+| `-UseFileSystemDates` | Switch | Off | Requires `-DateSourceLabel`. Only when no date wins, use the earlier valid creation or last-write time. |
 | `-Separator` | `_`, `-` | `_` | Separate the prefix from the stem, not the date from the time. |
 | `-OnCollision` | `Stop`, `SuffixBySize` | `Stop` | Stop on collisions or assign `_ALT_nn` and `_DUP_nn` without renumbering existing representatives. |
 | `-SkipCommonFiles` | Switch | On | Skip the [common filename preset](#skip-common-files) in file mode. Use `-SkipCommonFiles:$false` to include those files. |
@@ -470,13 +471,23 @@ Hidden files, links, and special files are not rename candidates. On macOS and L
 
 - **`ExifTool`:** Requires `exiftool` on PATH before scanning. See the [Windows 10 setup](../guides/POWERSHELL_FILE_DATE_PREFIX.md#set-up-exiftool-on-windows-10). JPEG, TIFF, HEIC, and HEIF use EXIF `DateTimeOriginal` first; without it, IPTC Date Created competes with dates in the filename. MP4 and MOV use `QuickTime:CreationDate` first, then `QuickTime:CreateDate`; M4A uses `QuickTime:CreateDate` only. Valid priority timestamps win even if the filename is earlier.
 - **`WindowsShell`:** Requires Windows, not ExifTool. Image Date Taken wins when available; MP4 and MOV DateEncoded competes with filename dates. HEIC metadata availability depends on whether Windows exposes Date Taken for the file. Audio uses filename dates.
-- **`Filename`:** Reads only names and requires neither reader. Where metadata and filenames compete, the earliest date wins; on the same day, the earliest timestamp wins over a date without a time. The command preserves the clock fields the reader reports and does not convert them to UTC or infer a time zone.
+- **`Filename`:** Uses filename dates without initializing either metadata reader.
+
+Where metadata and filenames compete, the earliest date wins; on the same day, the earliest timestamp wins over a date without a time. The command preserves the clock fields the reader reports and does not convert them to UTC or infer a time zone.
 
 ExifTool receives paths through a UTF-8 argument stream. The reader reports the [allowlisted UserComment, IPTC digest, and MakerNotes warnings](../guides/POWERSHELL_FILE_DATE_PREFIX.md#metadata-source) without discarding usable metadata. The MakerNotes entry accepts only `[minor] Unrecognized MakerNotes`, with or without the existing repetition suffix. Other warnings and diagnostics, read failures, and nonzero exits stop preflight. The command never repairs or rewrites metadata.
 
 For example, the second command previews `trip_20260702.md` as `20260702-NAM-trip.md`. When the date prefix is unchanged, an existing `MET` stays even on a filename-only run, and `NAM` upgrades to `MET` when metadata wins. A changed prefix gets a label from the new winner. Preview and confirmation still show the exact winning source.
 
-With the switch on, uppercase `MET` or `NAM` immediately after the date and configured separator is treated as a label, even if you wrote it as part of the stem. Lowercase variants are ordinary text. Turning the switch off does not remove labels. Labels affect filename sort order and collision grouping: otherwise identical names with different labels do not collide.
+With `-DateSourceLabel`, uppercase `MET` or `NAM` immediately after the date and configured separator is treated as a label, even if you wrote it as part of the stem. Lowercase variants are ordinary text. Turning the switch off does not remove labels. Labels affect filename sort order and collision grouping: otherwise identical names with different labels do not collide.
+
+To preview [filesystem fallback](../guides/POWERSHELL_FILE_DATE_PREFIX.md#filesystem-fallback) without ExifTool:
+
+```powershell
+./scripts/powershell/batch-prefix-file-dates.ps1 -Path "./Notes" -MetadataSource Filename -UseFileSystemDates -DateSourceLabel -WhatIf
+```
+
+Creation (`CRE`) and last-write (`MOD`) times are estimates, not capture dates. Only runs with both switches recognize these labels. Keep using both switches on subsequent runs to avoid adding `NAM` before an existing filesystem label. Unsupported date-like names such as `2020-01-15_report.pdf` trigger a warning and are skipped when fallback would otherwise apply.
 
 Remove `-WhatIf` to apply. A missing dependency, metadata read failure, or unresolved collision stops the batch before any rename. Files cannot overwrite existing targets or use another moving file's current name. The destination filesystem must support exclusive renames; the command does not fall back to overwriting operations. Keep the directory stable during the operation. The command attempts to restore still-staged files after an apply failure; completed renames stay in place.
 

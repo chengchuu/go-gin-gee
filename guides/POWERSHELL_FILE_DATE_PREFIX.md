@@ -4,15 +4,47 @@
 
 [`batch-prefix-file-dates.ps1`](../scripts/powershell/batch-prefix-file-dates.ps1) selects one date per file, puts it at the start of the filename, and removes recognized valid date tokens from the original stem. The separate [date normalizer](../scripts/powershell/batch-normalize-dates-in-names.ps1) formats dates where they already appear.
 
-The command renames files only. It does not rename directories, rewrite metadata or contents, or use filesystem creation or modification times as a fallback.
+The command renames files only. It does not rename directories or rewrite metadata or contents. By default, it ignores filesystem creation and modification times.
 
 ## Date selection
 
 1. **Use a valid priority date first.** Image Date Taken always wins: EXIF `DateTimeOriginal` in ExifTool or `System.Photo.DateTaken` in Windows Shell. In ExifTool mode, the first valid QuickTime date for a supported video or M4A file also wins, even if the filename has an earlier date. See [Metadata source](#metadata-source) for the tag order.
 2. **Without a priority date, choose the earliest valid candidate.** Every valid date in the original filename stem competes with the applicable metadata fallback: IPTC or XMP Date Created for ExifTool images, or `System.Media.DateEncoded` for Windows Shell videos. The command recognizes `YYYYMMDD` and `YYYYMMDD_HHMMSS` at digit boundaries and validates calendar and clock values. It treats a full timestamp as one token. It compares calendar days first and uses the earliest valid timestamp on the winning day, if available. Otherwise the prefix is `YYYYMMDD`, without an invented time.
-3. If no source yields a valid date, leave the file unchanged. Report invalid tokens without removing them. Distinguish missing metadata from a failed metadata read; fail preflight on a read error instead of silently changing the source of truth.
+3. If no source yields a valid date, leave the file unchanged unless [filesystem fallback](#filesystem-fallback) is enabled. Report invalid tokens without removing them. A failed metadata read stops preflight even when fallback is enabled.
 
 Keep the date and clock fields reported by the reader, omit fractional seconds, and do not infer or apply a time-zone offset. `DateTimeOriginal` is a capture-time signal, not proof that the camera clock was correct. The [Windows Date Taken metadata policy](https://learn.microsoft.com/en-us/windows/win32/wic/-wic-photoprop-system-photo-datetaken) can consult other fields, and [DateEncoded](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-media-dateencoded) describes encoding, not capture. The two readers may choose different dates for the same file.
+
+## Filesystem fallback
+
+Use both switches to estimate dates for otherwise undated files. This preview
+uses filename dates first and requires no metadata reader:
+
+```powershell
+./scripts/powershell/batch-prefix-file-dates.ps1 -Path "./Notes" -MetadataSource Filename -UseFileSystemDates -DateSourceLabel -WhatIf
+```
+
+The same switches work with ExifTool and Windows Shell. Omitting or disabling
+`-DateSourceLabel` with `-UseFileSystemDates` stops the command before scanning.
+Any existing winner takes precedence, even a date without a time.
+
+- When no date wins, the script warns and skips stems containing a separated
+  date such as `2020-01-15`, `2020_01_15`, `2020.01.15`, or `2020年01月15日`.
+  It also skips `YYYY_MMDD`, `YYYYMM_DD`, and leading `YY-MMDD` or `YY_MMDD`
+  forms handled by the date normalizer. This check does not add those formats
+  to the date parser.
+- The script compares creation and last-write times in UTC at full precision.
+  It ignores unavailable values, times after the command started, and exact
+  UTC midnight on January 1 of 0001, 1601, or 1970. If neither time is usable,
+  it warns and skips the file. A filesystem read error stops preflight.
+- The earlier time wins. Creation wins ties. The script formats the winner
+  in local time to whole seconds, for example `20220601_091500_CRE_notes.pdf`
+  or `20210716_091532_MOD_copy.JPG`. Copying or restoring files can change
+  these times. Some filesystems report a substitute for creation time.
+- With both switches, a matching prefix keeps its uppercase `CRE` or `MOD`
+  label when the filename wins. Metadata can replace it with `MET`. A changed
+  prefix uses the new winner's label. Without fallback, `CRE` and `MOD` are
+  ordinary text: a labeled run can turn `20240101_MOD_report.pdf` into
+  `20240101_NAM_MOD_report.pdf`.
 
 ## Name construction
 

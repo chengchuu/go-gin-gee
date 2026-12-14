@@ -73,8 +73,33 @@ function Get-GeneratedFileDateSuffix([string]$Stem, [string]$Separator) {
   return ''
 }
 
-function Get-FileDateSourceLabels {
-  @{ Metadata = 'MET'; Filename = 'NAM' }
+function Get-FileSystemDate($Item, [datetime]$CutoffUtc) {
+  $winner = $null
+  foreach ($field in 'CreationTimeUtc', 'LastWriteTimeUtc') {
+    $stamp = $Item.$field
+    if ($null -eq $stamp -or $stamp -gt $CutoffUtc -or $stamp -in @(
+      [datetime]::MinValue, [datetime]::FromFileTimeUtc(0), [datetime]::new(1970, 1, 1)
+    )) { continue }
+    # Compare full UTC ticks before converting or dropping fractions. Creation wins ties.
+    if (!$winner -or $stamp -lt $winner.Date) {
+      $winner = New-FileDate $stamp $true $field
+    }
+  }
+  if (!$winner) {
+    Write-Warning "No usable filesystem timestamp for '$($Item.FullName)'; skipping."
+    return
+  }
+  $winner.Date = $winner.Date.ToLocalTime()
+  return $winner
+}
+
+function Get-FileDateSourceLabels([switch]$FileSystem) {
+  $labels = @{ Metadata = 'MET'; Filename = 'NAM' }
+  if ($FileSystem) {
+    $labels.CreationTimeUtc = 'CRE'
+    $labels.LastWriteTimeUtc = 'MOD'
+  }
+  return $labels
 }
 
 function Get-ExistingFileDateSourceLabel([string]$Stem, [string]$Separator, $FirstToken, $Labels) {
@@ -85,8 +110,7 @@ function Get-ExistingFileDateSourceLabel([string]$Stem, [string]$Separator, $Fir
   if ($Stem.Length -lt $end -or $Stem[$start] -cne $Separator -or
       ($Stem.Length -gt $end -and $Stem[$end] -cne $Separator)) { return }
   $label = $Stem.Substring($start + 1, $length)
-  if ([string]::Equals($label, $Labels.Metadata, [StringComparison]::Ordinal) -or
-      [string]::Equals($label, $Labels.Filename, [StringComparison]::Ordinal)) {
+  if ($Labels.ContainsValue($label)) {
     [pscustomobject]@{
       Label = $label
       Prefix = $FirstToken.Match.Value
@@ -95,7 +119,8 @@ function Get-ExistingFileDateSourceLabel([string]$Stem, [string]$Separator, $Fir
   }
 }
 
-function Get-DatePrefixedName($Item, $Metadata, [string]$Separator, [switch]$SuffixBySize, [switch]$DateSourceLabel) {
+function Get-DatePrefixedName($Item, $Metadata, [string]$Separator, [switch]$SuffixBySize,
+    [switch]$DateSourceLabel, [Nullable[datetime]]$FileSystemCutoffUtc) {
   $stem = $Item.Name.Substring(0, $Item.Name.Length - $Item.Extension.Length)
   $suffix = ''
   if ($SuffixBySize) {
@@ -105,7 +130,7 @@ function Get-DatePrefixedName($Item, $Metadata, [string]$Separator, [switch]$Suf
   $tokens = @(Get-FileDateTokens $stem)
   $existingLabel = $null
   if ($DateSourceLabel) {
-    $labels = Get-FileDateSourceLabels
+    $labels = Get-FileDateSourceLabels -FileSystem:($null -ne $FileSystemCutoffUtc)
     $existingLabel = Get-ExistingFileDateSourceLabel $stem $Separator $tokens[0] $labels
   }
   foreach ($token in $tokens) {
@@ -115,6 +140,24 @@ function Get-DatePrefixedName($Item, $Metadata, [string]$Separator, [switch]$Suf
   $winner = $Metadata.Priority
   if (!$winner) {
     $winner = Select-EarliestFileDate (@($valid | ForEach-Object { $_.Value }) + @($Metadata.Fallback))
+  }
+  if (!$winner -and $null -ne $FileSystemCutoffUtc) {
+    # Do not add an estimate alongside a separated date the normal parser cannot read.
+    if ($stem -match '(?<!\d)[0-9]{4}(?<sep>[-_.])[0-9]{1,2}\k<sep>[0-9]{1,2}(?!\d)' -or
+        $stem -match '(?<!\d)[0-9]{4}\u5e74[0-9]{1,2}\u6708[0-9]{1,2}\u65e5' -or
+        $stem -match '(?<!\d)(?:[0-9]{4}_[0-9]{4}|[0-9]{6}_[0-9]{2})(?!\d)' -or
+        $stem -match '^[0-9]{2}[-_][0-9]{4}(?:$|[-_.].)') {
+      Write-Warning "Unsupported date format in '$($Item.FullName)'; skipping filesystem fallback."
+      return
+    }
+    # Enumeration can cache timestamps for a file that has since disappeared.
+    if ($Item -is [IO.FileInfo]) {
+      $Item.Refresh()
+      if (!$Item.Exists -or ($Item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "File unavailable or changed during filesystem date lookup: '$($Item.FullName)'."
+      }
+    }
+    $winner = Get-FileSystemDate $Item $FileSystemCutoffUtc
   }
   if (!$winner) { return }
 
@@ -147,8 +190,10 @@ function Get-DatePrefixedName($Item, $Metadata, [string]$Separator, [switch]$Suf
   $labelKept = $false
   $namePrefix = $prefix
   if ($DateSourceLabel) {
-    $label = if ($winner.Source -ceq 'filename') { $labels.Filename } else { $labels.Metadata }
-    if ($existingLabel.Prefix -ceq $prefix -and $existingLabel.Label -ceq $labels.Metadata -and $label -ceq $labels.Filename) {
+    $label = if ($winner.Source -ceq 'filename') { $labels.Filename }
+      elseif ($labels.ContainsKey($winner.Source)) { $labels[$winner.Source] }
+      else { $labels.Metadata }
+    if ($existingLabel.Prefix -ceq $prefix -and $existingLabel.Label -cne $labels.Filename -and $label -ceq $labels.Filename) {
       $label = $existingLabel.Label
       $labelKept = $true
     }

@@ -202,7 +202,7 @@ node scripts/typescript/src/fetch-complete-branches.ts --path "<clone>"
 
 Run these commands in PowerShell. Use `pwsh` for PowerShell 7 or `powershell.exe` for Windows PowerShell. The [playground](./PLAYGROUND.read.md) includes Windows 10 command lines. From outside a PowerShell session, invoke the script with `pwsh -NoProfile -File` or, on Windows 10, `powershell.exe -NoProfile -File`, followed by the script path and its arguments.
 
-All 10 PowerShell utilities apply [default directory exclusions](#exclude-directory-names). Use `-NoDefaultExclusions` to turn off the built-in list. When copying the tools elsewhere, keep their `lib` directory alongside them.
+All 11 PowerShell utilities apply [default directory exclusions](#exclude-directory-names). Use `-NoDefaultExclusions` to turn off the built-in list. When copying the tools elsewhere, keep their `lib` directory alongside them.
 
 Each utility reports elapsed time, for example `Elapsed: 420 ms` or `Elapsed: 2 min 14 s`. This includes preview, no-op, and failed runs after the script starts, plus time spent waiting for confirmation. The line is a console message, not a PowerShell pipeline result. Parameter-binding failures and forced termination can prevent it from appearing.
 
@@ -328,6 +328,38 @@ previews changes such as `1S_A.mp3` to `001S_A.mp3`. Operates on files only and 
 | `-Confirm` | Switch | Off | Ask before applying each planned operation. |
 
 Only ASCII digits before the first separator qualify. This script has no `-TargetType`.
+
+### Append directory sizes and file counts
+
+Preview the immediate child directories of a folder. The root stays unchanged.
+There is no `-Recurse` option. A child with any subdirectory, even a hidden,
+excluded, or linked one, is skipped rather than labeled with a partial size.
+
+```powershell
+./scripts/powershell/batch-add-directory-size-suffix.ps1 -Path "./Albums" -WhatIf
+```
+
+| Parameter | Value | Default | Behavior |
+|:---|:---|:---|:---|
+| `-Path` | Directory | Required | Use a physical parent path with no symbolic links or junctions in any component. |
+| `-IncludeText`, `-ExcludeText` | String arrays | None | Match the full original child directory name, not the files inside it. Exclusions win. |
+| `-ExcludeNames` | String array | None added | Skip additional exact directory names without scanning them. |
+| `-NoDefaultExclusions` | Switch | Off | Disable only the [built-in directory list](#exclude-directory-names). |
+| `-SkipCommonFiles` | Switch | On | Omit [common filenames](#skip-common-files) from both totals. Use `-SkipCommonFiles:$false` to count them. |
+| `-WhatIf` | Switch | Off | Preview without renaming. |
+| `-Confirm` | Switch | Off | Ask once per proposed directory rename. |
+
+For example, two photos totaling 144,000 bytes plus a 6,000-byte `icon.ico`
+produce `Photos_144K_2F` by default or `Photos_150K_3F` with common files
+included. Hidden regular files count unless excluded. Links never count.
+An empty folder or one containing only excluded files gets `_0B_0F`.
+
+Sizes use decimal units (`B`, `K`, `M`, `G`, `T`, `P`) rounded to the nearest
+whole unit, with halves rounded up. A matching suffix is replaced, even if
+you originally typed it yourself. Check the preview before removing `-WhatIf`.
+Scan errors and target collisions stop the batch before any rename. Keep
+the tree stable during the run. If a rename fails, the script attempts to
+restore temporary names but leaves completed renames in place.
 
 ### Find empty directories
 
@@ -546,7 +578,7 @@ powershell.exe -NoProfile -File ".\scripts\powershell\batch-convert-name-case.ps
 
 ### Skip common files
 
-File renaming utilities and manifest creation skip these filenames by default. Use `-SkipCommonFiles:$false` to opt out. Copy and cleanup tools do not use this preset.
+File renaming utilities, directory size and count calculations, and manifest creation skip these filenames by default. Use `-SkipCommonFiles:$false` to opt out. Copy and cleanup tools do not use this preset.
 
 - **Git metadata and conventions:** `.git` (file), `.gitignore`, `.gitattributes`, `.gitmodules`, `.mailmap`, `.git-blame-ignore-revs`, and `.gitkeep`.
 - **Editor and build configuration:** `.editorconfig`, `.dockerignore`, and `.npmignore`.
@@ -562,7 +594,7 @@ The switch matches exact original filenames, case-insensitively, at every scanne
 
 ### Exclude directory names
 
-Directory exclusions are on by default for all 10 PowerShell utilities. The built-in list is `.git`, `.svn`, `.hg`, `.bzr`, `.jj`, `.sl`, `.vscode`, `.idea`, `.vs`, and `node_modules`. Pass `-NoDefaultExclusions` to disable that list. Any names you pass with `-ExcludeNames` still apply.
+Directory exclusions are on by default for all 11 PowerShell utilities. The built-in list is `.git`, `.svn`, `.hg`, `.bzr`, `.jj`, `.sl`, `.vscode`, `.idea`, `.vs`, and `node_modules`. Pass `-NoDefaultExclusions` to disable that list. Any names you pass with `-ExcludeNames` still apply.
 
 Manifest verification is the exception: it uses the baseline's saved exclusions. If you supply either exclusion option during verification, the resulting list must match the baseline.
 

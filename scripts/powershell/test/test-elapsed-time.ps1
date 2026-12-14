@@ -41,6 +41,7 @@ try {
   [IO.File]::WriteAllText($copyList, '')
 
   foreach ($case in @(
+    @{ Name='batch-add-directory-size-suffix'; Options=@() }
     @{ Name='batch-convert-name-case'; Options=@() }
     @{ Name='batch-normalize-dates-in-names'; Options=@() }
     @{ Name='batch-number-video-files'; Options=@() }

@@ -65,7 +65,16 @@ try {
   Invoke-Padding 0 $mediaArgs
   Assert-Names $media @('001S_track.OGG', '002S_notes.txt', '003S_photo.HEIC')
   Assert-Names $mediaChild @('004S_track.MP3', '005S_clip.MP4')
-  Invoke-Padding 1 ($mediaArgs + @('-FileType', 'Document'))
+  Invoke-Padding 1 ($mediaArgs + @('-FileType', 'Unknown'))
+
+  $docs = Join-Path $root 'documents'
+  New-Fixture $docs @('1S_note.md', '2S_data.XLSX', '3S_slides.ppt', '4S_deck.pptx', '5S_photo.jpg', '6S_archive.zip')
+  $docArgs = @('-Path', $docs, '-Separator', 'S', '-Length', '2')
+  Invoke-Padding 0 ($docArgs + @('-FileType', 'document'))
+  Assert-Names $docs @('01S_note.md', '02S_data.XLSX', '03S_slides.ppt', '04S_deck.pptx', '5S_photo.jpg', '6S_archive.zip')
+  New-Fixture $docs @('7S_sheet.xls')
+  Invoke-Padding 0 ($docArgs + @('-FileType', 'Document,Image'))
+  Assert-Names $docs @('01S_note.md', '02S_data.XLSX', '03S_slides.ppt', '04S_deck.pptx', '05S_photo.jpg', '6S_archive.zip', '07S_sheet.xls')
 
   $literal = Join-Path $root 'literal'
   New-Fixture $literal @('01[S]_A.mp3', '2[S]_B')

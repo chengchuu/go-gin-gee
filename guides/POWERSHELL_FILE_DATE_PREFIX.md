@@ -34,7 +34,7 @@ Expected examples (illustrative, not execution results):
 ## Command behavior
 
 - `-Path` scans immediate files. Add `-Recurse` to include subdirectories. The command applies the shared [directory exclusions](../scripts/README.md#exclude-directory-names) and skips hidden files, links, and special files.
-- `-FileType All|Video|Image|Audio` defaults to `All`, so non-media files remain eligible. The [media presets](../scripts/README.md#filter-files-by-media-type) match original extensions case-insensitively before any metadata reads. A preset neither selects a reader nor guarantees metadata support for every matching format.
+- `-FileType` defaults to `All`. Combine `Video`, `Image`, `Audio`, and `Document` as needed. The [file type presets](../scripts/README.md#filter-files-by-media-type) match original extensions case-insensitively before any metadata reads. Documents use filename dates. Use `-MetadataSource Filename` to run without ExifTool.
 - The command checks the [selected reader's prerequisites](#metadata-source) before scanning. Files with no applicable reader rule use filename dates.
 - The command builds the full rename plan and checks for [collisions](#collision-handling) before making changes. Use `-WhatIf` to see the original path, final name, and exact winning tag, property, or `filename`. With `-Confirm`, declining a rename leaves that file untouched and does not renumber the other targets. When a preview looks right, remove `-WhatIf` to apply it.
 

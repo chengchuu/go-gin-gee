@@ -11,72 +11,21 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 <!-- omit from toc -->
 ## Table of contents
 
-- [Normalize directory names recursively](#normalize-directory-names-recursively)
-  - [Set the directory normalization paths](#set-the-directory-normalization-paths)
-  - [Convert directory names to uppercase](#convert-directory-names-to-uppercase)
-  - [Normalize directory name separators](#normalize-directory-name-separators)
-  - [Verify consecutive underscores in directory names](#verify-consecutive-underscores-in-directory-names)
-  - [Verify integrity after directory normalization](#verify-integrity-after-directory-normalization)
-  - [Directory normalization results](#directory-normalization-results)
-  - [Directory normalization notes](#directory-normalization-notes)
-- [Prefix image filenames with metadata dates](#prefix-image-filenames-with-metadata-dates)
-  - [Set the target directory and manifest path](#set-the-target-directory-and-manifest-path)
-  - [Check ExifTool availability](#check-exiftool-availability)
-  - [Handle recoverable metadata warnings](#handle-recoverable-metadata-warnings)
-  - [Detect and resolve filename collisions](#detect-and-resolve-filename-collisions)
-  - [Prefix image filenames](#prefix-image-filenames)
-  - [Verify consecutive underscores](#verify-consecutive-underscores)
-  - [Verify file integrity](#verify-file-integrity)
-  - [Date prefix results](#date-prefix-results)
-  - [Date prefix notes](#date-prefix-notes)
-- [Normalize dates and Unix timestamps in image filenames](#normalize-dates-and-unix-timestamps-in-image-filenames)
-  - [Set the target directory and manifest path](#set-the-target-directory-and-manifest-path-1)
-  - [Normalize image filename dates](#normalize-image-filename-dates)
-  - [Verify file integrity against the existing manifest](#verify-file-integrity-against-the-existing-manifest)
-  - [Date normalization results](#date-normalization-results)
-  - [Date normalization notes](#date-normalization-notes)
-- [Create and strictly verify a content-based directory manifest](#create-and-strictly-verify-a-content-based-directory-manifest)
-  - [Set the paths](#set-the-paths)
-  - [Create the manifest](#create-the-manifest)
-  - [Verify the manifest in strict mode](#verify-the-manifest-in-strict-mode)
-  - [Content-based verification results](#content-based-verification-results)
-  - [Content-based verification notes](#content-based-verification-notes)
-- [Normalize image filenames recursively](#normalize-image-filenames-recursively)
-  - [Set the image directory](#set-the-image-directory)
-  - [Convert image filename stems to uppercase](#convert-image-filename-stems-to-uppercase)
-  - [Normalize separators and abbreviate common names](#normalize-separators-and-abbreviate-common-names)
-  - [Verify consecutive underscores](#verify-consecutive-underscores-1)
-  - [Image normalization results](#image-normalization-results)
-  - [Image normalization notes](#image-normalization-notes)
-- [Normalize audio filenames recursively](#normalize-audio-filenames-recursively)
-  - [Set the target directory](#set-the-target-directory)
-  - [Convert filename stems to uppercase](#convert-filename-stems-to-uppercase)
-  - [Replace hyphens, spaces, and parentheses](#replace-hyphens-spaces-and-parentheses)
-  - [Collapse consecutive underscores](#collapse-consecutive-underscores)
-  - [Results](#results)
-  - [Notes](#notes)
-- [Create and verify a directory manifest](#create-and-verify-a-directory-manifest)
-  - [Set the paths](#set-the-paths-1)
-  - [Create the manifest](#create-the-manifest-1)
-  - [Verify the directory](#verify-the-directory)
-  - [Results](#results-1)
-  - [Notes](#notes-1)
-- [Replace hyphens in immediate directory names](#replace-hyphens-in-immediate-directory-names)
-- [Normalize video filenames recursively](#normalize-video-filenames-recursively)
-  - [Set the target directory](#set-the-target-directory-1)
-  - [Convert filename stems to uppercase](#convert-filename-stems-to-uppercase-1)
-  - [Replace hyphens and spaces](#replace-hyphens-and-spaces)
-  - [Results](#results-2)
-  - [Notes](#notes-2)
-- [Extract missing assets since a timestamp](#extract-missing-assets-since-a-timestamp)
-- [Normalize names in a sample directory](#normalize-names-in-a-sample-directory)
-- [Pad track numbers](#pad-track-numbers)
-- [Preview a music library cleanup](#preview-a-music-library-cleanup)
-- [Find empty directory trees](#find-empty-directory-trees)
-- [Restore assets from an access-log path list](#restore-assets-from-an-access-log-path-list)
-- [Save a deployed site's link report](#save-a-deployed-sites-link-report)
+- [Directory names: Normalize recursively](#directory-names-normalize-recursively)
+- [Directory names: Replace hyphens in immediate children](#directory-names-replace-hyphens-in-immediate-children)
+- [Empty directories: Find empty subtrees](#empty-directories-find-empty-subtrees)
+- [Directory manifests: Create and verify in strict mode](#directory-manifests-create-and-verify-in-strict-mode)
+- [Media filenames: Normalize recursively](#media-filenames-normalize-recursively)
+- [Image filenames: Prefix with metadata dates](#image-filenames-prefix-with-metadata-dates)
+- [Image filenames: Normalize dates and Unix timestamps](#image-filenames-normalize-dates-and-unix-timestamps)
+- [Sample filenames: Normalize names](#sample-filenames-normalize-names)
+- [Track numbers: Add leading zeros](#track-numbers-add-leading-zeros)
+- [Music libraries: Preview orphan LRC cleanup](#music-libraries-preview-orphan-lrc-cleanup)
+- [Nginx error logs: Extract missing assets since a timestamp](#nginx-error-logs-extract-missing-assets-since-a-timestamp)
+- [Website assets: Restore from access-log paths](#website-assets-restore-from-access-log-paths)
+- [Website links: Check and save a report](#website-links-check-and-save-a-report)
 
-## Normalize directory names recursively
+## Directory names: Normalize recursively
 
 Use Windows PowerShell on Windows 10 to normalize directory names recursively
 while preserving filenames, file contents, and existing content copies.
@@ -105,7 +54,7 @@ Environment:
 
 Run the commands from the repository root.
 
-### Set the directory normalization paths
+**Set the paths**
 
 ```powershell
 $path = "C:\Example\Directory"
@@ -118,7 +67,7 @@ created before filename and directory normalization.
 Reuse the original manifest rather than creating a new one after
 renaming directories.
 
-### Convert directory names to uppercase
+**Uppercase directory names**
 
 Preview:
 
@@ -148,7 +97,7 @@ Chinese characters and filenames remain unchanged.
 
 The target root directory itself is not renamed.
 
-### Normalize directory name separators
+**Normalize separators**
 
 Preview:
 
@@ -187,7 +136,7 @@ The final replacement rule collapses consecutive underscores introduced
 by the preceding rules. Additional passes may be necessary when a name
 contains more than two consecutive underscores.
 
-### Verify consecutive underscores in directory names
+**Check for repeated underscores**
 
 Preview:
 
@@ -229,7 +178,7 @@ The underscore cleanup workflow was reported successful.
 The number of replacement passes, renamed directory count, and final
 preview elapsed time were not recorded.
 
-### Verify integrity after directory normalization
+**Verify file integrity**
 
 After completing directory normalization, verify the directory against
 the original version 4 manifest:
@@ -274,7 +223,7 @@ the scanned scope.
 
 No new manifest was required.
 
-### Directory normalization results
+**Results**
 
 All directory normalization commands and strict manifest verification
 were reported successful on Windows 10.
@@ -318,7 +267,7 @@ The examples illustrate the expected final results after completing
 all normalization passes. They are not a complete record of the
 actual renamed directories.
 
-### Directory normalization notes
+**Notes**
 
 - `-TargetType Directory` limits processing to directory names.
 - `-Recurse` includes eligible directories at every scanned depth.
@@ -383,7 +332,390 @@ The exact rename counts, underscore replacement pass count,
 execution elapsed times, and final verification output were
 not recorded.
 
-## Prefix image filenames with metadata dates
+## Directory names: Replace hyphens in immediate children
+
+Use Windows PowerShell on Windows 10 to replace hyphens (`-`) with underscores (`_`) in immediate child directory names while preserving their original letter case.
+
+Run the command from the repository root.
+
+Preview:
+
+```powershell
+$path = "C:\Example\Directories"
+
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path `
+    -TargetType Directory `
+    -Replace "-=_" `
+    -WhatIf
+```
+
+The preview completed successfully on Windows 10.
+
+Expected transformations:
+
+| Before     | After       |
+|:-----------|:------------|
+| `AA-BB`    | `AA_BB`     |
+| `aa-bb`    | `aa_bb`     |
+| `AA-BB-CC` | `AA_BB_CC`  |
+| `AA_BB`    | Unchanged   |
+| `.git`     | Unchanged   |
+| `.vscode`  | Unchanged   |
+
+Remove `-WhatIf` to apply the changes after reviewing the preview.
+
+- `-TargetType Directory` limits processing to directories.
+- Omitting `-Recurse` limits processing to immediate children.
+- The replacement preserves the original letter case.
+- `.git` and `.vscode` remain unchanged because neither name contains a hyphen.
+- The target directory itself, nested directory names, and filenames remain unchanged.
+
+Only the preview was confirmed successful. Actual renaming has not been verified.
+
+This Windows 10 preview predates default subtree protection and did not use `-ExcludeNames`. For new runs, see [Exclude directory names](./README.md#exclude-directory-names) for the current defaults and overrides.
+
+## Empty directories: Find empty subtrees
+
+`batch-remove-empty-directories.ps1` lists eligible directories by default. It
+checks immediate child directories and always preserves the directory passed to
+`-Path`.
+
+Replace `<directory>` with the path to scan.
+
+Preview in Windows PowerShell on Windows 10.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\powershell\batch-remove-empty-directories.ps1" -Path "<directory>" -Recurse -IncludeEmptySubtrees -IncludePlaceholderFiles
+```
+
+Preview on macOS or Linux.
+
+```bash
+pwsh -NoProfile -File ./scripts/powershell/batch-remove-empty-directories.ps1 -Path "<directory>" -Recurse -IncludeEmptySubtrees -IncludePlaceholderFiles
+```
+
+- `-Recurse` checks all descendants.
+- `-IncludeEmptySubtrees` requires `-Recurse`. It includes parents that become
+  empty after eligible child directories are removed. The script processes
+  the deepest directories first.
+- `-IncludePlaceholderFiles` treats files named exactly `.gitkeep` or
+  `.DS_Store` as removable when the directory otherwise qualifies. All other
+  files count as contents, including hidden files. Symlinks and junctions count
+  as contents and are skipped during traversal.
+- `-Delete` permanently removes the listed files and directories, bypassing
+  Trash and Recycle Bin. Use `-Delete -WhatIf` to preview that invocation.
+
+The scan finishes before any deletion. The script rechecks each candidate before
+deleting it. A scan or deletion error returns status `1`. Deletions completed
+before an error remain in effect. Keep the directory tree stable during cleanup.
+
+## Directory manifests: Create and verify in strict mode
+
+Use Windows PowerShell on Windows 10 to create a version 4 content-based directory manifest and verify file integrity in strict mode.
+
+The following operations were successfully completed on December 8, 2026:
+
+- Create a recursive directory manifest.
+- Store the manifest outside the target directory.
+- Use a timestamped manifest filename.
+- Apply the default directory exclusion policy.
+- Exclude common filenames with `-SkipCommonFiles`.
+- Verify file contents and copy counts with `-Strict`.
+- Automatically reuse the exclusion policy recorded in the manifest.
+
+Environment:
+
+- OS: Windows 10
+- Architecture: x64
+- CPU: AMD Ryzen 7 1700X
+- Shell: Windows PowerShell
+
+Run the commands from the repository root.
+
+**Set the paths**
+
+```powershell
+$path = "C:\Example\Directory"
+$manifestDir = "C:\Example\Manifests"
+$manifestPath = Join-Path $manifestDir "Directory-$(Get-Date -Format 'yyyyMMdd-HHmmss').manifest.json"
+```
+
+The manifest directory must already exist and should be outside the target directory.
+
+The `yyyyMMdd-HHmmss` timestamp format reduces filename conflicts when creating multiple manifests on the same day.
+
+**Create the manifest**
+
+```powershell
+./scripts/powershell/directory-manifest.ps1 `
+    -Mode Create `
+    -Path $path `
+    -ManifestPath $manifestPath `
+    -SkipCommonFiles
+
+$LASTEXITCODE
+```
+
+Observed output with the private manifest path replaced:
+
+```text
+Created: C:\Example\Manifests\Directory-XYZ.manifest.json (files=3416 skipped=0 excludedDirectories=2 excludedFiles=8)
+```
+
+Exit code:
+
+```text
+0
+```
+
+The `-SkipCommonFiles` switch excludes common filenames such as `.gitignore`, `.gitattributes`, `.DS_Store`, and `Thumbs.db` before hashing.
+
+The effective directory and filename exclusions are recorded in the manifest.
+
+**Verify in strict mode**
+
+```powershell
+./scripts/powershell/directory-manifest.ps1 `
+    -Mode Verify `
+    -Path $path `
+    -ManifestPath $manifestPath `
+    -Strict
+
+$LASTEXITCODE
+```
+
+Reuse the original `$manifestPath` when verifying the directory.
+
+There is no need to repeat `-SkipCommonFiles` because verification automatically reuses the exclusions recorded in the baseline.
+
+Actual verification output:
+
+```text
+Summary: files=3416 missing=0 unexpected=0 skipped=0 excludedDirectories=2 excludedFiles=8
+OK: all baseline file content copies are present.
+```
+
+Exit code:
+
+```text
+0
+```
+
+**Results**
+
+Both manifest creation and strict verification completed successfully.
+
+| Metric               | Result |
+|:---------------------|-------:|
+| Files inventoried    | 3416   |
+| Missing copies       | 0      |
+| Unexpected copies    | 0      |
+| Skipped items        | 0      |
+| Excluded directories | 2      |
+| Excluded files       | 8      |
+| Create exit code     | 0      |
+| Verify exit code     | 0      |
+
+The successful strict verification confirms that all in-scope baseline file content copies are present and that no unexpected content copies exist.
+
+**Notes**
+
+- The current manifest uses schema version 4.
+- Scanning is always recursive.
+- The default directory exclusion policy applies automatically.
+- Manifest creation now skips common filenames by default using exact, case-insensitive matching at every scanned depth. The recorded command passes `-SkipCommonFiles` explicitly.
+- Excluded files and directory subtrees are not hashed or included in `totalSizeBytes`.
+- Verification matches files by SHA-256 hash and byte size, counting identical content copies.
+- File paths, filenames, and modification timestamps are informational.
+- Default verification permits additional content copies as long as all baseline copies remain present.
+- `-Strict` requires exact content counts and rejects both missing and unexpected copies.
+- Renaming files or moving them within the scanned scope does not fail strict verification when file contents and copy counts remain unchanged.
+- Verification automatically reuses the directory and filename exclusions recorded in the manifest.
+- Existing manifests are never overwritten.
+- Verification is read-only and does not repair files.
+- Both creation and verification read every in-scope regular file in full.
+- Empty directories, file permissions, excluded contents, links, and special files are outside content verification.
+- Keep the directory contents stable during scanning.
+- Preserve the original manifest for subsequent integrity verification after filename normalization, directory reorganization, or backup restoration.
+- See [Skip common files](./README.md#skip-common-files) and [Exclude directory names](./README.md#exclude-directory-names) for the exclusion policies.
+
+The original creation and strict verification commands were confirmed successful. Private paths and the manifest filename prefix have been replaced with generic examples. The modified example commands have not been independently executed.
+
+Verification after subsequent filename normalization or directory reorganization was not part of this verified case.
+
+<a id="create-and-verify-a-directory-manifest"></a>
+
+**Earlier run: path-based verification**
+
+This earlier Windows 10 run used Windows PowerShell, a date-only filename, and the old path-based verifier. Both commands exited with code `0`. Use the [version 4 workflow above](#directory-manifests-create-and-verify-in-strict-mode) for new baselines. The earlier counts are not a comparison against the later baseline.
+
+```powershell
+$path = "C:\Example\Directory"
+$manifestPath = "C:\Example\Directory-$(Get-Date -Format 'yyyyMMdd').manifest.json"
+./scripts/powershell/directory-manifest.ps1 `
+    -Mode Create `
+    -Path $path `
+    -ManifestPath $manifestPath
+
+$LASTEXITCODE
+./scripts/powershell/directory-manifest.ps1 `
+    -Mode Verify `
+    -Path $path `
+    -ManifestPath $manifestPath
+
+$LASTEXITCODE
+```
+
+```text
+Summary: files=3424 missing=0 unexpected=0 changed=0 timestampOnly=0 skipped=0 excludedDirectories=2
+OK: regular file paths and contents match.
+```
+
+## Media filenames: Normalize recursively
+
+These three Windows 10 runs used Windows PowerShell. Each run uppercased filename stems first, then applied different replacement rules. The commands preserved directory names and extension case. None of these runs verified file contents against a manifest.
+
+**Choose one row** and set both variables for that run. Replace the example path with your own.
+
+| Run | PowerShell setup |
+|:----|:-----------------|
+| [Images](#normalize-image-filenames-recursively) | `$path = "C:\Example\Images"; $type = "Image"` |
+| [Audio](#normalize-audio-filenames-recursively) | `$path = "C:\Example\Audios"; $type = "Audio"` |
+| [Video](#normalize-video-filenames-recursively) | `$path = "C:\Example\Videos"; $type = "Video"` |
+
+Preview the uppercase conversion, then use only the replacement section for your selected type. **For each step, review the preview and rerun that command without `-WhatIf` before continuing.** Stop on unexpected results or collisions. Completed renames are not rolled back. See [PowerShell defaults and recovery limits](./README.md#powershell).
+
+```powershell
+./scripts/powershell/batch-convert-name-case.ps1 `
+    -Path $path `
+    -Mode Upper `
+    -FileType $type `
+    -Recurse `
+    -WhatIf
+```
+
+Replacement rules run in order and match literal, case-sensitive substrings, including parts of longer words. Uppercasing first makes the image abbreviations match. Internal periods and leading or trailing underscores remain.
+
+<a id="normalize-image-filenames-recursively"></a>
+
+**Images: normalize separators and abbreviate names**
+
+Replace hyphens, spaces, and parentheses with underscores, then abbreviate selected words. Review the abbreviations before applying them. This reusable example omits project-specific rules and was not independently run.
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path `
+    -FileType Image `
+    -Recurse `
+    -ExcludeExtension `
+    -Replace "-=_" `
+    -Replace " =_" `
+    -Replace "(=_" `
+    -Replace ")=_" `
+    -Replace "SCREENSHOT=S" `
+    -Replace "PHOTO=P" `
+    -Replace "ALPHA=A" `
+    -Replace "BETA=B" `
+    -WhatIf
+```
+
+**Observed:** Uppercase conversion succeeded. The original replacement batch renamed **967 files**. The [underscore preview](#collapse-consecutive-underscores) found no further changes.
+
+Synthetic examples after normalization:
+
+| Before | Expected after |
+|:-------|:---------------|
+| `alpha-20240708-0936-61.jpg` | `A_20240708_0936_61.jpg` |
+| `2021-03-01 015043.jpg` | `2021_03_01_015043.jpg` |
+| `screenshot 001.png` | `S_001.png` |
+| `photo_123456_Y.jpg` | `P_123456_Y.jpg` |
+| `beta-001.webp` | `B_001.webp` |
+| `sample(1).png` | `SAMPLE_1_.png` |
+| `sample___image.jpg` | `SAMPLE_IMAGE.jpg` |
+| `sample-audio.mp3` | Unchanged |
+
+<a id="normalize-audio-filenames-recursively"></a>
+
+**Audio: normalize separators and parentheses**
+
+Replace hyphens, spaces, and parentheses without abbreviating words.
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path `
+    -FileType Audio `
+    -Recurse `
+    -ExcludeExtension `
+    -Replace "-=_" `
+    -Replace " =_" `
+    -Replace "(=_" `
+    -Replace ")=_" `
+    -WhatIf
+```
+
+**Observed:** Both steps succeeded. [Underscore cleanup](#collapse-consecutive-underscores) took three passes. The first count was not recorded. The next two passes renamed 7 files and 1 file, respectively. The final preview found no further changes.
+
+Synthetic examples after cleanup:
+
+| Before | After |
+|:-------|:------|
+| `sample_20220903_44kHz_VBR_v01.aac` | `SAMPLE_20220903_44KHZ_VBR_V01.aac` |
+| `sample-recording_20180530(1)(00-23-54).mp3` | `SAMPLE_RECORDING_20180530_1_00_23_54_.mp3` |
+| `20240113-1328-Voice 005-test.audio.m4a` | `20240113_1328_VOICE_005_TEST.AUDIO.m4a` |
+| `sample___audio.mp3` | `SAMPLE_AUDIO.mp3` |
+| `sample____audio.wav` | `SAMPLE_AUDIO.wav` |
+| `sample-image.jpg` | Unchanged |
+
+<a id="normalize-video-filenames-recursively"></a>
+
+**Video: replace hyphens and spaces**
+
+Replace only hyphens and spaces. The recorded command applied these rules to the entire filename. Neither rule changes a supported video extension. To remove periods from stems in a different workflow, use [`-ExcludeExtension`](./README.md#replace-text-in-names) to protect the extension separator.
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path `
+    -FileType Video `
+    -Recurse `
+    -Replace "-=_" `
+    -Replace " =_" `
+    -WhatIf
+```
+
+**Observed:** Both steps succeeded. Consecutive spaces produce consecutive underscores. This run did not include an underscore cleanup pass.
+
+| Before | After |
+|:-------|:------|
+| `sample-video.mp4` | `SAMPLE_VIDEO.mp4` |
+| `sample video.mkv` | `SAMPLE_VIDEO.mkv` |
+| `sample-video 1080p.mp4` | `SAMPLE_VIDEO_1080P.mp4` |
+| `sample.video-test.mov` | `SAMPLE.VIDEO_TEST.mov` |
+| `sample-image.jpg` | Unchanged |
+
+<a id="collapse-consecutive-underscores"></a>
+
+**Collapse repeated underscores**
+
+For images or audio, keep the same `$path` and `$type` from the [media setup](#media-filenames-normalize-recursively). Preview first:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path `
+    -FileType $type `
+    -Recurse `
+    -ExcludeExtension `
+    -Replace "__=_" `
+    -WhatIf
+```
+
+If the preview lists changes, rerun without `-WhatIf`, then preview again. A long run can take several passes: `A_____B` becomes `A___B`, then `A__B`, then `A_B`. Stop when the preview reports:
+
+```text
+No file names need changes.
+```
+
+## Image filenames: Prefix with metadata dates
 
 Use Windows PowerShell on Windows 10 to prefix image filenames with their
 selected dates recursively, resolve filename collisions without removing
@@ -413,7 +745,7 @@ Environment:
 
 Run the commands from the repository root.
 
-### Set the target directory and manifest path
+**Set the paths**
 
 ```powershell
 $path = "C:\Example\Images"
@@ -425,7 +757,7 @@ created before filename normalization.
 
 Reuse the original manifest rather than creating a new one after renaming.
 
-### Check ExifTool availability
+**Check ExifTool availability**
 
 ```powershell
 exiftool -ver
@@ -439,7 +771,7 @@ Observed output:
 
 ExifTool must be available on PATH before using the ExifTool metadata reader.
 
-### Handle recoverable metadata warnings
+**Handle recoverable metadata warnings**
 
 The initial recursive preview failed when ExifTool returned the following
 warning:
@@ -488,7 +820,7 @@ metadata responses, and nonzero ExifTool exit codes remain fatal.
 
 The utility does not repair or rewrite embedded metadata.
 
-### Detect and resolve filename collisions
+**Resolve filename collisions**
 
 The initial collision-detection preview used the default `Stop` policy:
 
@@ -544,7 +876,7 @@ result may include:
 These names illustrate the collision-resolution policy. The exact source
 file assignments must be checked in the preview.
 
-### Prefix image filenames
+**Prefix image filenames**
 
 Preview:
 
@@ -599,7 +931,7 @@ date changes the selected date.
 These examples illustrate the expected behavior and are not a complete
 record of the actual renamed files.
 
-### Verify consecutive underscores
+**Check for repeated underscores**
 
 After the successful date-prefix operation, preview the replacement
 of consecutive underscores in image filename stems:
@@ -648,7 +980,7 @@ require changes.
 The apply command was not executed in this recorded underscore
 verification because the preview found no changes.
 
-### Verify file integrity
+**Verify file integrity**
 
 After completing filename normalization, verify the directory against
 the original version 4 manifest:
@@ -688,7 +1020,7 @@ The original baseline and the preceding image date normalization were
 already verified successfully. Strict verification after this date-prefix
 operation has not yet been recorded.
 
-### Date prefix results
+**Results**
 
 The metadata-reader improvements, collision detection, collision
 resolution, and final underscore verification were confirmed through
@@ -715,7 +1047,7 @@ the real-world workflow.
 | Additional underscore cleanup | Not required |
 | Post-operation strict manifest verification | Not yet recorded |
 
-### Date prefix notes
+**Notes**
 
 - `batch-prefix-file-dates.ps1` operates on files only.
 - `-FileType Image` selects supported image extensions case-insensitively.
@@ -789,7 +1121,7 @@ verification output are preserved from the actual executions.
 The final rename count, successful date-prefix execution elapsed time,
 and post-operation strict manifest verification remain unrecorded.
 
-## Normalize dates and Unix timestamps in image filenames
+## Image filenames: Normalize dates and Unix timestamps
 
 Use Windows PowerShell on Windows 10 to normalize calendar dates and Unix millisecond timestamps in image filenames recursively, then verify file integrity against an existing content-based directory manifest.
 
@@ -812,7 +1144,7 @@ Environment:
 
 Run the commands from the repository root.
 
-### Set the target directory and manifest path
+**Set the paths**
 
 ```powershell
 $path = "C:\Example\Images"
@@ -823,7 +1155,7 @@ The manifest must already exist and contain a valid version 4 baseline created b
 
 Reuse the original manifest rather than creating a new one after renaming.
 
-### Normalize image filename dates
+**Normalize dates and timestamps**
 
 Preview:
 
@@ -873,7 +1205,7 @@ Example transformations using anonymized or synthetic filenames:
 | `202507_14.jpg` | `20250714.jpg` |
 | `1682870037150.mp3` | Unchanged |
 
-### Verify file integrity against the existing manifest
+**Verify against the existing manifest**
 
 After filename normalization, verify the directory against the original manifest:
 
@@ -900,7 +1232,7 @@ Verification automatically reuses the directory and filename exclusions recorded
 
 Strict verification confirms that all baseline content copies remain present and that no unexpected content copies exist within the scanned scope.
 
-### Date normalization results
+**Results**
 
 Both filename normalization and strict content-based integrity verification completed successfully.
 
@@ -921,7 +1253,7 @@ The successful verification confirms that filename normalization preserved all i
 
 No new manifest was required.
 
-### Date normalization notes
+**Notes**
 
 - `-TargetType File` limits processing to files and is the default target type.
 - `-FileType Image` selects supported image extensions case-insensitively.
@@ -957,743 +1289,7 @@ The original preview, normalization, and strict verification commands were confi
 
 The execution counts, elapsed times, verification output, and verification exit code are preserved from the actual run. Synthetic examples illustrate supported transformations but were not independently executed.
 
-## Create and strictly verify a content-based directory manifest
-
-Use Windows PowerShell on Windows 10 to create a version 4 content-based directory manifest and verify file integrity in strict mode.
-
-The following operations were successfully completed on December 8, 2026:
-
-- Create a recursive directory manifest.
-- Store the manifest outside the target directory.
-- Use a timestamped manifest filename.
-- Apply the default directory exclusion policy.
-- Exclude common filenames with `-SkipCommonFiles`.
-- Verify file contents and copy counts with `-Strict`.
-- Automatically reuse the exclusion policy recorded in the manifest.
-
-Environment:
-
-- OS: Windows 10
-- Architecture: x64
-- CPU: AMD Ryzen 7 1700X
-- Shell: Windows PowerShell
-
-Run the commands from the repository root.
-
-### Set the paths
-
-```powershell
-$path = "C:\Example\Directory"
-$manifestDir = "C:\Example\Manifests"
-$manifestPath = Join-Path $manifestDir "Directory-$(Get-Date -Format 'yyyyMMdd-HHmmss').manifest.json"
-```
-
-The manifest directory must already exist and should be outside the target directory.
-
-The `yyyyMMdd-HHmmss` timestamp format reduces filename conflicts when creating multiple manifests on the same day.
-
-### Create the manifest
-
-```powershell
-./scripts/powershell/directory-manifest.ps1 `
-    -Mode Create `
-    -Path $path `
-    -ManifestPath $manifestPath `
-    -SkipCommonFiles
-
-$LASTEXITCODE
-```
-
-Observed output with the private manifest path replaced:
-
-```text
-Created: C:\Example\Manifests\Directory-XYZ.manifest.json (files=3416 skipped=0 excludedDirectories=2 excludedFiles=8)
-```
-
-Exit code:
-
-```text
-0
-```
-
-The `-SkipCommonFiles` switch excludes common filenames such as `.gitignore`, `.gitattributes`, `.DS_Store`, and `Thumbs.db` before hashing.
-
-The effective directory and filename exclusions are recorded in the manifest.
-
-### Verify the manifest in strict mode
-
-```powershell
-./scripts/powershell/directory-manifest.ps1 `
-    -Mode Verify `
-    -Path $path `
-    -ManifestPath $manifestPath `
-    -Strict
-
-$LASTEXITCODE
-```
-
-Reuse the original `$manifestPath` when verifying the directory.
-
-There is no need to repeat `-SkipCommonFiles` because verification automatically reuses the exclusions recorded in the baseline.
-
-Actual verification output:
-
-```text
-Summary: files=3416 missing=0 unexpected=0 skipped=0 excludedDirectories=2 excludedFiles=8
-OK: all baseline file content copies are present.
-```
-
-Exit code:
-
-```text
-0
-```
-
-### Content-based verification results
-
-Both manifest creation and strict verification completed successfully.
-
-| Metric               | Result |
-|:---------------------|-------:|
-| Files inventoried    | 3416   |
-| Missing copies       | 0      |
-| Unexpected copies    | 0      |
-| Skipped items        | 0      |
-| Excluded directories | 2      |
-| Excluded files       | 8      |
-| Create exit code     | 0      |
-| Verify exit code     | 0      |
-
-The successful strict verification confirms that all in-scope baseline file content copies are present and that no unexpected content copies exist.
-
-### Content-based verification notes
-
-- The current manifest uses schema version 4.
-- Scanning is always recursive.
-- The default directory exclusion policy applies automatically.
-- Manifest creation now skips common filenames by default using exact, case-insensitive matching at every scanned depth. The recorded command passes `-SkipCommonFiles` explicitly.
-- Excluded files and directory subtrees are not hashed or included in `totalSizeBytes`.
-- Verification matches files by SHA-256 hash and byte size, counting identical content copies.
-- File paths, filenames, and modification timestamps are informational.
-- Default verification permits additional content copies as long as all baseline copies remain present.
-- `-Strict` requires exact content counts and rejects both missing and unexpected copies.
-- Renaming files or moving them within the scanned scope does not fail strict verification when file contents and copy counts remain unchanged.
-- Verification automatically reuses the directory and filename exclusions recorded in the manifest.
-- Existing manifests are never overwritten.
-- Verification is read-only and does not repair files.
-- Both creation and verification read every in-scope regular file in full.
-- Empty directories, file permissions, excluded contents, links, and special files are outside content verification.
-- Keep the directory contents stable during scanning.
-- Preserve the original manifest for subsequent integrity verification after filename normalization, directory reorganization, or backup restoration.
-- See [Skip common files](./README.md#skip-common-files) and [Exclude directory names](./README.md#exclude-directory-names) for the exclusion policies.
-
-The original creation and strict verification commands were confirmed successful. Private paths and the manifest filename prefix have been replaced with generic examples. The modified example commands have not been independently executed.
-
-Verification after subsequent filename normalization or directory reorganization was not part of this verified case.
-
-## Normalize image filenames recursively
-
-Use Windows PowerShell on Windows 10 to normalize image filenames in a directory and its subdirectories.
-
-The following operations were successfully applied:
-
-- Convert filename stems to uppercase.
-- Replace hyphens (`-`) with underscores (`_`).
-- Replace spaces (` `) with underscores (`_`).
-- Replace opening parentheses (`(`) with underscores (`_`).
-- Replace closing parentheses (`)`) with underscores (`_`).
-- Abbreviate selected filename substrings.
-- Verify that no consecutive underscores remain.
-- Preserve original file extensions and directory names.
-- Leave non-image files unchanged.
-- Respect the default directory exclusion policy.
-
-Run the commands from the repository root.
-
-### Set the image directory
-
-```powershell
-$path = "C:\Example\Images"
-```
-
-### Convert image filename stems to uppercase
-
-Preview:
-
-```powershell
-./scripts/powershell/batch-convert-name-case.ps1 `
-    -Path $path `
-    -Mode Upper `
-    -FileType Image `
-    -Recurse `
-    -WhatIf
-```
-
-Apply:
-
-```powershell
-./scripts/powershell/batch-convert-name-case.ps1 `
-    -Path $path `
-    -Mode Upper `
-    -FileType Image `
-    -Recurse
-```
-
-### Normalize separators and abbreviate common names
-
-Preview:
-
-```powershell
-./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path `
-    -FileType Image `
-    -Recurse `
-    -ExcludeExtension `
-    -Replace "-=_" `
-    -Replace " =_" `
-    -Replace "(=_" `
-    -Replace ")=_" `
-    -Replace "SCREENSHOT=S" `
-    -Replace "PHOTO=P" `
-    -Replace "ALPHA=A" `
-    -Replace "BETA=B" `
-    -WhatIf
-```
-
-Apply:
-
-```powershell
-./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path `
-    -FileType Image `
-    -Recurse `
-    -ExcludeExtension `
-    -Replace "-=_" `
-    -Replace " =_" `
-    -Replace "(=_" `
-    -Replace ")=_" `
-    -Replace "SCREENSHOT=S" `
-    -Replace "PHOTO=P" `
-    -Replace "ALPHA=A" `
-    -Replace "BETA=B"
-```
-
-Replacement rules are applied sequentially in the specified order.
-
-### Verify consecutive underscores
-
-Preview:
-
-```powershell
-./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path `
-    -FileType Image `
-    -Recurse `
-    -ExcludeExtension `
-    -Replace "__=_" `
-    -WhatIf
-```
-
-If the preview identifies remaining consecutive underscores, apply the replacement:
-
-```powershell
-./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path `
-    -FileType Image `
-    -Recurse `
-    -ExcludeExtension `
-    -Replace "__=_"
-```
-
-Repeat the preview and apply commands as necessary until the preview reports:
-
-```text
-No file names need changes.
-```
-
-In the verified case, the final preview reported no remaining consecutive underscores, so no additional cleanup execution was necessary at that stage.
-
-### Image normalization results
-
-The uppercase conversion and text replacement operations completed successfully on Windows 10.
-
-The original text replacement batch renamed 967 files. That execution included additional project-specific abbreviation rules that have been omitted from this reusable example.
-
-Actual execution output:
-
-```text
-Task Complete! Renamed 967 file(s).
-```
-
-Final underscore verification output:
-
-```text
-No file names need changes.
-```
-
-| Operation | Result |
-|:----------|:-------|
-| Uppercase conversion | Successful |
-| Separator normalization | Successful |
-| Custom abbreviation rules | Successful |
-| Original text replacement batch | 967 files renamed |
-| Final underscore preview | 0 files requiring changes |
-
-Example transformations using synthetic filenames:
-
-| Before | Expected after |
-|:-------|:---------------|
-| `alpha-20240708-0936-61.jpg` | `A_20240708_0936_61.jpg` |
-| `2021-03-01 015043.jpg` | `2021_03_01_015043.jpg` |
-| `screenshot 001.png` | `S_001.png` |
-| `photo_123456_Y.jpg` | `P_123456_Y.jpg` |
-| `beta-001.webp` | `B_001.webp` |
-| `sample(1).png` | `SAMPLE_1_.png` |
-| `sample___image.jpg` | `SAMPLE_IMAGE.jpg` |
-| `sample-audio.mp3` | Unchanged |
-
-### Image normalization notes
-
-- `-FileType Image` selects files by their supported image extensions, case-insensitively.
-- Supported extensions include `jpg`, `jpeg`, `png`, `gif`, `webp`, `bmp`, `tif`, `tiff`, `heic`, `heif`, `svg`, and `avif`.
-- `-Recurse` includes files in non-excluded subdirectories.
-- `-WhatIf` previews changes without renaming files.
-- `-ExcludeExtension` preserves the original file extension, including its period and case.
-- Case conversion affects English letters without modifying Chinese characters.
-- Uppercase conversion must precede the abbreviation rules because text replacement is case-sensitive.
-- Text replacement is literal substring matching, not whole-word or regular expression matching.
-- Review abbreviation rules carefully because they may also modify parts of longer words.
-- Internal periods remain unchanged.
-- Leading and trailing underscores are not removed.
-- Consecutive underscores may require multiple replacement passes.
-- Stop after any unexpected result before proceeding to the next operation.
-- The default directory exclusion policy protects excluded subtrees automatically. See [Exclude directory names](./README.md#exclude-directory-names).
-- The scripts check for destination collisions before renaming, including during previews.
-- The scripts attempt to restore unfinished renames after a caught error. Completed renames are not undone.
-- Current content-based verification accepts renames and moves within the scanned scope when file bytes and copy counts are unchanged.
-- Preserve previous manifests and create a new timestamped baseline after completing filename normalization if needed.
-
-The original filename normalization commands and final underscore verification were confirmed successful. The examples above retain a reduced set of replacement rules for general reuse. This reduced command has not been independently executed. File-content integrity verification was not part of this verified case.
-
-## Normalize audio filenames recursively
-
-Use Windows PowerShell on Windows 10 to normalize audio filenames in a directory and its subdirectories.
-
-The following operations were successfully applied:
-
-- Convert filename stems to uppercase.
-- Replace hyphens (`-`) with underscores (`_`).
-- Replace spaces (` `) with underscores (`_`).
-- Replace opening parentheses (`(`) with underscores (`_`).
-- Replace closing parentheses (`)`) with underscores (`_`).
-- Collapse consecutive underscores into a single underscore.
-- Preserve original file extensions and directory names.
-- Leave non-audio files unchanged.
-- Respect the default directory exclusion policy.
-
-Run the commands from the repository root.
-
-### Set the target directory
-
-```powershell
-$path = "C:\Example\Audios"
-```
-
-### Convert filename stems to uppercase
-
-Preview:
-
-```powershell
-./scripts/powershell/batch-convert-name-case.ps1 `
-    -Path $path `
-    -Mode Upper `
-    -FileType Audio `
-    -Recurse `
-    -WhatIf
-```
-
-Apply:
-
-```powershell
-./scripts/powershell/batch-convert-name-case.ps1 `
-    -Path $path `
-    -Mode Upper `
-    -FileType Audio `
-    -Recurse
-```
-
-### Replace hyphens, spaces, and parentheses
-
-Preview:
-
-```powershell
-./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path `
-    -FileType Audio `
-    -Recurse `
-    -ExcludeExtension `
-    -Replace "-=_" `
-    -Replace " =_" `
-    -Replace "(=_" `
-    -Replace ")=_" `
-    -WhatIf
-```
-
-Apply:
-
-```powershell
-./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path `
-    -FileType Audio `
-    -Recurse `
-    -ExcludeExtension `
-    -Replace "-=_" `
-    -Replace " =_" `
-    -Replace "(=_" `
-    -Replace ")=_"
-```
-
-### Collapse consecutive underscores
-
-Preview:
-
-```powershell
-./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path `
-    -FileType Audio `
-    -Recurse `
-    -ExcludeExtension `
-    -Replace "__=_" `
-    -WhatIf
-```
-
-Apply:
-
-```powershell
-./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path `
-    -FileType Audio `
-    -Recurse `
-    -ExcludeExtension `
-    -Replace "__=_"
-```
-
-Repeat the preview and apply commands as necessary until the preview reports:
-
-```text
-No file names need changes.
-```
-
-A single literal replacement pass does not necessarily collapse all consecutive underscores.
-
-For example:
-
-```text
-A_____B
-A___B
-A__B
-A_B
-```
-
-### Results
-
-All three normalization operations completed successfully on Windows 10.
-
-Example transformations using synthetic filenames:
-
-| Before | After |
-|:-------|:------|
-| `sample_20220903_44kHz_VBR_v01.aac` | `SAMPLE_20220903_44KHZ_VBR_V01.aac` |
-| `sample-recording_20180530(1)(00-23-54).mp3` | `SAMPLE_RECORDING_20180530_1_00_23_54_.mp3` |
-| `20240113-1328-Voice 005-test.audio.m4a` | `20240113_1328_VOICE_005_TEST.AUDIO.m4a` |
-| `sample___audio.mp3` | `SAMPLE_AUDIO.mp3` |
-| `sample____audio.wav` | `SAMPLE_AUDIO.wav` |
-| `sample-image.jpg` | Unchanged |
-
-The underscore cleanup required three execution passes.
-
-| Pass | Files renamed |
-|:-----|--------------:|
-| First pass | Not recorded |
-| Second pass | 7 |
-| Third pass | 1 |
-| Final preview | 0 |
-
-Final verification output:
-
-```text
-No file names need changes.
-```
-
-The final preview confirmed that no consecutive underscores remained in eligible audio filename stems.
-
-### Notes
-
-- `-FileType Audio` selects files by their supported audio extensions, case-insensitively.
-- `-Recurse` includes files in non-excluded subdirectories.
-- `-WhatIf` previews changes without renaming files.
-- `-ExcludeExtension` preserves the original file extension, including its period and case.
-- Case conversion affects English letters without modifying Chinese characters.
-- Internal periods remain unchanged.
-- Leading and trailing underscores are not removed.
-- Multiple replacement rules are applied sequentially in the specified order.
-- Text replacement is literal and case-sensitive, not a regular expression.
-- Consecutive underscores may require multiple replacement passes.
-- Stop after any unexpected result before proceeding to the next operation.
-- The default directory exclusion policy protects excluded subtrees automatically. See [Exclude directory names](./README.md#exclude-directory-names).
-- The scripts check for destination collisions before renaming.
-- The scripts attempt to restore unfinished renames after a caught error. Completed renames are not undone.
-- Current content-based verification accepts renames and moves within the scanned scope when file bytes and copy counts are unchanged.
-- Create a new timestamped directory manifest after completing filename normalization if a new integrity baseline is needed.
-
-The filename normalization commands and final underscore cleanup preview were confirmed successful. File-content integrity verification was not part of this verified case.
-
-## Create and verify a directory manifest
-
-Use Windows PowerShell on Windows 10 to create a recursive directory manifest and verify file integrity against the saved baseline.
-
-Run the commands from the repository root.
-
-### Set the paths
-
-```powershell
-$path = "C:\Example\Directory"
-$manifestPath = "C:\Example\Directory-$(Get-Date -Format 'yyyyMMdd-HHmmss').manifest.json"
-```
-
-The timestamp includes the date, hours, minutes, and seconds to reduce filename conflicts when creating multiple manifests on the same day.
-
-### Create the manifest
-
-```powershell
-./scripts/powershell/directory-manifest.ps1 `
-    -Mode Create `
-    -Path $path `
-    -ManifestPath $manifestPath
-
-$LASTEXITCODE
-```
-
-### Verify the directory
-
-```powershell
-./scripts/powershell/directory-manifest.ps1 `
-    -Mode Verify `
-    -Path $path `
-    -ManifestPath $manifestPath
-
-$LASTEXITCODE
-```
-
-Reuse the original `$manifestPath` when verifying the directory.
-
-### Results
-
-Both manifest creation and verification completed successfully on Windows 10 with the earlier path-based manifest. The output below records that run, not the current content-based output.
-
-| Metric                 | Result |
-|:-----------------------|-------:|
-| Files inventoried      | 3424   |
-| Excluded directories   | 2      |
-| Skipped items          | 0      |
-| Missing files          | 0      |
-| Unexpected files       | 0      |
-| Changed files          | 0      |
-| Timestamp-only changes | 0      |
-| Create exit code       | 0      |
-| Verify exit code       | 0      |
-
-Verification output:
-
-```text
-Summary: files=3424 missing=0 unexpected=0 changed=0 timestampOnly=0 skipped=0 excludedDirectories=2
-OK: regular file paths and contents match.
-```
-
-### Notes
-
-- Scanning is always recursive.
-- The default directory exclusion policy applies automatically.
-- Excluded directory subtrees are not scanned or hashed.
-- The current manifest records original relative and absolute paths, file sizes, UTC modification timestamps, SHA-256 hashes, total file size, and effective exclusions. Verification matches by content and counts identical copies; paths and timestamps are informational.
-- Verification reuses the exclusions recorded in the manifest.
-- New baselines [skip common files by default](./README.md#skip-common-files). Use `-SkipCommonFiles:$false` to include them. The recorded run predates this default.
-- Existing manifests are never overwritten.
-- Store the manifest outside the target directory.
-- Verification is read-only and does not repair files.
-- Keep the directory contents stable during scanning.
-- Both creation and verification read every in-scope regular file in full.
-- See [Exclude directory names](./README.md#exclude-directory-names) for default exclusions and customization options.
-
-The successful run used the `yyyyMMdd` timestamp format. The examples above use the improved `yyyyMMdd-HHmmss` format, which has not yet been verified in a subsequent run.
-
-## Replace hyphens in immediate directory names
-
-Use Windows PowerShell on Windows 10 to replace hyphens (`-`) with underscores (`_`) in immediate child directory names while preserving their original letter case.
-
-Run the command from the repository root.
-
-Preview:
-
-```powershell
-$path = "C:\Example\Directories"
-
-./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path `
-    -TargetType Directory `
-    -Replace "-=_" `
-    -WhatIf
-```
-
-The preview completed successfully on Windows 10.
-
-Expected transformations:
-
-| Before     | After       |
-|:-----------|:------------|
-| `AA-BB`    | `AA_BB`     |
-| `aa-bb`    | `aa_bb`     |
-| `AA-BB-CC` | `AA_BB_CC`  |
-| `AA_BB`    | Unchanged   |
-| `.git`     | Unchanged   |
-| `.vscode`  | Unchanged   |
-
-Remove `-WhatIf` to apply the changes after reviewing the preview.
-
-- `-TargetType Directory` limits processing to directories.
-- Omitting `-Recurse` limits processing to immediate children.
-- The replacement preserves the original letter case.
-- `.git` and `.vscode` remain unchanged because neither name contains a hyphen.
-- The target directory itself, nested directory names, and filenames remain unchanged.
-
-Only the preview was confirmed successful. Actual renaming has not been verified.
-
-This Windows 10 preview predates default subtree protection and did not use `-ExcludeNames`. For new runs, see [Exclude directory names](./README.md#exclude-directory-names) for the current defaults and overrides.
-
-## Normalize video filenames recursively
-
-Use Windows PowerShell on Windows 10 to normalize video filenames in a directory and its subdirectories.
-
-The following operations were successfully applied:
-
-- Convert filename stems to uppercase.
-- Replace hyphens (`-`) with underscores (`_`).
-- Replace spaces with underscores (`_`).
-- Preserve file extensions and directory names.
-- Leave non-video files unchanged.
-
-Run the commands from the repository root.
-
-### Set the target directory
-
-```powershell
-$path = "C:\Example\Videos"
-```
-
-### Convert filename stems to uppercase
-
-Preview:
-
-```powershell
-./scripts/powershell/batch-convert-name-case.ps1 `
-    -Path $path `
-    -Mode Upper `
-    -FileType Video `
-    -Recurse `
-    -WhatIf
-```
-
-Apply:
-
-```powershell
-./scripts/powershell/batch-convert-name-case.ps1 `
-    -Path $path `
-    -Mode Upper `
-    -FileType Video `
-    -Recurse
-```
-
-The current script uses temporary filenames when applying changes, but `-WhatIf` shows only the original path and final name for each item.
-
-### Replace hyphens and spaces
-
-Preview:
-
-```powershell
-./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path `
-    -FileType Video `
-    -Recurse `
-    -Replace "-=_" `
-    -Replace " =_" `
-    -WhatIf
-```
-
-Apply:
-
-```powershell
-./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path `
-    -FileType Video `
-    -Recurse `
-    -Replace "-=_" `
-    -Replace " =_"
-```
-
-### Results
-
-Both rename operations completed successfully on Windows 10.
-
-Example transformations:
-
-| Before | After |
-|:-------|:------|
-| `sample-video.mp4` | `SAMPLE_VIDEO.mp4` |
-| `sample video.mkv` | `SAMPLE_VIDEO.mkv` |
-| `sample-video 1080p.mp4` | `SAMPLE_VIDEO_1080P.mp4` |
-| `sample.video-test.mov` | `SAMPLE.VIDEO_TEST.mov` |
-| `sample-image.jpg` | Unchanged |
-
-### Notes
-
-- `-FileType Video` limits processing to supported video extensions.
-- `-Recurse` includes files in subdirectories.
-- `-WhatIf` previews changes without renaming files.
-- Multiple replacement rules are applied in the specified order.
-- Consecutive spaces produce consecutive underscores.
-- Stop after any unexpected result before proceeding to the next operation.
-- The current scripts try to restore unfinished renames after a caught error. Completed renames are not undone; see the [recovery limits](./README.md#powershell).
-- For a separate preview that removes periods from stems without changing extensions, see `-ExcludeExtension` in the [CLI reference](./README.md#powershell). That operation was not part of this Windows 10 run.
-
-The current text replacement script applies rules to the entire filename,
-including the extension. Do not use `-Replace ".="` to remove periods,
-because it would also remove the extension separator.
-
-The `-ExcludeExtension` parameter is not currently supported.
-Removing periods from filename stems remains outside this verified case.
-
-## Extract missing assets since a timestamp
-
-Use Bash or zsh. This sample reads Nginx error lines from standard input and writes the result to the terminal; it does not need a live server or a log file.
-
-```bash
-printf '%s\n' \
-  '2025/09/08 12:00:00 [error] open() "/assets/old.png" failed (2: No such file or directory)' \
-  '2025/09/09 09:00:00 [error] open() "/assets/icon-10.png" failed (2: No such file or directory)' \
-  '2025/09/09 10:00:00 [error] open() "/assets/icon-2.png" failed (2: No such file or directory)' |
-  go run ./scripts/extract-nginx-missing-files -sort -since="2025/09/09 09:00:00"
-```
-
-Expected output:
-
-```text
-/assets/icon-2.png
-/assets/icon-10.png
-```
-
-The start time is inclusive and local. For a real error log, use `-in nginx-error.log` instead of the pipeline. Add `-out missing-files.log` only if you intend to write or replace that file.
-
-## Normalize names in a sample directory
+## Sample filenames: Normalize names
 
 Use Windows PowerShell or PowerShell 7. This recipe creates a uniquely named temporary directory and an empty sample file. Only apply the changes to that directory. Stop after any unexpected result: each pass operates on the names left by the preceding pass.
 
@@ -1726,7 +1322,7 @@ New-Item -ItemType File -Path (Join-Path $sample.FullName '25_0714-notes draft.m
 
 For directory names use `-TargetType Directory` on each pass. Omit `-Recurse` for immediate children. Other literal rules include `-Replace "_=-"` (underscore to hyphen) and `-Replace "PLACEHOLDER="` (remove that word). For an en dash between underscores, build the rule with `'_{0}_=_' -f [char]0x2013`.
 
-## Pad track numbers
+## Track numbers: Add leading zeros
 
 Use `batch-pad-numeric-filename-prefixes.ps1` to left-pad ASCII digits before the first literal,
 case-sensitive separator. For example, `1S_A.mp3` becomes `001S_A.mp3` with
@@ -1752,7 +1348,7 @@ Before any rename, the script checks the entire batch for duplicate targets
 with status `1`, including during previews. Runtime failures also exit with `1`;
 renames completed before a runtime failure are not rolled back.
 
-## Preview a music library cleanup
+## Music libraries: Preview orphan LRC cleanup
 
 `batch-remove-orphan-lrc-files.ps1` permanently deletes LRC files without a matching
 audio filename in the same directory. Matching ignores case and the final
@@ -1783,42 +1379,28 @@ are logged. Success (including no orphans) returns `0`; scanning or deletion err
 return `1`. Deletion is not atomic: runtime failures can leave partial progress.
 Do not change the directory contents while cleanup is running.
 
-## Find empty directory trees
+## Nginx error logs: Extract missing assets since a timestamp
 
-`batch-remove-empty-directories.ps1` lists eligible directories by default. It
-checks immediate child directories and always preserves the directory passed to
-`-Path`.
-
-Replace `<directory>` with the path to scan.
-
-Preview in Windows PowerShell on Windows 10.
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\powershell\batch-remove-empty-directories.ps1" -Path "<directory>" -Recurse -IncludeEmptySubtrees -IncludePlaceholderFiles
-```
-
-Preview on macOS or Linux.
+Use Bash or zsh. This sample reads Nginx error lines from standard input and writes the result to the terminal; it does not need a live server or a log file.
 
 ```bash
-pwsh -NoProfile -File ./scripts/powershell/batch-remove-empty-directories.ps1 -Path "<directory>" -Recurse -IncludeEmptySubtrees -IncludePlaceholderFiles
+printf '%s\n' \
+  '2025/09/08 12:00:00 [error] open() "/assets/old.png" failed (2: No such file or directory)' \
+  '2025/09/09 09:00:00 [error] open() "/assets/icon-10.png" failed (2: No such file or directory)' \
+  '2025/09/09 10:00:00 [error] open() "/assets/icon-2.png" failed (2: No such file or directory)' |
+  go run ./scripts/extract-nginx-missing-files -sort -since="2025/09/09 09:00:00"
 ```
 
-- `-Recurse` checks all descendants.
-- `-IncludeEmptySubtrees` requires `-Recurse`. It includes parents that become
-  empty after eligible child directories are removed. The script processes
-  the deepest directories first.
-- `-IncludePlaceholderFiles` treats files named exactly `.gitkeep` or
-  `.DS_Store` as removable when the directory otherwise qualifies. All other
-  files count as contents, including hidden files. Symlinks and junctions count
-  as contents and are skipped during traversal.
-- `-Delete` permanently removes the listed files and directories, bypassing
-  Trash and Recycle Bin. Use `-Delete -WhatIf` to preview that invocation.
+Expected output:
 
-The scan finishes before any deletion. The script rechecks each candidate before
-deleting it. A scan or deletion error returns status `1`. Deletions completed
-before an error remain in effect. Keep the directory tree stable during cleanup.
+```text
+/assets/icon-2.png
+/assets/icon-10.png
+```
 
-## Restore assets from an access-log path list
+The start time is inclusive and local. For a real error log, use `-in nginx-error.log` instead of the pipeline. Add `-out missing-files.log` only if you intend to write or replace that file.
+
+## Website assets: Restore from access-log paths
 
 Use this workflow for **request paths** from an access log, not the absolute filesystem paths produced by the error-log recipe. Work on a copy of the log. In VS Code, capture the part after `/asset` or `/assets` with this expression; keep only the first capture from matching lines, one path per line, in `log/in-asset.log`:
 
@@ -1838,7 +1420,7 @@ Inspect the list before copying. Choose existing source and destination director
 powershell.exe -NoProfile -File ".\scripts\powershell\batch-copy-listed-files.ps1" -SourceRoot "<source>" -DestinationRoot "<destination>" -FileList ".\log\out-asset.log" -WhatIf
 ```
 
-## Save a deployed site's link report
+## Website links: Check and save a report
 
 From Bash or zsh, use a site you maintain. This example assumes `log/` already exists. The command prints results while checking and replaces the named report after the crawl:
 

@@ -208,7 +208,17 @@ Each utility reports elapsed time, for example `Elapsed: 420 ms` or `Elapsed: 2 
 
 Supply switches by name to turn them on. To opt out of the default common-file filter in Windows PowerShell 5.1, call the script directly from a PowerShell session with `-SkipCommonFiles:$false`, as shown below; do not pass an explicit switch value through `powershell.exe -File`. Video numbering only processes immediate files; asset copying uses an explicit path list. To move a selected date to the front of a filename, see [Prefix files with their dates](#prefix-files-with-their-dates).
 
-Utilities that scan filenames support `-IncludeText` and `-ExcludeText`. Values are literal, case-insensitive substrings of the filename stem; the final extension is ignored. Repeat a value or pass a native string array for OR matching. Exclusions take precedence. For directory candidates, the directory name is matched without extension removal. Example: `-IncludeText 'camera','phone' -ExcludeText 'draft'`.
+**PowerShell filters are case-insensitive.** For example, `-IncludeText 'photo' -ExcludeText 'draft'` selects `My_PHOTO.jpg` but skips `Photo_Draft.jpg` because exclusions take precedence.
+
+| Parameter | What it matches |
+|---|---|
+| `-IncludeText` | Any literal substring you specify in the filename stem or directory name. |
+| `-ExcludeText` | Any literal substring you specify in the filename stem or directory name, even if an inclusion also matches. |
+| `-ExcludeNames` | Exact directory names. For example, `build` matches `BUILD` but not `build-old`. |
+| `-SkipCommonFiles` | Exact filenames in the [common file list](#skip-common-files), including `icon.ico` and its case variants. |
+| `-FileType` | Preset names and original file extensions. For example, `image` selects both `.jpg` and `.JPG`. |
+
+Text filters ignore the final file extension but use the full directory name. Pass multiple values as a PowerShell array, such as `-IncludeText 'camera','phone'`, to match either substring. The `-Replace` rules themselves are **case-sensitive**.
 
 Case conversion and text replacement check for collisions before making changes, including in previews. `-WhatIf` shows one original-to-final operation per item without renaming anything. `-Confirm` asks once per logical rename; declined items are not renamed.
 
@@ -227,7 +237,7 @@ previews changes to English letters in filenames. Extensions stay unchanged unle
 | `-Path` | Directory | Required | Root to scan. |
 | `-Mode` | `Upper`, `Lower` | `Upper` | Change the case of English letters. |
 | `-TargetType` | `File`, `Directory` | `File` | Select files or directories. |
-| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
+| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio`, `Document` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-IncludeExtension` | Switch | Off | Convert extension case too. |
 | `-Recurse` | Switch | Off | Include subdirectories. |
 | `-ExcludeNames` | String array | None added | Add [directory exclusions](#exclude-directory-names). |
@@ -249,7 +259,7 @@ previews literal substitutions. Repeat `-Replace` to apply rules in order. Add `
 | `-Path` | Directory | Required | Root to scan. |
 | `-Replace` | `"from=to"` | At least one rule | Repeat to apply literal, case-sensitive rules in order. An empty replacement removes the source text. |
 | `-TargetType` | `File`, `Directory` | `File` | Select files or directories. |
-| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
+| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio`, `Document` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-ExcludeExtension` | Switch | Off | Preserve the last extension including its period and case. Ignored in directory mode. |
 | `-Recurse` | Switch | Off | Include subdirectories. |
 | `-ExcludeNames` | String array | None added | Add [directory exclusions](#exclude-directory-names). |
@@ -277,7 +287,7 @@ previews changes such as `25_0714.md` to `20250714.md`. These three name helpers
 | `-Path` | Directory | Required | Root to scan. |
 | `-Century` | Integer | `2000` | Base added to two-digit years. |
 | `-TargetType` | `File`, `Directory` | `File` | Select files or directories. |
-| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
+| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio`, `Document` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-ConvertUnixMilliseconds` | Switch | Off | Convert eligible 13-digit Unix millisecond timestamps to UTC. |
 | `-SkipCommonFiles` | Switch | On | Skip the [common filename preset](#skip-common-files) in file mode. Use `-SkipCommonFiles:$false` to include those files. |
 | `-Recurse` | Switch | Off | Include subdirectories. |
@@ -310,7 +320,7 @@ previews changes such as `1S_A.mp3` to `001S_A.mp3`. Operates on files only and 
 | `-Length` | Positive integer | Required | Minimum prefix width; longer prefixes are not shortened. |
 | `-PadChar` | One filename-safe character | `0` | Character used for padding. |
 | `-SkipCommonFiles` | Switch | On | Skip the [common filename preset](#skip-common-files) in file mode. Use `-SkipCommonFiles:$false` to include those files. |
-| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
+| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio`, `Document` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-Recurse` | Switch | Off | Include subdirectories. |
 | `-ExcludeNames` | String array | None added | Add [directory exclusions](#exclude-directory-names). |
 | `-NoDefaultExclusions` | Switch | Off | Disable default directory exclusions. |
@@ -413,7 +423,7 @@ Video numbering and date formatting ask once per logical rename with `-Confirm`.
 | --- | --- | --- | --- |
 | `-Path` | Directory | Required | Root to scan. |
 | `-Recurse` | Switch | Off | Include subdirectories. |
-| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
+| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio`, `Document` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-MetadataSource` | `ExifTool`, `WindowsShell`, `Filename` | `ExifTool` | Select a metadata reader or use filenames only. |
 | `-DateSourceLabel` | Switch | Off | Insert `MET` or `NAM` after the date prefix. |
 | `-Separator` | `_`, `-` | `_` | Separate the prefix from the stem, not the date from the time. |
@@ -515,8 +525,9 @@ Case conversion, text replacement, date normalization, date prefixing, and numer
 
 Use a native array (`-FileType Image,Video`) or a comma-separated string (`-FileType 'Image,Video'`). Matching is case-insensitive. Spaces around entries and duplicate selections are ignored. Empty entries, unknown presets, and combining `All` with another preset are invalid.
 
-Use `Image,Video,Audio` for supported media only. Omit `-FileType` or use `All` to include non-media and extensionless files too. The scripts do not inspect file contents to determine the type.
+Use `Image,Video,Audio` for supported media only, `Document` for documents, or `Document,Image` for both documents and images. Omit `-FileType` or use `All` to include other extensions and extensionless files too. Selection uses the original extension, not file contents.
 
+- **Document:** md, markdown, txt, rtf, pdf, doc, docx, docm, xls, xlsx, xlsm, xlsb, csv, tsv, ppt, pptx, pptm, pps, ppsx, odt, ods, odp.
 - **Video:** mp4, mov, mkv, avi, wmv, flv, webm, m4v, mpeg, mpg, 3gp, ts, m2ts, mts, ogv.
 - **Image:** jpg, jpeg, png, gif, webp, bmp, tif, tiff, heic, heif, svg, avif.
 - **Audio:** mp3, ogg, oga, opus, flac, wav, wave, m4a, aac, wma, aif, aiff, aifc, ape, alac, wv, dsf, dff.

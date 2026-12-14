@@ -24,8 +24,7 @@ param(
   [ValidateSet("File", "Directory")]
   [string]$TargetType = "File",
 
-  [ValidateSet("All", "Video", "Image", "Audio")]
-  [string]$FileType = "All",
+  [ValidateNotNullOrEmpty()][string[]]$FileType = "All",
 
   [switch]$IncludeExtension,
 
@@ -45,6 +44,7 @@ try {
   . (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
   . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
+  $presetExtensions = @(Get-MediaExtensions -FileType $FileType)
   $filenameFilter = New-FilenameTextFilter $PSBoundParameters
 
   [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
@@ -101,7 +101,6 @@ try {
   if ($TargetType -eq "File") {
     $items = Get-IncludedRenameItems $root $exclusions 'File' $Recurse |
       Sort-Object FullName
-    $presetExtensions = Get-MediaExtensions -FileType $FileType
     if ($presetExtensions.Count -gt 0) {
       $items = $items |
         Where-Object { $presetExtensions -contains $_.Extension.TrimStart(".").ToLowerInvariant() }

@@ -107,7 +107,7 @@ function Test-CommonFileExclusions {
 
   . (Join-Path (Split-Path -Parent $PSScriptRoot) 'lib/common-file-names.ps1')
   [string[]]$expected = '.git', '.gitignore', '.gitattributes', '.gitmodules', '.mailmap', '.git-blame-ignore-revs',
-    '.gitkeep', '.editorconfig', '.dockerignore', '.npmignore', '.DS_Store', 'Thumbs.db', 'desktop.ini'
+    '.gitkeep', '.editorconfig', '.dockerignore', '.npmignore', '.DS_Store', 'Thumbs.db', 'desktop.ini', 'icon.ico'
   if (!$commonFileNames.SetEquals($expected)) { throw 'Unexpected common-file preset.' }
 
   $fixture = Join-Path $Root 'common-files'
@@ -116,12 +116,14 @@ function Test-CommonFileExclusions {
   $first = 'tHuMbS.db'
   $second = 'desktop.ini'
   $similar = 'desktop.ini.example'
+  [IO.File]::WriteAllText((Join-Path $nested 'Icon.ico'), 'folder')
+  [IO.File]::WriteAllText((Join-Path $nested 'other.ico'), 'other')
   [IO.File]::WriteAllText((Join-Path $fixture $first), 'first')
   [IO.File]::WriteAllText((Join-Path $nested $second), 'second')
   [IO.File]::WriteAllText((Join-Path $fixture $similar), 'similar')
   $options = @{}
   $arguments = @()
-  if ($Replace) { $arguments = @('-Replace', '.db=.old', '-Replace', '.ini=.old') }
+  if ($Replace) { $arguments = @('-Replace', '.db=.old', '-Replace', '.ini=.old', '-Replace', '.ico=.old') }
   else { $options = @{ Mode = 'Upper'; IncludeExtension = $true } }
   $firstFinal, $secondFinal, $similarFinal = if ($Replace) {
     'tHuMbS.old', 'desktop.old', 'desktop.old.example'
@@ -135,6 +137,8 @@ function Test-CommonFileExclusions {
   Assert-DirectoryHasName $fixture $first
   Assert-DirectoryHasName $nested $second
   Assert-DirectoryHasName $fixture $similarFinal
+  Assert-DirectoryHasName $nested 'Icon.ico'
+  Assert-DirectoryHasName $nested $(if ($Replace) { 'other.old' } else { 'OTHER.ICO' })
 
   if ($Replace) {
     [IO.File]::WriteAllText((Join-Path $nested 'notes.txt'), 'source')
@@ -147,6 +151,7 @@ function Test-CommonFileExclusions {
   & $ScriptPath -Path $fixture -Recurse -SkipCommonFiles:$false @options @arguments
   Assert-DirectoryHasName $fixture $firstFinal
   Assert-DirectoryHasName $nested $secondFinal
+  Assert-DirectoryHasName $nested $(if ($Replace) { 'Icon.old' } else { 'ICON.ICO' })
 
   $directoryMode = [IO.Directory]::CreateDirectory((Join-Path $Root 'common-directory-mode')).FullName
   $null = [IO.Directory]::CreateDirectory((Join-Path $directoryMode $first))

@@ -36,8 +36,7 @@ param(
   [switch]$SkipCommonFiles = $true,
   [switch]$ConvertUnixMilliseconds,
 
-  [ValidateSet('All', 'Video', 'Image', 'Audio')]
-  [string]$FileType = 'All'
+  [ValidateNotNullOrEmpty()][string[]]$FileType = 'All'
 )
 
 . (Join-Path $PSScriptRoot 'lib/elapsed-time.ps1')
@@ -49,6 +48,7 @@ try {
   . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
   . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
+  $presetExtensions = @(Get-MediaExtensions -FileType $FileType)
   $filenameFilter = New-FilenameTextFilter $PSBoundParameters
   $utcCutoff = if ($ConvertUnixMilliseconds) { (Get-Date).ToUniversalTime().Date }
 
@@ -147,8 +147,7 @@ try {
     $items = Get-IncludedRenameItems $root $exclusions 'File' $Recurse |
       Where-Object { !$SkipCommonFiles -or !$commonFileNames.Contains($_.Name) } |
       Sort-Object FullName
-    if ($FileType -ne 'All') {
-      $presetExtensions = Get-MediaExtensions -FileType $FileType
+    if ($presetExtensions.Count -gt 0) {
       $items = $items | Where-Object { $presetExtensions -icontains $_.Extension.TrimStart('.') }
     }
   } else {

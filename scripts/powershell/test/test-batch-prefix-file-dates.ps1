@@ -397,6 +397,17 @@ try {
     'doc_20260802.md'='doc'; 'sub/sub_20260802.png'='sub'; '.git/keep_20260802.jpg'='excluded'; 'hold/cover_20260802.jpg'='excluded'
   }
   $folder = New-Case 'media' $mixed
+  foreach ($invalidType in 'All,Image', 'Image,', 'Video,Bad', "A$([char]0x200B)ll") {
+    Assert-ExclusionError { & $subject -Path $folder -MetadataSource Filename -FileType $invalidType } '*FileType*'
+  }
+  Assert-ExclusionError { & $subject -Path $folder -MetadataSource Filename -FileType Audio,All } '*FileType*'
+  Assert-Contents $folder $mixed
+  $combined = New-Case 'combined-media' $mixed
+  & $subject -Path $combined -MetadataSource Filename -FileType 'image, VIDEO',Audio -Recurse -ExcludeNames hold
+  Assert-Contents $combined @{
+    '20260802_photo.HEIC'='image'; '20260802_movie.MP4'='video'; '20260802_audio.MP3'='audio'
+    'doc_20260802.md'='doc'; 'sub/20260802_sub.png'='sub'; '.git/keep_20260802.jpg'='excluded'; 'hold/cover_20260802.jpg'='excluded'
+  }
   & $subject -Path $folder -MetadataSource Filename -FileType Image -Recurse -ExcludeNames hold
   & $subject -Path $folder -MetadataSource Filename -FileType Video
   & $subject -Path $folder -MetadataSource Filename -FileType Audio

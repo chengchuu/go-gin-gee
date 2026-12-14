@@ -146,6 +146,8 @@ try {
   [IO.File]::WriteAllText((Join-Path $mediaChild.FullName '2025_07_14-video.MP4'), 'video')
   Assert-RenamePreview -Arguments @($scriptPath, '-Path', $media.FullName, '-FileType', 'Image', '-Recurse') `
     -OriginalNames @('2025_07_14-photo.HEIC') -FinalNames @('20250714-photo.HEIC')
+  Assert-RenamePreview -Arguments @($scriptPath, '-Path', $media.FullName, '-FileType', 'Image,Video', '-Recurse') `
+    -OriginalNames @('2025_07_14-photo.HEIC', '2025_07_14-video.MP4') -FinalNames @('20250714-photo.HEIC', '20250714-video.MP4')
   Assert-DirectoryHasName $media.FullName '2025_07_14-photo.HEIC'
   & $scriptPath -Path $media.FullName -FileType Image -Recurse
   Assert-DirectoryHasName $media.FullName '20250714-photo.HEIC'
@@ -155,7 +157,7 @@ try {
   Assert-DirectoryHasName $mediaChild.FullName '20250714-video.MP4'
   & $scriptPath -Path $media.FullName -FileType All
   Assert-DirectoryHasName $media.FullName '20250714-notes.md'
-  & $scriptPath -Path $media.FullName -TargetType Directory -FileType Audio
+  & $scriptPath -Path $media.FullName -TargetType Directory -FileType Audio,Image
   Assert-DirectoryHasName $media.FullName '20250714-folder'
 
   $calendar = New-Item -ItemType Directory -Path (Join-Path $testRoot 'calendar')

@@ -8,7 +8,7 @@ param(
   [string[]]$ExcludeText,
   [switch]$NoDefaultExclusions,
   [switch]$SkipCommonFiles = $true,
-  [ValidateSet('All', 'Video', 'Image', 'Audio')][string]$FileType = 'All',
+  [ValidateNotNullOrEmpty()][string[]]$FileType = 'All',
   [ValidateSet('ExifTool', 'WindowsShell', 'Filename')][string]$MetadataSource = 'ExifTool',
   [switch]$DateSourceLabel,
   [ValidateSet('_', '-')][string]$Separator = '_',
@@ -29,6 +29,7 @@ try {
 
   $ErrorActionPreference = 'Stop'
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
+  $presetExtensions = @(Get-MediaExtensions -FileType $FileType)
   $suffixBySize = $OnCollision -eq 'SuffixBySize'
   $filenameFilter = New-FilenameTextFilter $PSBoundParameters
   $shellReader = $null
@@ -53,11 +54,10 @@ try {
     $root = Get-Item -LiteralPath $Path -Force
     if ($root -isnot [IO.DirectoryInfo]) { throw "Expected a filesystem directory: '$Path'." }
     Assert-IncludedDirectory $root $exclusions
-    $extensions = Get-MediaExtensions -FileType $FileType
     $items = @(Get-IncludedRenameItems $root.FullName $exclusions 'File' $Recurse -RequireLiteralDirectories | Where-Object {
       (!$SkipCommonFiles -or !$commonFileNames.Contains($_.Name)) -and
       (Test-FilenameTextFilter $filenameFilter $_.Name) -and
-      (Test-RegularDateFile $_) -and ($FileType -eq 'All' -or $extensions -icontains $_.Extension.TrimStart('.'))
+      (Test-RegularDateFile $_) -and ($presetExtensions.Count -eq 0 -or $presetExtensions -icontains $_.Extension.TrimStart('.'))
     })
     [string[]]$paths = @($items | ForEach-Object { $_.FullName })
     [Array]::Sort($paths, $items, [StringComparer]::Ordinal)

@@ -59,6 +59,9 @@ try {
   Invoke-Padding 0 ($mediaArgs + @('-FileType', 'Audio'))
   Assert-Names $media @('001S_track.OGG', '2S_notes.txt', '3S_photo.HEIC')
   Assert-Names $mediaChild @('004S_track.MP3', '5S_clip.MP4')
+  Invoke-Padding 0 ($mediaArgs + @('-FileType', 'Image,Video'))
+  Assert-Names $media @('001S_track.OGG', '2S_notes.txt', '003S_photo.HEIC')
+  Assert-Names $mediaChild @('004S_track.MP3', '005S_clip.MP4')
   Invoke-Padding 0 $mediaArgs
   Assert-Names $media @('001S_track.OGG', '002S_notes.txt', '003S_photo.HEIC')
   Assert-Names $mediaChild @('004S_track.MP3', '005S_clip.MP4')

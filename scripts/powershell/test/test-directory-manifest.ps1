@@ -52,7 +52,7 @@ try {
   }
   $paths = $doc.files.path -join '|'
   if (![string]::Equals($paths, "./.hidden|./Count|./Keys|./Values|./album/$accentedName", [StringComparison]::Ordinal) -or
-      $doc.version -ne 4 -or $doc.excludeFileNames -isnot [array] -or $doc.excludeFileNames.Count -ne 13 -or
+      $doc.version -ne 4 -or $doc.excludeFileNames -isnot [array] -or $doc.excludeFileNames.Count -ne 14 -or
       $doc.files[-1].fullPath -cne $asset -or
       $doc.files[-1].sizeBytes -ne 3 -or $doc.files[-1].sha256 -ine 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') {
     throw "Unexpected inventory: $original"
@@ -137,7 +137,7 @@ try {
       throw "Unexpected scoped creation: $log"
     }
     $saved = ConvertFrom-Json ([IO.File]::ReadAllText($scoped))
-    if ($saved.excludeFileNames.Count -ne 13 -or $saved.totalSizeBytes -ne 3 -or
+    if ($saved.excludeFileNames.Count -ne 14 -or $saved.excludeFileNames -notcontains 'icon.ico' -or $saved.totalSizeBytes -ne 3 -or
         $saved.files[0].path -cne './Thumbs.db/desktop.ini.example') { throw 'Unexpected scoped inventory' }
     $null = & $tool -Mode Verify -Path $root -ManifestPath $scoped -SkipCommonFiles -Strict
     if ($LASTEXITCODE -ne 0) { throw 'Explicit matching scope rejected' }

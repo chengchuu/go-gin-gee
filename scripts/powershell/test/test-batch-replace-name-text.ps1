@@ -239,6 +239,8 @@ try {
   foreach ($name in "cover_art.PnG", "track_one.OgG", "clip_one.Mp4", "lyrics_one.LrC") {
     Assert-DirectoryHasName $presetChild.FullName $name
   }
+  Assert-RenamePreview -Arguments ($previewArgs + @("-FileType", "Video,Audio", "-Replace=_=-")) `
+    -OriginalNames @("clip_one.Mp4", "track_one.OgG") -FinalNames @("clip-one.Mp4", "track-one.OgG")
   & $scriptPath -Path $presetRoot.FullName -FileType Image -Recurse -Replace "_=-" -Replace "PnG=jpg"
   & $scriptPath -Path $presetRoot.FullName -FileType Audio -Recurse -ExcludeExtension -Replace "_=-" -Replace "OgG=mp3"
   foreach ($name in "cover-art.jpg", "track-one.OgG", "clip_one.Mp4", "lyrics_one.LrC") {

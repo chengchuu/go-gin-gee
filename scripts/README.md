@@ -227,7 +227,7 @@ previews changes to English letters in filenames. Extensions stay unchanged unle
 | `-Path` | Directory | Required | Root to scan. |
 | `-Mode` | `Upper`, `Lower` | `Upper` | Change the case of English letters. |
 | `-TargetType` | `File`, `Directory` | `File` | Select files or directories. |
-| `-FileType` | `All`, `Video`, `Image`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
+| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-IncludeExtension` | Switch | Off | Convert extension case too. |
 | `-Recurse` | Switch | Off | Include subdirectories. |
 | `-ExcludeNames` | String array | None added | Add [directory exclusions](#exclude-directory-names). |
@@ -249,7 +249,7 @@ previews literal substitutions. Repeat `-Replace` to apply rules in order. Add `
 | `-Path` | Directory | Required | Root to scan. |
 | `-Replace` | `"from=to"` | At least one rule | Repeat to apply literal, case-sensitive rules in order. An empty replacement removes the source text. |
 | `-TargetType` | `File`, `Directory` | `File` | Select files or directories. |
-| `-FileType` | `All`, `Video`, `Image`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
+| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-ExcludeExtension` | Switch | Off | Preserve the last extension including its period and case. Ignored in directory mode. |
 | `-Recurse` | Switch | Off | Include subdirectories. |
 | `-ExcludeNames` | String array | None added | Add [directory exclusions](#exclude-directory-names). |
@@ -277,7 +277,7 @@ previews changes such as `25_0714.md` to `20250714.md`. These three name helpers
 | `-Path` | Directory | Required | Root to scan. |
 | `-Century` | Integer | `2000` | Base added to two-digit years. |
 | `-TargetType` | `File`, `Directory` | `File` | Select files or directories. |
-| `-FileType` | `All`, `Video`, `Image`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
+| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-ConvertUnixMilliseconds` | Switch | Off | Convert eligible 13-digit Unix millisecond timestamps to UTC. |
 | `-SkipCommonFiles` | Switch | On | Skip the [common filename preset](#skip-common-files) in file mode. Use `-SkipCommonFiles:$false` to include those files. |
 | `-Recurse` | Switch | Off | Include subdirectories. |
@@ -310,7 +310,7 @@ previews changes such as `1S_A.mp3` to `001S_A.mp3`. Operates on files only and 
 | `-Length` | Positive integer | Required | Minimum prefix width; longer prefixes are not shortened. |
 | `-PadChar` | One filename-safe character | `0` | Character used for padding. |
 | `-SkipCommonFiles` | Switch | On | Skip the [common filename preset](#skip-common-files) in file mode. Use `-SkipCommonFiles:$false` to include those files. |
-| `-FileType` | `All`, `Video`, `Image`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
+| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-Recurse` | Switch | Off | Include subdirectories. |
 | `-ExcludeNames` | String array | None added | Add [directory exclusions](#exclude-directory-names). |
 | `-NoDefaultExclusions` | Switch | Off | Disable default directory exclusions. |
@@ -413,7 +413,7 @@ Video numbering and date formatting ask once per logical rename with `-Confirm`.
 | --- | --- | --- | --- |
 | `-Path` | Directory | Required | Root to scan. |
 | `-Recurse` | Switch | Off | Include subdirectories. |
-| `-FileType` | `All`, `Video`, `Image`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
+| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-MetadataSource` | `ExifTool`, `WindowsShell`, `Filename` | `ExifTool` | Select a metadata reader or use filenames only. |
 | `-DateSourceLabel` | Switch | Off | Insert `MET` or `NAM` after the date prefix. |
 | `-Separator` | `_`, `-` | `_` | Separate the prefix from the stem, not the date from the time. |
@@ -511,13 +511,22 @@ Run the optional [real-media ExifTool check](../guides/POWERSHELL_FILE_DATE_PREF
 
 ### Filter files by media type
 
-Case conversion, text replacement, date normalization, date prefixing, and numeric prefix padding accept `-FileType All|Video|Image|Audio`. The default, `All`, also considers non-media files. Presets match the original extension case-insensitively, without inspecting file contents. Directory mode ignores the preset.
+Case conversion, text replacement, date normalization, date prefixing, and numeric prefix padding accept one or more `-FileType` presets. A file matches if its original extension belongs to any selected preset. Directory mode ignores the filter.
+
+Use a native array (`-FileType Image,Video`) or a comma-separated string (`-FileType 'Image,Video'`). Matching is case-insensitive. Spaces around entries and duplicate selections are ignored. Empty entries, unknown presets, and combining `All` with another preset are invalid.
+
+Use `Image,Video,Audio` for supported media only. Omit `-FileType` or use `All` to include non-media and extensionless files too. The scripts do not inspect file contents to determine the type.
 
 - **Video:** mp4, mov, mkv, avi, wmv, flv, webm, m4v, mpeg, mpg, 3gp, ts, m2ts, mts, ogv.
 - **Image:** jpg, jpeg, png, gif, webp, bmp, tif, tiff, heic, heif, svg, avif.
 - **Audio:** mp3, ogg, oga, opus, flac, wav, wave, m4a, aac, wma, aif, aiff, aifc, ape, alac, wv, dsf, dff.
 
 ```powershell
+./scripts/powershell/batch-convert-name-case.ps1 -Path "<directory>" -Mode Lower -FileType Image,Video -Recurse -WhatIf
+
+# Windows PowerShell 5.1: pass one quoted string through -File.
+powershell.exe -NoProfile -File ".\scripts\powershell\batch-convert-name-case.ps1" -Path "<directory>" -Mode Lower -FileType "Image,Video,Audio" -Recurse -WhatIf
+
 ./scripts/powershell/batch-convert-name-case.ps1 -Path "<directory>" -Mode Lower -FileType Audio -Recurse -WhatIf
 ./scripts/powershell/batch-replace-name-text.ps1 -Path "<directory>" -FileType Image -Recurse -ExcludeExtension -Replace " =_" -WhatIf
 ./scripts/powershell/batch-normalize-dates-in-names.ps1 -Path "<directory>" -FileType Image -WhatIf
@@ -531,6 +540,7 @@ File renaming utilities and manifest creation skip these filenames by default. U
 - **Git metadata and conventions:** `.git` (file), `.gitignore`, `.gitattributes`, `.gitmodules`, `.mailmap`, `.git-blame-ignore-revs`, and `.gitkeep`.
 - **Editor and build configuration:** `.editorconfig`, `.dockerignore`, and `.npmignore`.
 - **OS-generated files:** `.DS_Store`, `Thumbs.db`, and `desktop.ini`.
+- **Folder icons:** `icon.ico` only, not all `.ico` files.
 
 The switch matches exact original filenames, case-insensitively, at every scanned depth. For renames, it does not change hidden-file handling or directory mode. A skipped file can still block a rename if it occupies the destination. For manifests, the exclusions apply to both visible and hidden regular files.
 

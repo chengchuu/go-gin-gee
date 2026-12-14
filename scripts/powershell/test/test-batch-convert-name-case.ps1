@@ -133,6 +133,10 @@ try {
   Assert-DirectoryHasName -Directory $filterRoot -Name "NOTE_SAMPLE.TXT"
   Assert-DirectoryDoesNotHaveName -Directory $filterRoot -Name "IMAGE_SAMPLE.PNG"
 
+  & $scriptPath -Path $filterRoot -Mode Upper -FileType Image,Video,image
+  Assert-DirectoryHasName $filterRoot "IMAGE_SAMPLE.PNG"
+  Assert-DirectoryHasName $filterRoot "VIDEO_SAMPLE.MKV"
+
   $audioRoot = New-Item -ItemType Directory -Path (Join-Path $filterRoot "audio")
   foreach ($name in "TRACK.Mp3", "ALBUM.FlAc", "ART.PnG", "CLIP.MkV", "LYRICS.LrC") {
     New-Item -ItemType File -Path (Join-Path $audioRoot.FullName $name) | Out-Null

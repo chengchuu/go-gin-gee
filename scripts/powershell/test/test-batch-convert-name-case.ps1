@@ -227,6 +227,24 @@ try {
   Test-DirectoryExclusions -Root $testRoot -ScriptPath $scriptPath
   Test-CommonFileExclusions -Root $testRoot -ScriptPath $scriptPath
   Test-MixedRenameTargets -Root $testRoot -ScriptPath $scriptPath
+  $display = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'display'))
+  $nestedDisplay = $display.CreateSubdirectory('nested')
+  $leaf = if ([IO.Path]::DirectorySeparatorChar -eq '/') { "a`n[RENAMED] b.txt" } else { 'abc.txt' }
+  [IO.File]::WriteAllText((Join-Path $nestedDisplay.FullName $leaf), 'sample')
+  $driveName = 'Test' + [guid]::NewGuid().ToString('N')
+  $null = New-PSDrive -Name $driveName -PSProvider FileSystem -Root $display.FullName
+  try {
+    $preview = @(& $scriptPath -Path "${driveName}:/" -Recurse -WhatIf 6>&1)
+    Assert-DirectoryHasName $nestedDisplay.FullName $leaf
+    $actual = @(& $scriptPath -Path "${driveName}:/" -Recurse 6>&1)
+    $from = (Join-Path 'nested' $leaf).Replace("`n", '\u000A')
+    $to = (Join-Path 'nested' $leaf.ToUpperInvariant().Replace('.TXT', '.txt')).Replace("`n", '\u000A')
+    if ([string]$preview[0] -cne "[PREVIEW] $from -> $to" -or [string]$actual[0] -cne "[RENAMED] $from -> $to") {
+      throw "Unexpected relative display: $preview / $actual"
+    }
+  } finally {
+    Remove-PSDrive -Name $driveName
+  }
   $lowerFixture = Join-Path $testRoot "lower-exclusions"
   foreach ($name in "KEEP-ME", "CHANGE-ME") {
     $null = [IO.Directory]::CreateDirectory((Join-Path $lowerFixture $name))

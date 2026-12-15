@@ -56,9 +56,7 @@ try {
     $occupants[$item.Name] += $item.Name
   }
   Assert-TargetsAvailable $plan $occupants
-  $approved = @(foreach ($entry in $plan) {
-    if ($PSCmdlet.ShouldProcess($entry.Item.FullName, "Rename to $($entry.NewName)")) { $entry }
-  })
+  $approved = @(Get-ApprovedRenames $plan $PSCmdlet (Get-Item -LiteralPath $Path -Force).FullName -Preview:$WhatIfPreference)
   if ($WhatIfPreference) {
     Write-Host "Preview Complete! Would rename $($plan.Count) file(s)."
     return

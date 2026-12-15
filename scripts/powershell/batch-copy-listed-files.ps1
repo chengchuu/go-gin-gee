@@ -144,7 +144,10 @@ try {
     }
   }
   foreach ($entry in $plan) {
-    if ($PSCmdlet.ShouldProcess($entry.Destination, "Copy from $($entry.Source)")) {
+    $message = "$($entry.Source) -> $($entry.Destination)"
+    if ($WhatIfPreference) {
+      Write-BatchChange -Preview -Message $message
+    } elseif ($PSCmdlet.ShouldProcess($entry.Destination, "Copy from $($entry.Source)")) {
       # Confirmation may leave time for a previously checked directory or file to change.
       $src = Resolve-AssetPath (Get-RootDirectory $source) $entry.Parts
       $dst = Resolve-AssetPath (Get-RootDirectory $destination) $entry.Parts
@@ -154,6 +157,7 @@ try {
         $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dst))
         [IO.File]::Copy($src, $dst, $Force.IsPresent)
       } catch { throw "Copy failed: '$src' -> '$dst'. $($_.Exception.Message)" }
+      Write-BatchChange 'COPIED' $message
     }
   }
 } finally {

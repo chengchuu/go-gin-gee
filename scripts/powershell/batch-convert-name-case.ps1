@@ -98,7 +98,8 @@ try {
   }
 
   $root = (Resolve-Path -LiteralPath $Path).Path
-  Assert-IncludedDirectory (Get-Item -LiteralPath $root -Force) $exclusions
+  $rootDirectory = Get-Item -LiteralPath $root -Force
+  Assert-IncludedDirectory $rootDirectory $exclusions
   $hasDirectories = $TargetType -ne 'File'
   $targetLabel = if ($TargetType -eq 'All') { 'item' } else { $TargetType.ToLowerInvariant() }
   # Descending paths put children before their parents in the same plan.
@@ -163,13 +164,7 @@ try {
     }
   }
 
-  $approved = @(
-    foreach ($item in $renamePlan) {
-      if ($PSCmdlet.ShouldProcess($item.Item.FullName, "Rename to $($item.NewName)")) {
-        $item
-      }
-    }
-  )
+  $approved = @(Get-ApprovedRenames $renamePlan $PSCmdlet $rootDirectory.FullName -Preview:$WhatIfPreference)
 
   if ($WhatIfPreference) {
     Write-Host ("Preview Complete! Would rename {0} {1}(s) to {2}case." -f $renamePlan.Count, $targetLabel, $Mode.ToLowerInvariant()) -ForegroundColor Yellow

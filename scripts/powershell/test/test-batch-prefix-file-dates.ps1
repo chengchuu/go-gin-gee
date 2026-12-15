@@ -348,7 +348,7 @@ try {
   $engine = (Get-Process -Id $PID).Path
   $preview = (& $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -WhatIf) -join "`n"
   if ($LASTEXITCODE -ne 0 -or $preview -notmatch 'Would rename 5 file' -or
-      $preview -notmatch "Rename to '20260702_project_topic.MD' \[filename\]" -or $preview -notmatch 'Invalid date') {
+      $preview -notmatch "-> 20260702_project_topic.MD \[filename\]" -or $preview -notmatch 'Invalid date') {
     throw "Unexpected preview: $preview"
   }
   Assert-Contents $folder $inputFiles
@@ -400,7 +400,7 @@ try {
 
   $folder = New-Case 'sticky-preview' @{'20260801_MET_notes_20260901.md'='unchanged'}
   $preview = (& $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -DateSourceLabel -WhatIf) -join "`n"
-  if ($LASTEXITCODE -ne 0 -or $preview -notmatch "Rename to '20260801_MET_notes.md' \[filename\] \(kept MET label") {
+  if ($LASTEXITCODE -ne 0 -or $preview -notmatch "-> 20260801_MET_notes.md \[filename\] \(kept MET label") {
     throw "Missing sticky label explanation: $preview"
   }
   Assert-Contents $folder @{'20260801_MET_notes_20260901.md'='unchanged'}
@@ -427,7 +427,7 @@ try {
     $command = "& '$quotedScript' -Path '$quotedFolder' -MetadataSource Filename -DateSourceLabel -Separator '$separator' -WhatIf"
     $preview = (& $engine -NoProfile -Command $command) -join "`n"
     $previewExitCode = $LASTEXITCODE
-    if ($previewExitCode -ne 0 -or $preview -notmatch "Rename to '20260801${separator}NAM.md' \[filename\]" -or
+    if ($previewExitCode -ne 0 -or $preview -notmatch "-> 20260801${separator}NAM.md \[filename\]" -or
         $preview -notmatch 'Would rename 8 file') {
       throw "Unexpected label preview for separator '$separator' (child exit code ${previewExitCode}): $preview"
     }

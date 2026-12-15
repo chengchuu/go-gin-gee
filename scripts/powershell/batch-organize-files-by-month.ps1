@@ -60,10 +60,7 @@ try {
       $conflicts.Add("$($_.Exception.Message) Sources: $($batch.Group.Snapshot.Path -join ', ')")
       continue
     }
-    if ($folder.New) {
-      Write-Host "CREATE $($folder.Path)"
-      $newFolders++
-    }
+    $before = $plan.Count
     $targets = Group-DateTargets $batch.Group $folder.Index
     foreach ($entry in $batch.Group) {
       $entry.Folder = $folder
@@ -84,16 +81,31 @@ try {
         $conflicts.Add("$mapping - $($_.Exception.Message)")
         continue
       }
-      Write-Host "PLAN $Mode $mapping"
+      if ($sameRoot) {
+        $mapping = "$(Get-BatchDisplayPath $source.FullName $entry.Snapshot.Path) -> $(Get-BatchDisplayPath $destination.FullName $entry.Target)"
+      }
+      $entry | Add-Member -NotePropertyName DisplayChange -NotePropertyValue $mapping
       $plan.Add($entry)
     }
+    if ($folder.New -and $plan.Count -gt $before) { $newFolders++ }
   }
 
   Write-Host "Plan: $($plan.Count) $Mode transfer(s), $newFolders new directory(s), $($stats.Skipped) skipped, $identical identical."
+  if ($WhatIfPreference -or $conflicts.Count) {
+    $shown = @{}
+    foreach ($entry in $plan) {
+      if ($entry.Folder.New -and !$shown[$entry.Month]) {
+        Write-BatchChange -Preview -Message "Directory: $($entry.Folder.Path)"
+        $shown[$entry.Month] = $true
+      }
+      Write-BatchChange -Preview -Message $entry.DisplayChange
+    }
+  }
   if ($conflicts.Count) {
     foreach ($problem in $conflicts) { Write-Host "CONFLICT $problem" }
     throw "Preflight failed: $($conflicts.Count) conflict(s). Nothing transferred."
   }
+  if ($WhatIfPreference) { return }
   $approved = @(
     foreach ($entry in $plan) {
       $action = "$Mode to '$($entry.Target)'"
@@ -101,8 +113,7 @@ try {
       if ($PSCmdlet.ShouldProcess($entry.Snapshot.Path, $action)) { $entry }
     }
   )
-  if ($WhatIfPreference) { return }
-
+  $status = if ($Mode -eq 'Move') { 'MOVED' } else { 'COPIED' }
   $completed = 0
   $failed = 0
   try {
@@ -113,6 +124,7 @@ try {
       if ($folder.New) {
         if (Test-RenameDestinationExists $folder.Path) { throw "Directory path now occupied: '$($folder.Path)'." }
         $null = [IO.Directory]::CreateDirectory($folder.Path)
+        Write-BatchChange 'CREATED' "Directory: $($folder.Path)"
         $dir = Get-MonthRoot $folder.Path $exclusions
         $folder.Identity = Get-MonthIdentity $dir
         $folder.Existing = $dir
@@ -126,7 +138,7 @@ try {
         Copy-MonthFile $entry $cache
       }
       $completed++
-      Write-Host "DONE $Mode $($entry.Snapshot.Path) -> $($entry.Target)"
+      Write-BatchChange $status $entry.DisplayChange
     }
   } catch {
     $failed = 1

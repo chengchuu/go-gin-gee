@@ -47,7 +47,8 @@ try {
       throw "Path not found or not a directory: $Path"
     }
 
-    Assert-IncludedDirectory (Get-Item -LiteralPath $Path -Force) $exclusions
+    $root = Get-Item -LiteralPath $Path -Force
+    Assert-IncludedDirectory $root $exclusions
     $files = @(Get-IncludedRenameItems $Path $exclusions 'File' $Recurse |
       Where-Object { !$SkipCommonFiles -or !$commonFileNames.Contains($_.Name) } |
       Sort-Object FullName)
@@ -65,7 +66,6 @@ try {
         $newName = $prefix.PadLeft($Length, $PadChar) + $file.Name.Substring($index)
         [pscustomobject]@{
           Source = $file.FullName
-          OriginalName = $file.Name
           NewName = $newName
           Target = Join-Path $file.DirectoryName $newName
           Parent = $file.DirectoryName
@@ -96,10 +96,13 @@ try {
 
     $renamed = 0
     foreach ($item in $plan) {
-      if ($PSCmdlet.ShouldProcess($item.Source, "Rename to $($item.NewName)")) {
+      $message = "$(Get-BatchDisplayPath $root.FullName $item.Source) -> $(Get-BatchDisplayPath $root.FullName $item.Target)"
+      if ($WhatIfPreference) {
+        Write-BatchChange -Preview -Message $message
+      } elseif ($PSCmdlet.ShouldProcess($item.Source, "Rename to $($item.NewName)")) {
         Rename-Item -LiteralPath $item.Source -NewName $item.NewName
         $renamed++
-        Write-Host ("Renamed: {0} -> {1}" -f $item.OriginalName, $item.NewName)
+        Write-BatchChange 'RENAMED' $message
       }
     }
 

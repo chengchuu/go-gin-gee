@@ -100,13 +100,7 @@ try {
 
   if ($suffixBySize) { Set-DateCollisionSuffixes $entries $directories $unchanged }
   Assert-DateTargets $entries $directories $unchanged
-  $approved = @(
-    foreach ($entry in $entries) {
-      $action = "Rename to '$($entry.NewName)' [$($entry.Source)]"
-      if ($entry.LabelKept) { $action += " (kept $($entry.Label) label for the same date)" }
-      if ($PSCmdlet.ShouldProcess($entry.Item.FullName, $action)) { $entry }
-    }
-  )
+  $approved = @(Get-ApprovedRenames $entries $PSCmdlet $root.FullName -Preview:$WhatIfPreference)
   if ($WhatIfPreference) {
     Write-Host "Preview complete. Would rename $($entries.Count) file(s)."
   } elseif ($approved.Count) {

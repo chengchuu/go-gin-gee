@@ -1,7 +1,6 @@
 function Assert-RenamePreview {
   param([string[]]$Arguments, [string[]]$OriginalNames, [string[]]$FinalNames, [string]$TargetType = "File", [string]$Command)
 
-  # ShouldProcess writes directly to the host, not to the information stream.
   $engine = (Get-Process -Id $PID).Path
   $output = if ($Command) {
     @(& $engine -NoProfile -Command "$Command -WhatIf")
@@ -11,14 +10,14 @@ function Assert-RenamePreview {
   if ($LASTEXITCODE -ne 0) {
     throw "Preview exited with status ${LASTEXITCODE}: $($output -join ' ')"
   }
-  $operations = @($output | Where-Object { $_ -like '*Rename to *' })
+  $operations = @($output | Where-Object { $_.StartsWith('[PREVIEW] ') })
   if ($operations.Count -ne $OriginalNames.Count -or
-      ($output -join ' ') -match '__tmp_|Renamed:' -or
+      ($output -join ' ') -match '__tmp_|\[RENAMED\]|What if:' -or
       ($output -join ' ') -notmatch "Would rename $($OriginalNames.Count) $TargetType") {
     throw "Unexpected preview output: $($output -join ' ')"
   }
   for ($i = 0; $i -lt $OriginalNames.Count; $i++) {
-    if (!($operations | Where-Object { $_.Contains($OriginalNames[$i]) -and $_.Contains("Rename to $($FinalNames[$i])") })) {
+    if (!($operations | Where-Object { $_.Contains("$($OriginalNames[$i]) -> ") -and $_.EndsWith($FinalNames[$i]) })) {
       throw "Missing preview for '$($OriginalNames[$i])' -> '$($FinalNames[$i])'."
     }
   }
@@ -249,7 +248,7 @@ function Assert-RenameFailure {
       $errorMessage -cnotlike "*$($Original[-1])*" -or
       $errorMessage -cnotlike "*$($Final[-1])*" -or
       $combined -like '*Task Complete!*' -or
-      $combined -clike "*Renamed: $($Original[-1]) ->*") {
+      $combined.Contains("[RENAMED] $($Original[-1]) ->")) {
     throw "Unexpected failure diagnostics: $errorMessage $combined"
   }
   if ($BlockRestore) {

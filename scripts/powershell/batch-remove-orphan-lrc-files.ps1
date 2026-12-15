@@ -15,6 +15,7 @@ param(
 )
 
 . (Join-Path $PSScriptRoot 'lib/elapsed-time.ps1')
+. (Join-Path $PSScriptRoot 'lib/batch-output.ps1')
 $elapsedTimer = [Diagnostics.Stopwatch]::StartNew()
 try {
   . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
@@ -67,11 +68,13 @@ try {
 
   $deleted = 0
   foreach ($orphan in $orphans) {
-    if ($PSCmdlet.ShouldProcess($orphan, 'Permanently delete orphan LRC file')) {
+    if ($WhatIfPreference) {
+      Write-BatchChange -Preview -Message "Orphan LRC file: $orphan"
+    } elseif ($PSCmdlet.ShouldProcess($orphan, 'Permanently delete orphan LRC file')) {
       # File.Delete cannot recursively remove a directory if the path changes after scanning.
       [System.IO.File]::Delete($orphan)
       $deleted++
-      Write-Host ("Deleted: {0}" -f $orphan)
+      Write-BatchChange 'DELETED' "Orphan LRC file: $orphan"
     }
   }
   if ($WhatIfPreference) {

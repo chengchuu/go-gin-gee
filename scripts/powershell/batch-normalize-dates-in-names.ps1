@@ -142,7 +142,8 @@ try {
   }
 
   $root = (Resolve-Path -LiteralPath $Path).Path
-  Assert-IncludedDirectory (Get-Item -LiteralPath $root -Force) $exclusions
+  $rootDirectory = Get-Item -LiteralPath $root -Force
+  Assert-IncludedDirectory $rootDirectory $exclusions
   if ($TargetType -eq "File") {
     $items = Get-IncludedRenameItems $root $exclusions 'File' $Recurse |
       Where-Object { !$SkipCommonFiles -or !$commonFileNames.Contains($_.Name) } |
@@ -203,13 +204,7 @@ try {
     }
   }
 
-  $approved = @(
-    foreach ($item in $renamePlan) {
-      if ($PSCmdlet.ShouldProcess($item.Item.FullName, "Rename to $($item.NewName)")) {
-        $item
-      }
-    }
-  )
+  $approved = @(Get-ApprovedRenames $renamePlan $PSCmdlet $rootDirectory.FullName -Preview:$WhatIfPreference)
 
   if ($WhatIfPreference) {
     Write-Host ("Preview Complete! Would rename {0} {1}(s)." -f $renamePlan.Count, $TargetType.ToLowerInvariant()) -ForegroundColor Yellow

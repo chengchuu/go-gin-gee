@@ -106,11 +106,7 @@ try {
     }
   }
 
-  $approved = @(
-    foreach ($entry in $plan) {
-      if ($PSCmdlet.ShouldProcess($entry.Item.FullName, "Rename to $($entry.NewName)")) { $entry }
-    }
-  )
+  $approved = @(Get-ApprovedRenames $plan $PSCmdlet $root.FullName -Preview:$WhatIfPreference)
   if ($WhatIfPreference) {
     Write-Host "Preview: Would rename $($plan.Count) directory(s), $unchanged unchanged, $skipped skipped."
     return

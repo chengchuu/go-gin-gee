@@ -44,23 +44,23 @@ try {
   [System.IO.File]::WriteAllText((Join-Path $mixed 'keep.txt'), 'keep')
 
   $preview = Invoke-Cleanup 0 @('-Path', $tree)
-  if (!$preview.Contains("Would delete directory: $empty") -or $preview.Contains($child)) {
+  if (!$preview.Contains("[PREVIEW] Directory: $empty") -or $preview.Contains($child)) {
     throw "Unexpected nonrecursive preview: $preview"
   }
   Assert-Directory $empty
   $preview = Invoke-Cleanup 0 @('-Path', $tree, '-Recurse')
-  if (!$preview.Contains("Would delete directory: $child") -or
-      ($preview -split '\r?\n') -ccontains "Would delete directory: $middle") {
+  if (!$preview.Contains("[PREVIEW] Directory: $child") -or
+      ($preview -split '\r?\n') -ccontains "[PREVIEW] Directory: $middle") {
     throw "Unexpected recursive preview: $preview"
   }
   $null = Invoke-Cleanup 1 @('-Path', $tree, '-IncludeEmptySubtrees', '-Delete')
   Assert-Directory $empty
   $preview = Invoke-Cleanup 0 @('-Path', $tree, '-Recurse', '-IncludeEmptySubtrees')
   $lines = @($preview -split '\r?\n')
-  $childIndex = [array]::IndexOf($lines, "Would delete directory: $child")
-  $middleIndex = [array]::IndexOf($lines, "Would delete directory: $middle")
-  $chainIndex = [array]::IndexOf($lines, "Would delete directory: $chain")
-  $emptyIndex = [array]::IndexOf($lines, "Would delete directory: $empty")
+  $childIndex = [array]::IndexOf($lines, "[PREVIEW] Directory: $child")
+  $middleIndex = [array]::IndexOf($lines, "[PREVIEW] Directory: $middle")
+  $chainIndex = [array]::IndexOf($lines, "[PREVIEW] Directory: $chain")
+  $emptyIndex = [array]::IndexOf($lines, "[PREVIEW] Directory: $empty")
   if ($childIndex -lt 0 -or $middleIndex -le $childIndex -or $chainIndex -le $middleIndex -or
       $emptyIndex -le $middleIndex -or $preview.Contains($combined)) {
     throw "Unexpected subtree preview: $preview"

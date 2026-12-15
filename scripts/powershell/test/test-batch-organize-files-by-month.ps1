@@ -35,12 +35,21 @@ function Tree($Path) {
   $items -join '|'
 }
 
-function Preview($Arguments, $Count) {
+function Preview($Arguments, $Count, [switch]$Apply) {
   $before = Tree $root
   $log = @(& $tool @Arguments -WhatIf 6>&1 3>&1)
   Check (($log -join ' ') -match "Plan: $Count ") "Unexpected preview: $log"
   Check (@($log -match '^Elapsed:').Count -eq 1) 'Expected one elapsed line'
   Check ((Tree $root) -ceq $before) 'Preview modified the tree'
+  if ($Apply) {
+    $actual = @(& $tool @Arguments 6>&1)
+    $status = if ($Arguments.Mode -eq 'Move') { 'MOVED' } else { 'COPIED' }
+    $expectedRows = @($log -match '^\[PREVIEW\] ' -replace '^\[PREVIEW\] ', '')
+    $actualRows = @($actual -match "^\[(CREATED|$status)\] " -replace '^\[\w+\] ', '')
+    Check (@($expectedRows -match ' -> ').Count -eq $Count) 'Unexpected number of preview mappings'
+    Check (($expectedRows -join "`n") -ceq ($actualRows -join "`n")) "Different execution rows: $actual"
+    Check (!(($actual -join ' ') -match '\[PREVIEW\]|PLAN (Copy|Move) ')) 'Duplicate plan during execution'
+  }
 }
 
 try {
@@ -60,8 +69,7 @@ try {
   Expect-Failure { & $tool @params } 'Preflight'
   Check (![IO.Directory]::Exists("$dst/202205")) 'Strict retry created a folder'
   $params.OnCollision = 'SkipIdentical'
-  Preview $params 2
-  & $tool @params 6>$null
+  Preview $params 2 -Apply
   Preview $params 0
   $stale = '202205/.__month_0123456789abcdef0123456789abcdef.tmp'
   Put $dst $stale 'unfinished'
@@ -94,8 +102,7 @@ try {
   $move.Recurse = $true
   Preview $move 2
   $move.IncludeUnassigned = $true
-  Preview $move 4
-  & $tool @move 6>$null
+  Preview $move 4 -Apply
   foreach ($name in '202201/20220101_A.jpg','202202/20220201_B.jpg','202203_TRAVEL/20220315_C.jpg',
       '202203_TRAVEL/20220501_D.jpg','202204/20220401_E.jpg','202203_TRAVEL/20220301_F.jpg') {
     Check ([IO.File]::ReadAllText("$same/$name") -ceq 'abc') "Wrong move: $name"
@@ -146,7 +153,7 @@ try {
   # Windows PowerShell wraps redirected native stderr as error records.
   $log = (& $engine @arguments 2>$null) -join ' '
   Check ($LASTEXITCODE -ne 0) 'Conflict preview succeeded'
-  foreach ($pattern in 'Duplicate target','Ambiguous month','20220201-b','Blocked month','20220301.c','PLAN Copy','Elapsed:') {
+  foreach ($pattern in 'Duplicate target','Ambiguous month','20220201-b','Blocked month','20220301.c','[PREVIEW]','1 new directory(s)','Elapsed:') {
     Check ($log.Contains($pattern)) "Missing conflict report: $log"
   }
   Expect-Failure { & $tool $a $b -Recurse } 'Preflight'

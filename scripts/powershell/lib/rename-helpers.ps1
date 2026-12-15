@@ -1,3 +1,5 @@
+. (Join-Path $PSScriptRoot 'batch-output.ps1')
+
 function Test-RenameDestinationExists([string]$Path) {
   try { $null = [IO.File]::GetAttributes($Path); return $true }
   catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return $false }
@@ -56,12 +58,31 @@ function Invoke-RenameStep {
   }
 }
 
+function Get-ApprovedRenames($Entries, $Caller, [string]$Root, [switch]$Preview) {
+  foreach ($entry in $Entries) {
+    $detail = ''
+    if ($entry.PSObject.Properties['LabelKept']) {
+      $detail = " [$($entry.Source)]"
+      if ($entry.LabelKept) { $detail += " (kept $($entry.Label) label for the same date)" }
+    }
+    $from = Get-BatchDisplayPath $Root $entry.Item.FullName
+    $to = Get-BatchDisplayPath $Root $entry.TargetPath
+    $message = "$from -> $to$detail"
+    if ($Preview) {
+      Write-BatchChange -Preview -Message $message
+    } elseif ($Caller.ShouldProcess($entry.Item.FullName, "Rename to '$($entry.NewName)'$detail")) {
+      $entry | Add-Member -NotePropertyName DisplayChange -NotePropertyValue $message
+      $entry
+    }
+  }
+}
+
 function Complete-PlannedRename {
   param($Entry, [switch]$NoOverwrite)
 
   Invoke-RenameStep -Entry $Entry -Source $Entry.TempPath -Destination $Entry.NewName -NoOverwrite:$NoOverwrite
   $Entry.TempPath = $null
-  Write-Host ("Renamed: {0} -> {1}" -f $Entry.Item.Name, $Entry.NewName)
+  Write-BatchChange 'RENAMED' $Entry.DisplayChange
 }
 
 function Invoke-ApprovedRenamePlan {

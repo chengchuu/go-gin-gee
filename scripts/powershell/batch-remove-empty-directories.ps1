@@ -17,6 +17,7 @@ param(
 )
 
 . (Join-Path $PSScriptRoot 'lib/elapsed-time.ps1')
+. (Join-Path $PSScriptRoot 'lib/batch-output.ps1')
 $elapsedTimer = [Diagnostics.Stopwatch]::StartNew()
 try {
   . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
@@ -103,17 +104,9 @@ try {
       if (!$Delete -or $WhatIfPreference) {
         foreach ($name in $node.Placeholders) {
           $filePath = [System.IO.Path]::Combine($node.Path, $name)
-          if ($Delete) {
-            $null = $PSCmdlet.ShouldProcess($filePath, 'Permanently delete placeholder file')
-          } else {
-            Write-Host ('Would delete file: {0}' -f $filePath)
-          }
+          Write-BatchChange -Preview -Message "File: $filePath"
         }
-        if ($Delete) {
-          $null = $PSCmdlet.ShouldProcess($node.Path, 'Permanently delete directory')
-        } else {
-          Write-Host ('Would delete directory: {0}' -f $node.Path)
-        }
+        Write-BatchChange -Preview -Message "Directory: $($node.Path)"
         continue
       }
       if ($node.Blocked -or !$PSCmdlet.ShouldProcess($node.Path, $action)) {
@@ -139,11 +132,11 @@ try {
 
       foreach ($entry in $current) {
         [System.IO.File]::Delete($entry.FullName)
-        Write-Host ('Deleted file: {0}' -f $entry.FullName)
+        Write-BatchChange 'DELETED' "File: $($entry.FullName)"
       }
       [System.IO.Directory]::Delete($node.Path, $false)
       $removed++
-      Write-Host ('Deleted directory: {0}' -f $node.Path)
+      Write-BatchChange 'DELETED' "Directory: $($node.Path)"
     }
 
     if (!$Delete -or $WhatIfPreference) {

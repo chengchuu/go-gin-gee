@@ -29,7 +29,7 @@ Use the existing [PowerShell conventions](../scripts/README.md#powershell).
 |:---|:---|:---|
 | `-SourcePath` | Required | Existing directory containing the source files. |
 | `-DestinationPath` | Required | Existing root of the monthly directories. May equal the source. |
-| `-Mode` | `Copy` | `Copy` retains originals and requires different roots. `Move` supports both layouts. |
+| `-Mode` | `Copy` | `Copy` retains originals and supports any volume with different roots. `Move` requires each source and its destination to share a volume. |
 | `-OnCollision` | `Stop` | Reject occupied targets. Only `Copy` supports `SkipIdentical` to resume a previous copy. |
 | `-Recurse` | Off | Extend the source scan as described below. Never search deeper for destination directories. |
 | `-IncludeUnassigned` | Off | Include files without a monthly owner in same-root mode. With different roots, warn once and ignore the switch. |
@@ -88,10 +88,16 @@ at startup. Keep them eligible under the normal rules. For example, the ID in
 the preview before applying. There is no hard year range or current-month cutoff.
 
 Use `lib/filename-text-filter.ps1` for case-insensitive literal matches against
-the original name without its last extension, not the directory path. For
-example, `-ExcludeText '_CRE_', '_MOD_'` excludes those exact markers in
-underscore-separated names. Supply hyphen variants separately as needed.
-These are text filters, not a parser for date-source labels.
+the original name without its last extension. The [date-prefix utility](../scripts/README.md#prefix-files-with-their-dates)
+can label filesystem estimates with `CRE` or `MOD`. Version 1 uses ordinary
+text filters, not a dedicated label switch.
+
+| Filter | Matches | Limitation |
+|:---|:---|:---|
+| `-ExcludeText '_CRE_', '_MOD_', '-CRE-', '-MOD-'` | `20220601_CRE_photo.jpg`, `20220601-MOD-photo.jpg` | Misses terminal labels such as `20220601_CRE.jpg`. |
+| `-ExcludeText '_CRE', '_MOD', '-CRE', '-MOD'` | Embedded and terminal labels | Also excludes unrelated words such as `20220601_CREATIVE.jpg`. |
+
+Preview either selection before moving files. Neither pattern checks label position.
 
 ### Destination lookup
 
@@ -267,8 +273,7 @@ Empty folders remain. A second identical move is a no-op.
    Never overwrite, merge, deduplicate, or invent suffixes.
 7. **Report partial failures.** Stop on the first transfer error. Clean up
    only temporary files created by this run. Leave completed transfers and
-   created directories in place. If source removal fails after publication,
-   report both paths and the retained copy. Report completed, skipped,
+   created directories in place. Report completed, skipped,
    declined, failed, and pending transfers separately. This is not a
    transaction; avoid concurrent writers and inspect partial results before
    retrying.
@@ -287,19 +292,20 @@ Empty folders remain. A second identical move is a no-op.
   date-prefix naming policies separate. Do not create case probes in preview.
 - Under `Stop`, every occupied final path blocks the batch, even if scheduled
   to move away. Under `SkipIdentical`, only an accessible, unprotected regular
-  destination file with matching size and SHA-256 qualifies. Compare both
-  files, even in preview. Different bytes, unreadable or changing files,
-  hidden items, directories, and links remain conflicts. A verified skip
-  changes neither file nor its timestamps; report it separately.
-- On Windows PowerShell 5.1, validate absolute directory, final file, and
-  reserved staging paths against supported path and component limits before
-  applying. Include the full temporary name even if the final name is short.
-  Report the offending path. Do not depend on long-path support being enabled.
-- Check source readability and required deletion permissions where detectable.
-  Reject a read-only source where removal requires clearing its attribute,
-  particularly a Windows cross-volume move. Never clear attributes. A lock or
-  access failure discovered during planning blocks the batch; a later one is
-  a runtime failure. No preflight can guarantee future access or free space.
+  destination file qualifies. Compare size first, then SHA-256 for equal
+  sizes, even in preview. Hard links to the same regular file qualify under
+  these checks. Different content, unreadable or changing files, hidden items,
+  directories, symbolic links, and junctions remain conflicts. Report verified
+  skips separately; do not rewrite either file or set its timestamps.
+- On Windows PowerShell 5.1, validate absolute directory and final file paths
+  against supported path and component limits. For copies that need staging,
+  include the full temporary path even if the final name is short. Report the
+  offending path. Do not assume long-path support is enabled.
+- Check required access where detectable. Never clear read-only attributes.
+  Reject operations that require doing so, but allow copying readable
+  read-only files. A lock or access failure discovered during planning blocks
+  the batch; a later one is a runtime failure. No preflight can guarantee
+  future access or free space.
 
 ## Transfer integrity and recovery
 
@@ -309,54 +315,66 @@ Empty folders remain. A second identical move is a no-op.
 |:---|:---|
 | Same-volume move | Rename exclusively without replacing an occupant. No byte copy or source deletion step. |
 | Copy on any volume | Stage, verify, preserve timestamps, and publish. Retain the original. |
-| Cross-volume move | Perform the verified copy, then remove the unchanged source only after successful publication. |
+| Cross-volume move or unknown volume identity | Reject the entire batch during preflight, including previews. |
 
-Determine volume identity per source and destination directory, using the
-existing parent for a planned folder. Compare volume identities on Windows
-and filesystem device IDs on macOS/Linux, not drive letters or path prefixes.
-Recheck before applying. If identity cannot be established safely, stop the
-move. Do not rely on `File.Move` throwing across volumes: it can copy and
-delete instead. Require a rename-only, no-replace primitive, such as Windows
-`MoveFileEx` without copy or replace flags, or the existing exclusive Unix
-rename primitive. Never reinterpret an arbitrary rename failure as permission
-to copy and delete.
+For every planned move, compare source and destination volume identities,
+not just the roots or drive letters. Use the existing parent of a missing
+month directory. Compare volume IDs on Windows and filesystem device IDs on
+macOS/Linux. Recheck before each rename. If identity is unknown, explain
+which paths could not be checked. For different volumes, report:
 
-### Verify every byte copy
+> Cross-volume moves are not supported. Use Copy, verify the destination,
+> then delete the source manually only if satisfied.
 
-1. Capture source identity, size, and UTC timestamps. Stage in the target
-   directory using exclusive creation and a unique `.__month_<32 hex digits>.tmp`
-   name. Other tools may see these files. Ignore this exact pattern as source
-   candidates and when grouping planned transfers, never as permission to
-   overwrite an occupied path. Do not reuse or delete another run's files.
-2. Hash the source with SHA-256 and independently read back the completed
-   staging file to compare size and SHA-256. This applies even to same-volume
-   copies. Hashing during the source read can save a pass, but verification
-   still reads the entire staged file and requires space for it. Resuming
-   also reads matching-size source and destination files to verify skips.
-3. Preserve `LastWriteTimeUtc` to destination precision and `CreationTimeUtc`
-   where supported. Report unavailable creation time rather than promising
-   the original birth time. Fail on a required timestamp error before
-   publication. These dates can influence subsequent filesystem fallback.
-4. Publish the verified file by exclusive rename in its destination directory.
-   Check source identity and stability before publication and again before
-   removal for a move. Never remove a changed, replaced, or uncertain source.
-   If a new occupant appears, stop without replacing it.
+Never fall back to copy-and-delete. Do not rely on `File.Move` throwing
+across volumes. Require a rename-only, no-replace primitive such as Windows
+`MoveFileEx` without copy or replace flags or the existing exclusive Unix
+rename primitive. A failed rename stops the run. Moves never use staging files.
 
-SHA-256 covers the primary file contents, including embedded media metadata.
-Never rewrite those contents. Copies do not guarantee permission, extended
-attribute, resource fork, or alternate data stream preservation. Limit
-cross-volume moves to ordinary files: reject unsupported additional data or
-metadata that would be lost, and fail closed if safe transfer cannot be
-established. Use a dedicated archival tool when exact metadata is required.
+### File stability and hashing cost
+
+Record size, `LastWriteTimeUtc`, and file identity where available. Check
+these values before and after hashing, before reusing any hash, and before
+renaming a source or publishing its copy. Stop on a changed or missing file.
+These checks do not guarantee a consistent snapshot under concurrent writes.
+
+Cache hashes only within the invocation for unchanged files. Never reuse
+a source hash as verification of a new staged copy. Preview and apply are
+separate invocations: each reads both sides of every equal-size resume
+candidate unless a valid in-run hash is available. Budget for this I/O on
+large libraries. No persistent cache or progress file is required.
+
+### Copy verification and timestamps
+
+1. Stage each copy in its target directory using exclusive creation and a
+   unique `.__month_<32 hex digits>.tmp` name. Other tools may see it. Ignore
+   this exact pattern as source candidates, never as permission to overwrite
+   an occupied path. Do not reuse or delete another run's files.
+2. Hash the source with SHA-256, optionally during copying. Independently
+   read back the completed staging file and verify size and SHA-256. This
+   applies on all volumes and requires space for the entire staged file.
+3. Preserve `CreationTimeUtc` where supported. If unavailable or not
+   preservable, warn and continue. **LastWriteTimeUtc is required:** set it
+   last and verify it at destination precision. Failure to set or verify
+   modification time stops publication. Neither timestamp rule applies to
+   a verified skip.
+4. Publish by exclusive rename in the destination directory. Stop if a new
+   occupant appears. Retain the original on both success and failure.
+
+SHA-256 covers primary file contents, including embedded media metadata.
+Copies do not guarantee preservation of access time, permissions, extended
+attributes, resource forks, or alternate data streams. Check these separately
+before manually deleting originals. Use a dedicated archival tool when exact
+metadata preservation is required.
 
 ### Recover from interruptions
 
-| Failure point | Result and next step |
+| Situation | Result and next step |
 |:---|:---|
-| Before publication | Keep the source. Remove only this run's unfinished stage when possible; report cleanup failures with the exact path. |
-| After publication, before successful source removal | Retain both files, report both paths, and stop. Inspect and reconcile manually; a move retry must not silently delete or skip either file. |
-| After earlier transfers succeeded | Keep completed work. Preview a new plan; use `SkipIdentical` for copy retries. Completed moves normally drop out of selection. |
-| Forced termination | Cleanup may not run. Report discovered stale stages for manual inspection; never infer completion from a stage or automatically purge it. |
+| Copy fails before publication | Keep the source. Remove only this run's unfinished stage when possible; report cleanup failures with the exact path. |
+| Some copies already published | Keep completed copies and originals. Preview a retry with `-OnCollision SkipIdentical`; different content still blocks the batch. |
+| Move interrupted or rename fails | Leave completed moves in place. Rebuild and preview the plan. If both paths exist, reconcile manually. `SkipIdentical` deliberately never applies to moves. |
+| Forced termination during copy | Cleanup may not run. Report discovered stale stages for manual inspection; never infer completion from a stage or automatically purge it. |
 
 ## Regression plan
 
@@ -364,7 +382,13 @@ Add `scripts/powershell/test/test-batch-organize-files-by-month.ps1` during
 implementation. Use unique temporary directories and synthetic contents only.
 Start each scenario from a fresh tree unless testing a rerun. Snapshot relative
 paths, empty directories, and file SHA-256 hashes before and after each run.
-Clean up only the test-owned root in a final cleanup step.
+Clean up only the test-owned root in a final cleanup step. Never use personal
+archives or existing backup directories. Isolate the startup clock and volume
+lookup in internal helpers so tests can supply a fixed local date and controlled
+volume identities without adding public parameters.
+
+### Required for version 1
+
 
 | Test group | Required assertions |
 |:---|:---|
@@ -374,30 +398,39 @@ Clean up only the test-owned root in a final cleanup step.
 | Dates | Exercise every recognized and rejected form above, leap years, invalid days and months, extensionless files, and a valid future month with different roots. |
 | Destination index | Reuse bare and topic months. Create one folder for many files. Block ambiguous required months, protected destinations, and occupied directory paths. Allow unused duplicate months. |
 | Exclusions and presets | Test default and custom exclusions, disabled defaults with custom exclusions retained, excluded roots, common-file filtering, and array versus comma-separated media presets. |
-| Literal paths | Include Unicode, spaces, apostrophes, and square brackets. Check links and junctions where supported. Ensure excluded contents are never read or written. |
+| Literal paths | Include Unicode, spaces, apostrophes, and square brackets. Ensure excluded contents are never read or written. |
 | Collisions | Flatten two identical basenames from different folders. Test existing files, hidden occupants, directory blockers, and case variants. Include an unrelated valid transfer and prove zero mutations on any conflict. |
 | Confirmation and preview | Verify no directory creation in preview or when all transfers are declined. Approve one of two files for a shared month and verify only that file transfers. |
-| Copy and move | Check unchanged source hashes on copy, successful source removal on move, repeated copy conflicts, and repeated same-root move no-ops. |
-| Failure injection | Simulate scan failure, a newly occupied target, copy failure, hash mismatch, changed source, and source-removal failure. Check exit status, retained originals, completed transfers, pending counts, and temporary cleanup. |
+| Copy and move | Check unchanged source hashes on copy, exclusive renames without staging on move, repeated copy conflicts, and repeated same-root move no-ops. |
+| Failure injection | Simulate scan failure, a newly occupied target, copy failure, hash mismatch, and changes to size, modification time, or available file identity. Check exit status, retained originals, pending counts, and temporary cleanup. |
 | Mode validation | Reject implicit and explicit same-root copies, including root aliases. Reject `SkipIdentical` with moves. Warn once for different-root `-IncludeUnassigned` without changing selection. |
-| Date warnings and filters | Warn but keep otherwise eligible pre-1900 and future dates. Test 1900, today, and tomorrow with a fixed clock. Check case-insensitive stem matching, multiple terms, exclusion priority, and estimated-date markers. |
-| Resume | Interrupt after two copies. Verify strict retry fails; identical-skip retry completes only the remaining files. Reject same-size different bytes, failed hashing, and duplicate planned sources even with identical content. |
-| Windows limits | Test final and staging path boundaries independently, including a short final name with an overlong staging path. Check zero mutations on preflight failure. |
-| Volume routing | Exercise same, different, and unknown volumes. Verify native rename errors never trigger copy/delete. Test read-only and locked sources, unchanged attributes, and access loss during transfer. |
-| Integrity | Verify SHA-256 on every copy path, modification time at destination precision, supported creation time, and unsupported metadata rejection for cross-volume moves. |
-| Recovery | Simulate publication races, stale stages, failed cleanup, and failed deletion after publication. Check both retained paths, no overwrites, and no deletion of unrelated temporary files. |
+| Date warnings and filters | Warn but keep otherwise eligible pre-1900 and future dates. Test 1900, today, and tomorrow with a fixed clock. Check stem matching, multiple terms, exclusion priority, terminal labels, and the `CREATIVE` false positive. |
+| Resume | Interrupt after two copies. Verify strict retry fails; identical-skip retry completes only the remainder. Reject same-size different bytes, failed hashing, and duplicate planned sources even with identical content. |
+| Hash reuse | Different sizes need no hash comparison. Reuse only stable in-run hashes. Verify fresh hashes on a separate apply run and independent staged-file read-back. |
+| Windows limits | Test final and copy staging path boundaries independently. A long hypothetical staging path must not block a move. Check zero mutations on preflight failure. |
+| Volume routing | Simulate equal, different, and unknown identities. A single cross-volume or uncertain move blocks all changes. Allow copies across volumes. Simulate identity changes and verify rename errors never trigger copy/delete. |
+| Integrity | Verify SHA-256 on every copy path. A modification-time failure prevents publication; unsupported creation time warns without blocking. Check preservation when supported. |
+| Recovery | Simulate publication races, stale stages, failed cleanup, and an interrupted move. Check pending and completed paths, no overwrites, and no deletion of unrelated temporary files. |
 | Conflict preview | Show proposed actions and all detected conflicts, return nonzero, and leave both trees untouched. Test ambiguous and excluded months alongside a valid transfer. |
 | Reporting | Check skip reasons, preview versus actual totals, nonzero failures, and a single elapsed-time report. Do not depend on localized confirmation prompt text. |
 
-Exercise cross-volume failure paths with controlled test doubles. Report a
-real cross-volume transfer as unverified unless two isolated temporary volumes
-are available. Never use personal archives or existing backup directories.
+### Extended platform and performance coverage
+
+- Copy between two isolated temporary volumes and verify real cross-volume
+  move rejection. Report missing volumes as unverified, not a pass.
+- Test hard-linked identical skips, filesystem aliases, symlinks, and junctions.
+- Exercise locked and read-only files and platform-specific permission errors.
+  Check that readable sources can be copied and attributes never change.
+- Check timestamp rounding on filesystems with reduced precision.
+- Measure hashing and staging costs on large synthetic collections.
 
 ## Delivery checklist
 
 - Implement the utility and its regression suite, then add a parameter table,
   preview examples, flattening and integrity warnings, and retry instructions
   to `scripts/README.md`. Update both utility counts from 11 to 12 on delivery.
+  List `-OnCollision` choices separately: `Stop` or `SkipIdentical` (Copy only
+  for the latter) here, versus `Stop` or `SuffixBySize` for date prefixing.
 - Run the new suite and existing PowerShell regressions on available runtimes.
   Record Windows PowerShell 5.1 and PowerShell 7 results separately, including
   skipped filesystem-specific checks. Run `git diff --check`.

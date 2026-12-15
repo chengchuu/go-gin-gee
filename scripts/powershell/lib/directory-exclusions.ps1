@@ -40,15 +40,21 @@ function Get-IncludedRenameItems($Root, $Exclusions, $TargetType, [bool]$Recursi
     foreach ($item in Get-ChildItem -LiteralPath $pending.Pop() -ErrorAction Stop) {
       if ($item.PSIsContainer) {
         if ($Exclusions.Contains($item.Name)) { continue }
-        if ($TargetType -eq 'Directory') { $item }
+        if ($TargetType -in 'Directory', 'All') { $item }
         if ($Recursive -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
           if ($RequireLiteralDirectories -and [IO.Path]::DirectorySeparatorChar -eq '/' -and $item.Name.Contains('\')) {
             throw "PowerShell treats a backslash in this directory name as a path separator: '$($item.FullName)'."
           }
           $pending.Push($item.FullName)
         }
-      } elseif ($TargetType -eq 'File') { $item }
+      } elseif ($TargetType -in 'File', 'All') { $item }
     }
+  }
+}
+
+function Assert-LiteralRenamePath([string]$Path) {
+  if ([IO.Path]::DirectorySeparatorChar -eq '/' -and $Path.Contains('\')) {
+    throw "PowerShell treats a backslash in this path as a separator: '$Path'."
   }
 }
 
@@ -60,7 +66,10 @@ function Test-ProtectedDescendant($Directory, $Exclusions) {
   while ($pending.Count) {
     foreach ($child in Get-ChildItem -LiteralPath $pending.Pop() -Directory -Force -ErrorAction Stop) {
       if ($Exclusions.Contains($child.Name)) { return $true }
-      if (!($child.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $pending.Push($child.FullName) }
+      if (!($child.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        Assert-LiteralRenamePath $child.FullName
+        $pending.Push($child.FullName)
+      }
     }
   }
   return $false

@@ -76,9 +76,6 @@ function Invoke-ApprovedRenamePlan {
   # so moving a parent cannot invalidate a child's temporary path.
   try {
     foreach ($entry in $Entries) {
-      if ($null -eq $entry.PSObject.Properties['Finalized']) {
-        $entry | Add-Member -NotePropertyName Finalized -NotePropertyValue $false
-      }
       do {
         $tempName = '{0}{1}.tmp' -f $TemporaryPrefix, [guid]::NewGuid().ToString('N')
         $tempPath = Join-Path $entry.ParentPath $tempName
@@ -87,7 +84,6 @@ function Invoke-ApprovedRenamePlan {
       $entry.TempPath = $tempPath
       if ($FinalizeEach) {
         Complete-PlannedRename -Entry $entry -NoOverwrite:$NoOverwrite
-        $entry.Finalized = $true
       }
     }
     if (!$FinalizeEach) {
@@ -95,17 +91,11 @@ function Invoke-ApprovedRenamePlan {
     }
   } catch {
     foreach ($entry in $Entries) {
+      if ($null -eq $entry.TempPath) { continue }
       try {
-        if ($null -ne $entry.TempPath) {
-          Invoke-RenameStep -Entry $entry -Source $entry.TempPath -Destination $entry.Item.Name -NoOverwrite:$NoOverwrite
-        } elseif ($entry.PSObject.Properties['Finalized'] -and $entry.Finalized) {
-          if (Test-RenameDestinationExists $entry.TargetPath) {
-            Invoke-RenameStep -Entry $entry -Source $entry.TargetPath -Destination $entry.Item.Name -NoOverwrite:$NoOverwrite
-          }
-        }
+        Invoke-RenameStep -Entry $entry -Source $entry.TempPath -Destination $entry.Item.Name -NoOverwrite:$NoOverwrite
       } catch {
-        $restoreKind = if ($null -ne $entry.TempPath) { 'temporary item' } else { 'renamed item' }
-        Write-Warning ("Could not restore {0}: {1}" -f $restoreKind, $_.Exception.Message) -WarningAction Continue
+        Write-Warning ("Could not restore temporary item: {0}" -f $_.Exception.Message) -WarningAction Continue
       }
     }
     throw

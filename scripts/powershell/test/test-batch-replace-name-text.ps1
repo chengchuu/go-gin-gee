@@ -284,6 +284,18 @@ try {
 
   Test-DirectoryExclusions -Root $testRoot -ScriptPath $scriptPath -Replace
   Test-CommonFileExclusions -Root $testRoot -ScriptPath $scriptPath -Replace
+  Test-MixedRenameTargets -Root $testRoot -ScriptPath $scriptPath -Replace
+
+  $mixed = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'mixed-collision')).FullName
+  $null = [IO.Directory]::CreateDirectory((Join-Path $mixed 'a-b'))
+  [IO.File]::WriteAllText((Join-Path $mixed 'a b'), 'source')
+  [IO.File]::WriteAllText((Join-Path $mixed 'other-file'), 'other')
+  foreach ($preview in $true,$false) {
+    Assert-ExclusionError {
+      & $scriptPath -Path $mixed -TargetType All -Replace '-=_' -Replace ' =_' -WhatIf:$preview
+    } '*Rename collision detected*'
+    foreach ($name in 'a-b','a b','other-file') { Assert-DirectoryHasName $mixed $name }
+  }
   $excludedCollision = Join-Path $testRoot "excluded-collision"
   foreach ($name in ".git", "git", "other") {
     $null = [IO.Directory]::CreateDirectory((Join-Path $excludedCollision $name))

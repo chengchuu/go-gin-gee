@@ -21,7 +21,7 @@ param(
   [Parameter(Mandatory = $true)]
   [string]$Path,
 
-  [ValidateSet("File", "Directory")]
+  [ValidateSet("File", "Directory", "All")]
   [string]$TargetType = "File",
 
   [ValidateNotNullOrEmpty()][string[]]$FileType = "All",
@@ -123,6 +123,7 @@ try {
     return $newName
   }
 
+  Assert-LiteralRenamePath $Path
   if (!(Test-Path -LiteralPath $Path -PathType Container)) {
     throw "Path not found or not a directory: $Path"
   }
@@ -131,24 +132,22 @@ try {
 
   $root = (Resolve-Path -LiteralPath $Path).Path
   Assert-IncludedDirectory (Get-Item -LiteralPath $root -Force) $exclusions
-  if ($TargetType -eq "File") {
-    $items = Get-IncludedRenameItems $root $exclusions 'File' $Recurse |
-      Sort-Object FullName
-    if ($presetExtensions.Count -gt 0) {
-      $items = $items | Where-Object { $presetExtensions -icontains $_.Extension.TrimStart(".") }
-    }
-  } else {
-    $items = Get-IncludedRenameItems $root $exclusions 'Directory' $Recurse |
-      Sort-Object FullName -Descending
-  }
+  $hasDirectories = $TargetType -ne 'File'
+  $targetLabel = if ($TargetType -eq 'All') { 'item' } else { $TargetType.ToLowerInvariant() }
+  # Descending paths put children before their parents in the same plan.
+  $items = Get-IncludedRenameItems $root $exclusions $TargetType $Recurse -RequireLiteralDirectories |
+    Sort-Object FullName -Descending:$hasDirectories
 
   $renamePlan = @()
-  $skipFiles = $SkipCommonFiles -and $TargetType -eq 'File'
-  if ($skipFiles) { . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1') }
+  if ($SkipCommonFiles) { . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1') }
   foreach ($item in $items) {
-    if (!(Test-FilenameTextFilter $filenameFilter $item.Name -Directory:$($TargetType -eq 'Directory'))) { continue }
-    if ($skipFiles -and $commonFileNames.Contains($item.Name)) { continue }
-    $newName = if ($TargetType -eq "File" -and $ExcludeExtension) {
+    $isDirectory = $item.PSIsContainer
+    if (!$isDirectory) {
+      if ($SkipCommonFiles -and $commonFileNames.Contains($item.Name)) { continue }
+      if ($presetExtensions.Count -and $presetExtensions -inotcontains $item.Extension.TrimStart('.')) { continue }
+    }
+    if (!(Test-FilenameTextFilter $filenameFilter $item.Name -Directory:$isDirectory)) { continue }
+    $newName = if (!$isDirectory -and $ExcludeExtension) {
       (Convert-NameWithReplacementRules -Name $item.BaseName -Rules $replacementRules) + $item.Extension
     } else {
       Convert-NameWithReplacementRules -Name $item.Name -Rules $replacementRules
@@ -161,9 +160,10 @@ try {
       throw "Invalid replacement result for '$($item.FullName)': '$newName'. No items were renamed."
     }
 
-    if ($TargetType -eq 'Directory' -and (Test-ProtectedDescendant $item $exclusions)) { continue }
+    Assert-LiteralRenamePath $item.FullName
+    if ($isDirectory -and (Test-ProtectedDescendant $item $exclusions)) { continue }
 
-    $parentPath = if ($TargetType -eq "File") { $item.DirectoryName } else { $item.Parent.FullName }
+    $parentPath = if ($isDirectory) { $item.Parent.FullName } else { $item.DirectoryName }
     $targetPath = Join-Path $parentPath $newName
     $renamePlan += [pscustomobject]@{
       Item       = $item
@@ -175,7 +175,7 @@ try {
   }
 
   if ($renamePlan.Count -eq 0) {
-    Write-Host "No file names need changes." -ForegroundColor Yellow
+    Write-Host "No $targetLabel names need changes." -ForegroundColor Yellow
     return
   }
 
@@ -209,13 +209,13 @@ try {
   )
 
   if ($WhatIfPreference) {
-    Write-Host ("Preview Complete! Would rename {0} {1}(s)." -f $renamePlan.Count, $TargetType.ToLowerInvariant()) -ForegroundColor Yellow
+    Write-Host ("Preview Complete! Would rename {0} {1}(s)." -f $renamePlan.Count, $targetLabel) -ForegroundColor Yellow
     return
   }
 
-  Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_replace_' -FinalizeEach:($TargetType -eq 'Directory')
+  Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_replace_' -FinalizeEach:$hasDirectories
 
-  Write-Host ("Task Complete! Renamed {0} {1}(s)." -f $approved.Count, $TargetType.ToLowerInvariant()) -ForegroundColor Green
+  Write-Host ("Task Complete! Renamed {0} {1}(s)." -f $approved.Count, $targetLabel) -ForegroundColor Green
 } finally {
   Write-ElapsedTime $elapsedTimer.Elapsed
 }

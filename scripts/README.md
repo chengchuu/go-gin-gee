@@ -222,6 +222,15 @@ Text filters ignore the final file extension but use the full directory name. Pa
 
 Case conversion and text replacement check for collisions before making changes, including in previews. `-WhatIf` shows one original-to-final operation per item without renaming anything. `-Confirm` asks once per logical rename; declined items are not renamed.
 
+For these two scripts, `-TargetType All` renames both files and directories in one batch. The root stays unchanged. Without `-Recurse`, only immediate children are candidates. With it, children are renamed before their parents. A file and a directory cannot share a destination.
+
+```powershell
+./scripts/powershell/batch-convert-name-case.ps1 -Path "./Photos" -TargetType All -Mode Lower -Recurse -WhatIf
+./scripts/powershell/batch-replace-name-text.ps1 -Path "./Photos" -TargetType All -Replace " =_" -ExcludeExtension -Recurse -WhatIf
+```
+
+In mixed mode, `-FileType`, `-SkipCommonFiles`, and extension switches affect files only. For example, `-FileType Image` still allows directory renames, even in folders without images. Files skipped by the filters keep their names, but their paths change if a parent is renamed.
+
 If a rename fails, the batch stops and attempts to restore items still at temporary names. Completed renames stay in place. If a restore fails, the script reports the temporary, original, and intended final paths. This is not a transaction and cannot recover from forced termination or power loss.
 
 ### Convert name case
@@ -236,7 +245,7 @@ previews changes to English letters in filenames. Extensions stay unchanged unle
 | --- | --- | --- | --- |
 | `-Path` | Directory | Required | Root to scan. |
 | `-Mode` | `Upper`, `Lower` | `Upper` | Change the case of English letters. |
-| `-TargetType` | `File`, `Directory` | `File` | Select files or directories. |
+| `-TargetType` | `File`, `Directory`, `All` | `File` | Select files, directories, or both. |
 | `-FileType` | `All` or any combination of `Image`, `Video`, `Audio`, `Document` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-IncludeExtension` | Switch | Off | Convert extension case too. |
 | `-Recurse` | Switch | Off | Include subdirectories. |
@@ -258,7 +267,7 @@ previews literal substitutions. Repeat `-Replace` to apply rules in order. Add `
 | --- | --- | --- | --- |
 | `-Path` | Directory | Required | Root to scan. |
 | `-Replace` | `"from=to"` | At least one rule | Repeat to apply literal, case-sensitive rules in order. An empty replacement removes the source text. |
-| `-TargetType` | `File`, `Directory` | `File` | Select files or directories. |
+| `-TargetType` | `File`, `Directory`, `All` | `File` | Select files, directories, or both. |
 | `-FileType` | `All` or any combination of `Image`, `Video`, `Audio`, `Document` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-ExcludeExtension` | Switch | Off | Preserve the last extension including its period and case. Ignored in directory mode. |
 | `-Recurse` | Switch | Off | Include subdirectories. |

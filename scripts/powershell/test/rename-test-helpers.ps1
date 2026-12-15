@@ -102,6 +102,60 @@ function Test-DirectoryExclusions {
   }
 }
 
+function Test-MixedRenameTargets {
+  param([string]$Root, [string]$ScriptPath, [switch]$Replace)
+
+  $path = Join-Path $Root 'mixed-targets'
+  $nested = [IO.Directory]::CreateDirectory((Join-Path $path 'my_dir/sub_dir')).FullName
+  $null = [IO.Directory]::CreateDirectory((Join-Path $path 'keep_dir/node_modules'))
+  [IO.File]::WriteAllText((Join-Path $nested 'my_file.JpG'), 'photo')
+  [IO.File]::WriteAllText((Join-Path $nested 'my_note.txt'), 'note')
+  $options = @()
+  if ($Replace) {
+    $options = @('-Replace=_=-', '-Replace=JpG=jpg')
+    $expected = 'my-dir','sub-dir','my-file.JpG'
+  } else {
+    $expected = 'MY_DIR','SUB_DIR','MY_FILE.JpG'
+  }
+  $preview = @($ScriptPath,'-Path',$path,'-TargetType','All','-FileType','Image')
+  if ($Replace) { $preview += '-ExcludeExtension' }
+  Assert-RenamePreview -Arguments ($preview + $options) -OriginalNames @('my_dir') -FinalNames @($expected[0]) -TargetType item
+  Assert-RenamePreview -Arguments ($preview + '-Recurse' + $options) -OriginalNames @('my_dir','sub_dir','my_file.JpG') -FinalNames $expected -TargetType item
+  Assert-DirectoryHasName $nested 'my_file.JpG'
+  if ($Replace) {
+    & $ScriptPath -Path $path -TargetType All -FileType Image -Recurse -ExcludeExtension @options
+  } else {
+    & $ScriptPath -Path $path -TargetType All -FileType Image -Recurse
+  }
+  Assert-DirectoryHasName $path 'keep_dir'
+  Assert-DirectoryHasName $path $expected[0]
+  $parent = Join-Path $path $expected[0]
+  Assert-DirectoryHasName $parent $expected[1]
+  $child = Join-Path $parent $expected[1]
+  Assert-DirectoryHasName $child $expected[2]
+  Assert-DirectoryHasName $child 'my_note.txt'
+
+  $recovery = Join-Path $Root 'mixed-recovery'
+  $folder = [IO.Directory]::CreateDirectory((Join-Path $recovery 'z_dir'))
+  [IO.File]::WriteAllText((Join-Path $folder.FullName 'x_y'), 'child')
+  [IO.File]::WriteAllText((Join-Path $recovery 'a_b'), 'sibling')
+  $final = if ($Replace) { 'x-y','z-dir','a-b' } else { 'X_Y','Z_DIR','A_B' }
+  Assert-RenameFailure -Directory $recovery -Original @('x_y','z_dir','a_b') -Final $final `
+    -Invoke { & $ScriptPath -Path $recovery -TargetType All -Recurse @options } `
+    -FailAt 6 -Expected @($final[1],'a_b') -NestedFinal $final[0]
+
+  if ([IO.Path]::DirectorySeparatorChar -eq '/') {
+    $aliasRoot = Join-Path $Root 'mixed-alias'
+    $null = [IO.Directory]::CreateDirectory([IO.Path]::Combine($aliasRoot, 'ab\cd'))
+    $protected = [IO.Directory]::CreateDirectory((Join-Path $aliasRoot 'ab/cd'))
+    [IO.File]::WriteAllText((Join-Path $protected.FullName 'a_b'), 'protected')
+    Assert-ExclusionError {
+      & $ScriptPath -Path $aliasRoot -TargetType All -Recurse -ExcludeNames ab @options
+    } '*backslash*'
+    Assert-DirectoryHasName $protected.FullName 'a_b'
+  }
+}
+
 function Test-CommonFileExclusions {
   param([string]$Root, [string]$ScriptPath, [switch]$Replace)
 

@@ -21,7 +21,7 @@ param(
   [ValidateSet("Upper", "Lower")]
   [string]$Mode = "Upper",
 
-  [ValidateSet("File", "Directory")]
+  [ValidateSet("File", "Directory", "All")]
   [string]$TargetType = "File",
 
   [ValidateNotNullOrEmpty()][string[]]$FileType = "All",
@@ -92,31 +92,29 @@ try {
     return ("{0}{1}" -f (Convert-EnglishCase -Value $Item.BaseName -Mode $Mode), $Item.Extension)
   }
 
+  Assert-LiteralRenamePath $Path
   if (!(Test-Path -LiteralPath $Path -PathType Container)) {
     throw "Path not found or not a directory: $Path"
   }
 
   $root = (Resolve-Path -LiteralPath $Path).Path
   Assert-IncludedDirectory (Get-Item -LiteralPath $root -Force) $exclusions
-  if ($TargetType -eq "File") {
-    $items = Get-IncludedRenameItems $root $exclusions 'File' $Recurse |
-      Sort-Object FullName
-    if ($presetExtensions.Count -gt 0) {
-      $items = $items |
-        Where-Object { $presetExtensions -contains $_.Extension.TrimStart(".").ToLowerInvariant() }
-    }
-  } else {
-    $items = Get-IncludedRenameItems $root $exclusions 'Directory' $Recurse |
-      Sort-Object FullName -Descending
-  }
+  $hasDirectories = $TargetType -ne 'File'
+  $targetLabel = if ($TargetType -eq 'All') { 'item' } else { $TargetType.ToLowerInvariant() }
+  # Descending paths put children before their parents in the same plan.
+  $items = Get-IncludedRenameItems $root $exclusions $TargetType $Recurse -RequireLiteralDirectories |
+    Sort-Object FullName -Descending:$hasDirectories
 
   $renamePlan = @()
-  $skipFiles = $SkipCommonFiles -and $TargetType -eq 'File'
-  if ($skipFiles) { . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1') }
+  if ($SkipCommonFiles) { . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1') }
   foreach ($item in $items) {
-    if (!(Test-FilenameTextFilter $filenameFilter $item.Name -Directory:$($TargetType -eq 'Directory'))) { continue }
-    if ($skipFiles -and $commonFileNames.Contains($item.Name)) { continue }
-    $newName = if ($TargetType -eq "File") {
+    $isDirectory = $item.PSIsContainer
+    if (!$isDirectory) {
+      if ($SkipCommonFiles -and $commonFileNames.Contains($item.Name)) { continue }
+      if ($presetExtensions.Count -and $presetExtensions -inotcontains $item.Extension.TrimStart('.')) { continue }
+    }
+    if (!(Test-FilenameTextFilter $filenameFilter $item.Name -Directory:$isDirectory)) { continue }
+    $newName = if (!$isDirectory) {
       Convert-FileNameCase -Item $item -Mode $Mode -IncludeExtension:$IncludeExtension
     } else {
       Convert-EnglishCase -Value $item.Name -Mode $Mode
@@ -125,9 +123,10 @@ try {
       continue
     }
 
-    if ($TargetType -eq 'Directory' -and (Test-ProtectedDescendant $item $exclusions)) { continue }
+    Assert-LiteralRenamePath $item.FullName
+    if ($isDirectory -and (Test-ProtectedDescendant $item $exclusions)) { continue }
 
-    $parentPath = if ($TargetType -eq "File") { $item.DirectoryName } else { $item.Parent.FullName }
+    $parentPath = if ($isDirectory) { $item.Parent.FullName } else { $item.DirectoryName }
     $targetPath = Join-Path $parentPath $newName
     $renamePlan += [pscustomobject]@{
       Item       = $item
@@ -139,7 +138,7 @@ try {
   }
 
   if ($renamePlan.Count -eq 0) {
-    Write-Host "No file names need changes." -ForegroundColor Yellow
+    Write-Host "No $targetLabel names need changes." -ForegroundColor Yellow
     return
   }
 
@@ -173,13 +172,13 @@ try {
   )
 
   if ($WhatIfPreference) {
-    Write-Host ("Preview Complete! Would rename {0} {1}(s) to {2}case." -f $renamePlan.Count, $TargetType.ToLowerInvariant(), $Mode.ToLowerInvariant()) -ForegroundColor Yellow
+    Write-Host ("Preview Complete! Would rename {0} {1}(s) to {2}case." -f $renamePlan.Count, $targetLabel, $Mode.ToLowerInvariant()) -ForegroundColor Yellow
     return
   }
 
-  Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_uppercase_' -FinalizeEach:($TargetType -eq 'Directory')
+  Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_uppercase_' -FinalizeEach:$hasDirectories
 
-  Write-Host ("Task Complete! Renamed {0} {1}(s) to {2}case." -f $approved.Count, $TargetType.ToLowerInvariant(), $Mode.ToLowerInvariant()) -ForegroundColor Green
+  Write-Host ("Task Complete! Renamed {0} {1}(s) to {2}case." -f $approved.Count, $targetLabel, $Mode.ToLowerInvariant()) -ForegroundColor Green
 } finally {
   Write-ElapsedTime $elapsedTimer.Elapsed
 }

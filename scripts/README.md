@@ -202,7 +202,7 @@ node scripts/typescript/src/fetch-complete-branches.ts --path "<clone>"
 
 Run these commands in PowerShell. Use `pwsh` for PowerShell 7 or `powershell.exe` for Windows PowerShell. The [playground](./PLAYGROUND.read.md) includes Windows 10 command lines. From outside a PowerShell session, invoke the script with `pwsh -NoProfile -File` or, on Windows 10, `powershell.exe -NoProfile -File`, followed by the script path and its arguments.
 
-All 11 PowerShell utilities apply [default directory exclusions](#exclude-directory-names). Use `-NoDefaultExclusions` to turn off the built-in list. When copying the tools elsewhere, keep their `lib` directory alongside them.
+All 12 PowerShell utilities apply [default directory exclusions](#exclude-directory-names). Use `-NoDefaultExclusions` to turn off the built-in list. When copying the tools elsewhere, keep their `lib` directory alongside them.
 
 Each utility reports elapsed time, for example `Elapsed: 420 ms` or `Elapsed: 2 min 14 s`. This includes preview, no-op, and failed runs after the script starts, plus time spent waiting for confirmation. The line is a console message, not a PowerShell pipeline result. Parameter-binding failures and forced termination can prevent it from appearing.
 
@@ -500,6 +500,43 @@ Creation (`CRE`) and last-write (`MOD`) times are estimates, not capture dates. 
 
 Remove `-WhatIf` to apply. A missing dependency, metadata read failure, or unresolved collision stops the batch before any rename. Files cannot overwrite existing targets or use another moving file's current name. The destination filesystem must support exclusive renames; the command does not fall back to overwriting operations. Keep the directory stable during the operation. The command attempts to restore still-staged files after an apply failure; completed renames stay in place.
 
+### Organize files by month
+
+Preview a copy into an existing archive, a copy retry, or a correction within one archive:
+
+```powershell
+./scripts/powershell/batch-organize-files-by-month.ps1 -SourcePath './Inbox' -DestinationPath './Photos' -Recurse -WhatIf
+./scripts/powershell/batch-organize-files-by-month.ps1 -SourcePath './Inbox' -DestinationPath './Photos' -Recurse -OnCollision SkipIdentical -WhatIf
+./scripts/powershell/batch-organize-files-by-month.ps1 -SourcePath './Photos' -DestinationPath './Photos' -Mode Move -Recurse -WhatIf
+```
+
+Remove `-WhatIf` only after reviewing the plan. A valid leading `YYYYMMDD` followed by `_`, `-`, `.`, or the end of the name determines the month. For example, `20220301_photo.JPG` goes into `202203_TRAVEL` if that is the only March 2022 directory, otherwise into a new `202203` if no match exists. Invalid dates are skipped. Dates before 1900 or after today trigger warnings but stay eligible. Review eight-digit identifiers carefully.
+
+| Parameter | Values | Default | Behavior |
+|---|---|---|---|
+| `-SourcePath` | Directory | Required | Scan immediate files for different roots. |
+| `-DestinationPath` | Directory | Required | Existing root. Use immediate `YYYYMM` or `YYYYMM_TOPIC` children. Nested roots are invalid. |
+| `-Mode` | `Copy`, `Move` | `Copy` | Copy between distinct roots on any volume. Moves must stay on one volume per file. Identical roots require explicit `Move`. |
+| `-OnCollision` | `Stop`, `SkipIdentical` | `Stop` | Only Copy can skip existing regular files with identical size and SHA-256. |
+| `-Recurse` | Switch | Off | Include nested source files. **Flatten** subfolders into the selected month. |
+| `-IncludeUnassigned` | Switch | Off | Same root: include root files and, with recursion, ordinary subtrees. Warn and ignore for different roots. |
+| `-FileType` | [Presets](#filter-files-by-media-type) | `All` | Select original extensions, for example `Image,Video`. |
+| `-IncludeText` | String array | None | Require any literal substring in the filename stem. |
+| `-ExcludeText` | String array | None | Exclude matching stems even when included. |
+| `-SkipCommonFiles` | Switch | On | Skip [common filenames](#skip-common-files). |
+| `-ExcludeNames` | String array | None added | Protect directories from scanning and writing. |
+| `-NoDefaultExclusions` | Switch | Off | Disable only default directory exclusions. |
+| `-WhatIf` | Switch | Off | Report the plan without creating directories or transferring files. |
+| `-Confirm` | Switch | Off | Approve individual transfers before applying. Declined files alone never create a directory. |
+
+**Same root:** scan direct files in top-level monthly directories. Move only to strictly earlier months. With recursion, `202305_DIARY/202201_HISTORY/20220301_A.jpg` belongs to May 2023 and moves to March 2022, leaving its curated subfolder behind. Empty directories remain. `-IncludeUnassigned` never relaxes the earlier-month rule.
+
+**Protection:** hidden entries and links are not sources. Duplicate targets, occupied paths, and ambiguous or protected required months block the entire batch, including previews (nonzero exit). Never overwrite. Text filters are literal: `-ExcludeText '_CRE_', '_MOD_'` misses terminal labels; `'_CRE', '_MOD'` also matches words such as `_CREATIVE`.
+
+**Copy integrity:** each copy uses a temporary `.__month_<32 hex digits>.tmp` file, SHA-256 read-back, and exclusive publication. Modification time is required at destination precision; creation time is best effort. Permissions, access times, alternate streams, and extended attributes are not guaranteed. Check these separately before manually deleting originals. Preview and apply independently hash equal-size resume candidates.
+
+**Recovery:** avoid concurrent writers. Runtime failures stop further work but keep completed transfers. Preview copy retries with `-OnCollision SkipIdentical`. For moves, preview again and reconcile any occupied targets manually. Inspect stale temporary files after interruption; the tool never purges other runs' files.
+
 ### Create or verify a directory manifest
 
 Use [directory-manifest.ps1](./powershell/directory-manifest.ps1) to record a directory before a move or backup, then compare a restored copy against the same baseline. Run from the repository root in PowerShell:
@@ -573,7 +610,7 @@ Run the optional [real-media ExifTool check](../guides/POWERSHELL_FILE_DATE_PREF
 
 ### Filter files by media type
 
-Case conversion, text replacement, date normalization, date prefixing, and numeric prefix padding accept one or more `-FileType` presets. A file matches if its original extension belongs to any selected preset. Directory mode ignores the filter.
+Case conversion, text replacement, date normalization, date prefixing, monthly organization, and numeric prefix padding accept one or more `-FileType` presets. A file matches if its original extension belongs to any selected preset. Directory mode ignores the filter.
 
 Use a native array (`-FileType Image,Video`) or a comma-separated string (`-FileType 'Image,Video'`). Matching is case-insensitive. Spaces around entries and duplicate selections are ignored. Empty entries, unknown presets, and combining `All` with another preset are invalid.
 
@@ -598,7 +635,7 @@ powershell.exe -NoProfile -File ".\scripts\powershell\batch-convert-name-case.ps
 
 ### Skip common files
 
-File renaming utilities, directory size and count calculations, and manifest creation skip these filenames by default. Use `-SkipCommonFiles:$false` to opt out. Copy and cleanup tools do not use this preset.
+File renaming utilities, monthly organization, directory size and count calculations, and manifest creation skip these filenames by default. Use `-SkipCommonFiles:$false` to opt out. Listed asset copying and cleanup tools do not use this preset.
 
 - **Git metadata and conventions:** `.git` (file), `.gitignore`, `.gitattributes`, `.gitmodules`, `.mailmap`, `.git-blame-ignore-revs`, and `.gitkeep`.
 - **Editor and build configuration:** `.editorconfig`, `.dockerignore`, and `.npmignore`.
@@ -614,7 +651,7 @@ The switch matches exact original filenames, case-insensitively, at every scanne
 
 ### Exclude directory names
 
-Directory exclusions are on by default for all 11 PowerShell utilities. The built-in list is `.git`, `.svn`, `.hg`, `.bzr`, `.jj`, `.sl`, `.vscode`, `.idea`, `.vs`, and `node_modules`. Pass `-NoDefaultExclusions` to disable that list. Any names you pass with `-ExcludeNames` still apply.
+Directory exclusions are on by default for all 12 PowerShell utilities. The built-in list is `.git`, `.svn`, `.hg`, `.bzr`, `.jj`, `.sl`, `.vscode`, `.idea`, `.vs`, and `node_modules`. Pass `-NoDefaultExclusions` to disable that list. Any names you pass with `-ExcludeNames` still apply.
 
 Manifest verification is the exception: it uses the baseline's saved exclusions. If you supply either exclusion option during verification, the resulting list must match the baseline.
 

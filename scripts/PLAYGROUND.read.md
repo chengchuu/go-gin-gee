@@ -11,16 +11,30 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 <!-- omit from toc -->
 ## Table of contents
 
+**1. Create a baseline**
+
+- [Directory manifests: Create and verify in strict mode](#directory-manifests-create-and-verify-in-strict-mode)
+
+**2. Normalize directory names**
+
 - [Directory names: Normalize recursively](#directory-names-normalize-recursively)
 - [Directory names: Replace hyphens in immediate children](#directory-names-replace-hyphens-in-immediate-children)
-- [Empty directories: Find empty subtrees](#empty-directories-find-empty-subtrees)
-- [Directory manifests: Create and verify in strict mode](#directory-manifests-create-and-verify-in-strict-mode)
+
+**3. Normalize filenames**
+
 - [Media filenames: Normalize recursively](#media-filenames-normalize-recursively)
-- [Image filenames: Prefix with metadata dates](#image-filenames-prefix-with-metadata-dates)
-- [Image filenames: Normalize dates and Unix timestamps](#image-filenames-normalize-dates-and-unix-timestamps)
 - [Sample filenames: Normalize names](#sample-filenames-normalize-names)
+- [Image filenames: Normalize dates and Unix timestamps](#image-filenames-normalize-dates-and-unix-timestamps)
+- [Image filenames: Prefix with metadata dates](#image-filenames-prefix-with-metadata-dates)
 - [Track numbers: Add leading zeros](#track-numbers-add-leading-zeros)
+
+**4. Review cleanup candidates**
+
+- [Empty directories: Find empty subtrees](#empty-directories-find-empty-subtrees)
 - [Music libraries: Preview orphan LRC cleanup](#music-libraries-preview-orphan-lrc-cleanup)
+
+**Web maintenance**
+
 - [Nginx error logs: Extract missing assets since a timestamp](#nginx-error-logs-extract-missing-assets-since-a-timestamp)
 - [Website assets: Restore from access-log paths](#website-assets-restore-from-access-log-paths)
 - [Website links: Check and save a report](#website-links-check-and-save-a-report)

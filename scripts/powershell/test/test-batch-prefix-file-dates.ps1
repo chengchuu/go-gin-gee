@@ -248,6 +248,21 @@ try {
 
     $processResult.ExitCode = 1
     Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) } '*exit 1*'
+    $failedRecord = @{ SourceFile = $captureFile.FullName; 'ExifTool:Copy1:Error' = 'File read error' }
+    $processResult.Json = ConvertTo-Json -InputObject @($failedRecord) -Compress
+    Assert-ExclusionError {
+      Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile)
+    } "*exit 1*$([WildcardPattern]::Escape($captureFile.FullName))*File read error*No JSON record for 1 of 2*"
+    $processResult.ErrorText = 'Process diagnostic'
+    $processResult.Json = '[{'
+    Assert-ExclusionError {
+      Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile)
+    } '*exit 1*stderr: Process diagnostic*Could not read JSON diagnostics*'
+    $processResult.ErrorText = ''
+    $processResult.Json = ''
+    Assert-ExclusionError {
+      Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile)
+    } '*exit 1*no stderr or JSON diagnostics*No JSON record for 2 of 2*'
     $processResult.ExitCode = 0
     $processResult.ErrorText = 'FileName encoding must be specified'
     Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) } '*stderr*FileName encoding*'

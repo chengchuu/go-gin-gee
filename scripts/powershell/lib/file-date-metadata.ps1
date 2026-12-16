@@ -49,12 +49,50 @@ function Read-ExifToolFileDates([string]$Application, $Items) {
   $paths = @($Items | ForEach-Object { $_.FullName })
   $result = Invoke-ExifToolDateRead $Application $paths
   if ($result.ExitCode -ne 0) {
-    throw "ExifTool metadata read failed (exit $($result.ExitCode)): $($result.ErrorText.Trim())"
+    $detail = Get-ExifToolExitDetails $result $paths
+    throw "ExifTool metadata read failed (exit $($result.ExitCode)): $detail"
   }
   if (![string]::IsNullOrWhiteSpace($result.ErrorText)) {
     throw "ExifTool metadata read failed (stderr): $($result.ErrorText.Trim())"
   }
   ConvertFrom-ExifToolFileDates $result.Json $paths
+}
+
+function Get-ExifToolExitDetails($Result, [string[]]$Paths) {
+  $details = [Collections.Generic.List[string]]::new()
+  $stderr = ([string]$Result.ErrorText).Trim()
+  if ($stderr) { $details.Add("stderr: $stderr") }
+  $reported = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  if (![string]::IsNullOrWhiteSpace($Result.Json)) {
+    try {
+      # Read diagnostics only. A failed process never supplies usable dates.
+      Read-ExifToolDateRecords $Result.Json | ForEach-Object {
+        $record = $_
+        $file = $record.SourceFile
+        if ($file -and [IO.Path]::IsPathRooted($file)) {
+          $null = $reported.Add([IO.Path]::GetFullPath($file))
+        }
+        foreach ($property in $record.PSObject.Properties) {
+          if ($property.Name -match '\AExifTool:(?:Copy[0-9]+:)?(Warning|Error)\z' -and
+              ![string]::IsNullOrWhiteSpace($property.Value)) {
+            $details.Add("$file -- $($Matches[1]): $($property.Value)")
+          }
+        }
+      }
+    } catch {
+      $details.Add("Could not read JSON diagnostics: $($_.Exception.Message)")
+    }
+  }
+  $noDiagnostics = !$details.Count
+  if ($noDiagnostics) { $details.Add('ExifTool reported no stderr or JSON diagnostics.') }
+  $missing = @($Paths | Where-Object { !$reported.Contains($_) })
+  if ($missing.Count) {
+    $sample = ($missing | Select-Object -First 3) -join "', '"
+    $details.Add("No JSON record for $($missing.Count) of $($Paths.Count) input file(s); first paths: '$sample'.")
+  } elseif ($noDiagnostics) {
+    $details.Add("All $($Paths.Count) input files returned records; no failing file was identified.")
+  }
+  return ($details -join "`n")
 }
 
 function Invoke-ExifToolDateRead([string]$Application, [string[]]$Paths) {

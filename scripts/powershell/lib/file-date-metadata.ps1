@@ -58,8 +58,28 @@ function Read-ExifToolFileDates([string]$Application, $Items) {
   ConvertFrom-ExifToolFileDates $result.Json $paths
 }
 
-function Test-RecoverableExifToolWarning([string]$Message) {
-  return $Message -cmatch '\A(?:Invalid EXIF text encoding for (?:UserComment|GPSProcessingMethod)|IPTCDigest is not current[.] XMP may be out of sync|\[minor\] Unrecognized MakerNotes)(?: \[x[1-9][0-9]*\])?\z'
+function Test-RecoverableExifToolWarning([string]$Message, $Record) {
+  if ($Message -cmatch '\A(?:Invalid EXIF text encoding for (?:UserComment|GPSProcessingMethod)|IPTCDigest is not current[.] XMP may be out of sync|\[minor\] Unrecognized MakerNotes|\[Minor\] Extracted only 1000 photoshop:DocumentAncestors items[.] Ignore minor errors to extract all)(?: \[x[1-9][0-9]*\])?\z') {
+    return $true
+  }
+  if ($Message -cmatch '\AMalformed APP1 EXIF segment(?: \[x[1-9][0-9]*\])?\z') {
+    # Keep the existing date policy: allow fallback, but don't pick a date from an ambiguous read.
+    $kind = Get-FileDateMetadataKind ([IO.Path]::GetExtension($Record.SourceFile)) 'ExifTool'
+    if ($kind) {
+      $dates = Convert-ExifToolFileMetadata $Record $kind
+      if ($dates.Priority -or $dates.Fallback) { return $false }
+      # Family 4 instance tags can expose a date that the normal selector does not use.
+      foreach ($property in $Record.PSObject.Properties) {
+        if ($property.Name -match '\A([^:]+):Copy[0-9]+:([^:]+)\z') {
+          $tag = "$($Matches[1]):$($Matches[2])"
+          $dates = Convert-ExifToolFileMetadata ([pscustomobject]@{ $tag = $property.Value }) $kind
+          if ($dates.Priority -or $dates.Fallback) { return $false }
+        }
+      }
+      return $true
+    }
+  }
+  return $false
 }
 
 function Get-ExifToolExitDetails($Result, [string[]]$Paths) {
@@ -84,7 +104,7 @@ function Get-ExifToolExitDetails($Result, [string[]]$Paths) {
             $kind = $Matches[1]
             if ($kind -ieq 'Error') {
               $details.Add("$file -- Error: $($property.Value)")
-            } elseif (Test-RecoverableExifToolWarning $property.Value) {
+            } elseif (Test-RecoverableExifToolWarning $property.Value $record) {
               $recoverableCount++
               if ($recoverableSample.Count -lt 3) {
                 $recoverableSample.Add("$file -- Warning: $($property.Value)")
@@ -210,7 +230,7 @@ function ConvertFrom-ExifToolFileDates([string]$Json, [string[]]$Paths) {
       if ($property.Name -match '\AExifTool:(?:Copy[0-9]+:)?(Warning|Error)\z') {
         $kind = $Matches[1]
         $diagnostic = $property.Value
-        if ($kind -ieq 'Warning' -and (Test-RecoverableExifToolWarning $diagnostic)) {
+        if ($kind -ieq 'Warning' -and (Test-RecoverableExifToolWarning $diagnostic $record)) {
           Write-Warning "ExifTool warning for '${file}': $diagnostic"
         } else {
           "${kind}: $diagnostic"

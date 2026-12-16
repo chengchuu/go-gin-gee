@@ -273,12 +273,44 @@ try {
     $processResult.ErrorText = 'FileName encoding must be specified'
     Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) } '*stderr*FileName encoding*'
     $processResult.ErrorText = ''
+    $ancestors = '[Minor] Extracted only 1000 photoshop:DocumentAncestors items. Ignore minor errors to extract all'
+    $app1 = 'Malformed APP1 EXIF segment'
+    foreach ($diagnostic in $ancestors, "$ancestors [x2]", $app1, "$app1 [x2]") {
+      $noDate = @{ SourceFile = $fallbackFile.FullName; 'ExifTool:Warning' = $diagnostic }
+      $processResult.Json = ConvertTo-Json -InputObject @($captureRecord, $noDate) -Compress
+      $messages = @(Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>&1)
+      $warnings = @($messages | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+      Assert-Equal @($warnings | Where-Object { $_.Message.EndsWith($diagnostic, [StringComparison]::Ordinal) }).Count 1
+      $name = Get-DatePrefixedName $fallbackFile (Convert-ExifToolFileMetadata $messages[-1][$fallbackFile.FullName] 'Image') '_' -DateSourceLabel
+      Assert-Equal $name.Name "20230416_NAM_${unicode}.JPG"
+      Assert-Equal $name.Source 'filename'
+    }
+    $processResult.ExitCode = 1
+    Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) } '*exit 1*5 recoverable JSON warning record(s)*'
+    $processResult.ExitCode = 0
+    $noDate['ExifTool:Error'] = 'File format error'
+    $processResult.Json = ConvertTo-Json -InputObject @($captureRecord, $noDate) -Compress
+    Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>$null } '*metadata read failed*File format error*'
+    $noDate.Remove('ExifTool:Error')
+    foreach ($tag in 'IPTC:DateCreated', 'XMP-photoshop:DateCreated', 'ExifIFD:Copy1:DateTimeOriginal') {
+      $noDate[$tag] = '2019:12:15 13:39:21'
+      $processResult.Json = ConvertTo-Json -InputObject @($captureRecord, $noDate) -Compress
+      Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>$null } '*metadata read failed*Malformed APP1 EXIF segment*'
+      $noDate.Remove($tag)
+    }
+    $noDate['ExifIFD:Copy1:DateTimeOriginal'] = '0000:00:00 00:00:00'
+    $processResult.Json = ConvertTo-Json -InputObject @($captureRecord, $noDate) -Compress
+    $messages = @(Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>&1)
+    $name = Get-DatePrefixedName $fallbackFile (Convert-ExifToolFileMetadata $messages[-1][$fallbackFile.FullName] 'Image') '_' -DateSourceLabel
+    Assert-Equal $name.Source 'filename'
     foreach ($diagnostic in @(
       @{Key='ExifTool:Copy2:Warning'; Value="$warningText and another problem"}
       @{Key='ExifTool:Copy2:Warning'; Value='Invalid EXIF text encoding for GPSAreaInformation'}
       @{Key='ExifTool:Copy2:Warning'; Value='Malformed APP1 EXIF segment'}
       @{Key='ExifTool:Copy2:Warning'; Value='[minor] Trailer data after PNG IEND chunk'}
-      @{Key='ExifTool:Copy2:Warning'; Value='[Minor] Extracted only 1000 photoshop:DocumentAncestors items. Ignore minor errors to extract all'}
+      @{Key='ExifTool:Copy2:Warning'; Value=$ancestors.Replace('[Minor]', '[minor]')}
+      @{Key='ExifTool:Copy2:Warning'; Value=$ancestors.Replace('DocumentAncestors', 'OtherProperty')}
+      @{Key='ExifTool:Copy2:Warning'; Value="$app1 and another problem"}
       @{Key='ExifTool:Error'; Value='File read error'}
       @{Key='ExifTool:Copy2:Error'; Value='File not found'}
     )) {

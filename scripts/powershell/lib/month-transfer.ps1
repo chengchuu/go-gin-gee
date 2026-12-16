@@ -23,11 +23,15 @@ namespace GeeScripts {
         public static string Identity(string path) {
             // OPEN_EXISTING and BACKUP_SEMANTICS allow directory handles without write access.
             using (var handle = CreateFile(path, 0, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
-                Info info;
-                if (handle.IsInvalid || !GetFileInformationByHandle(handle, out info))
-                    throw new Win32Exception(Marshal.GetLastWin32Error());
-                return String.Format("{0}:{1}:{2}", info.Volume, info.IndexHigh, info.IndexLow);
+                if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
+                return OpenFileIdentity(handle);
             }
+        }
+        public static string OpenFileIdentity(SafeFileHandle handle) {
+            Info info;
+            if (!GetFileInformationByHandle(handle, out info))
+                throw new Win32Exception(Marshal.GetLastWin32Error());
+            return String.Format("{0}:{1}:{2}", info.Volume, info.IndexHigh, info.IndexLow);
         }
         public static void Rename(string source, string target) {
             if (!MoveFileEx(source, target, 0)) throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -140,7 +144,12 @@ function Copy-MonthFile($Entry, $Cache) {
   $stageId = $null
   try {
     try {
-      $stageId = Get-MonthIdentity (Get-Item -LiteralPath $stage -Force -ErrorAction Stop)
+      $stageId = if ([IO.Path]::DirectorySeparatorChar -eq '\') {
+        # The stage is exclusively open. Identify that handle without reopening its path.
+        [GeeScripts.MonthFiles]::OpenFileIdentity($stream.SafeFileHandle)
+      } else {
+        Get-MonthIdentity (Get-Item -LiteralPath $stage -Force -ErrorAction Stop)
+      }
       $reader = [IO.File]::OpenRead($source.Path)
       try { $reader.CopyTo($stream) } finally { $reader.Dispose() }
     } finally { $stream.Dispose() }

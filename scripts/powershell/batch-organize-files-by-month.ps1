@@ -142,7 +142,9 @@ try {
     }
   } catch {
     $failed = 1
-    throw "Transfer failed: '$($entry.Snapshot.Path)' -> '$($entry.Target)'. $($_.Exception.Message)"
+    $detail = "Transfer failed: '$($entry.Snapshot.Path)' -> '$($entry.Target)'. $($_.Exception.Message)"
+    if ($_.ScriptStackTrace) { $detail += "`n$($_.ScriptStackTrace)" }
+    throw [System.IO.IOException]::new($detail, $_.Exception)
   } finally {
     Write-Host "Completed: $completed; declined: $($plan.Count - $approved.Count); failed: $failed; pending: $($approved.Count - $completed - $failed)."
   }

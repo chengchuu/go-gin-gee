@@ -242,6 +242,18 @@ try {
 
   $snapshot = Get-MonthSnapshot $file
   $entry = @{ Snapshot = $snapshot; Stage = "$confirmDst/temp"; Target = "$confirmDst/final" }
+  if ([IO.Path]::DirectorySeparatorChar -eq '\') {
+    $stage = Join-Path $confirmDst 'identity.tmp'
+    $stream = [IO.File]::Open($stage, 'CreateNew', 'Write', 'None')
+    try {
+      $openId = [GeeScripts.MonthFiles]::OpenFileIdentity($stream.SafeFileHandle)
+      $stream.WriteByte(1)
+    } finally {
+      $stream.Dispose()
+    }
+    Check ($openId -eq (Get-MonthIdentity (Get-Item -LiteralPath $stage))) 'Open staging handle returned the wrong file identity'
+    [IO.File]::Delete($stage)
+  }
   $hashes = @{}
   $null = Get-MonthHash $snapshot $hashes
   & {

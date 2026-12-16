@@ -84,11 +84,56 @@ Use one parameter, `-MetadataSource ExifTool|WindowsShell|Filename`. Reject unkn
 
 When the selected reader yields no usable metadata, fall back to filename dates. A reader error stops preflight; never switch readers silently or rename from an incomplete plan.
 
-The ExifTool reader reports three exact recoverable warnings with the affected path: `Invalid EXIF text encoding for UserComment`, `IPTCDigest is not current. XMP may be out of sync`, and `[minor] Unrecognized MakerNotes`. Each may include the repetition suffix convention, such as `[x2]`. These warnings do not discard valid dates or modify metadata. Other warnings, unrelated `[minor]` warnings, explicit errors, unexpected stderr, nonzero exit codes, and incomplete or malformed responses stop the batch before renaming.
+On successful reads, the ExifTool reader reports these exact recoverable warnings with the affected path:
 
-On a nonzero exit, the reader reports available stderr and file-specific JSON diagnostics. If any inputs have no JSON record, it lists a few of those paths as troubleshooting leads, not as confirmed failing files.
+- `Invalid EXIF text encoding for UserComment`
+- `Invalid EXIF text encoding for GPSProcessingMethod` (the affected GPS text tag is not used for date selection)
+- `IPTCDigest is not current. XMP may be out of sync`
+- `[minor] Unrecognized MakerNotes`
+
+Each may include a repetition suffix such as `[x2]`. These warnings do not discard valid dates or modify metadata. Other warnings, explicit errors, unexpected stderr, nonzero exit codes, and incomplete or malformed responses stop the batch before renaming.
+
+`Malformed APP1 EXIF segment` remains fatal because the failed EXIF parse can affect capture dates. The PNG IEND trailer warning is about data after the PNG end marker, but does not establish that the date tags returned for an unexpectedly typed file are reliable. The `photoshop:DocumentAncestors` list-limit warning also remains fatal: it names a non-date property, but the warning alone does not establish that the XMP date fallback survived processing.
+
+On a nonzero exit, the reader reports file-specific JSON errors first, then available stderr and other diagnostics. Allowlisted JSON warnings are counted. If they are the only diagnostics, the reader also shows up to three as troubleshooting leads, not confirmed causes. If any inputs have no JSON record, it lists a few of those paths.
 
 The reader streams literal paths as UTF-8 to ExifTool's `-@` input with `-charset filename=UTF8`. It does not change the console code page or write an argument file. A direct ExifTool command using native path arguments does not use this transport. See [ExifTool's Windows Unicode notes](https://github.com/exiftool/exiftool/blob/master/html/exiftool_pod.html#windows-unicode-file-names) for limitations on filenames containing characters outside the Basic Multilingual Plane.
+
+### Inspect a file format error
+
+For a file reported with `File format error`, run these read-only checks from
+Windows PowerShell with `$file` set to its full path. Running ExifTool from
+the file's directory avoids passing the full Unicode directory path as a
+native command argument. For a Unicode basename, use the script's UTF-8
+reader instead of passing that name directly to the executable.
+
+```powershell
+Get-Item -LiteralPath $file | Select-Object Name, Length
+$reader = [IO.BinaryReader]::new([IO.File]::OpenRead($file))
+try {
+    $header = $reader.ReadBytes(32)
+    if ($header.Length) { Format-Hex -InputObject $header }
+    else { Write-Host 'File is empty.' }
+} finally {
+    $reader.Dispose()
+}
+Get-FileHash -LiteralPath $file -Algorithm SHA256
+
+Push-Location -LiteralPath (Split-Path -Parent $file)
+try {
+    $name = Split-Path -Leaf $file
+    exiftool -G1 -a -s -FileType -MIMEType -EXIF:DateTimeOriginal -Warning -Error "./$name"
+    $LASTEXITCODE
+} finally {
+    Pop-Location
+}
+```
+
+The byte header can suggest the format but does not prove the image is valid.
+Open it in a trusted viewer without saving changes. Strict manifest
+verification against the original baseline checks whether bytes and copy
+counts are unchanged, not whether the image or metadata is readable. Do not
+repair the archive copy as part of this workflow.
 
 ## Collision handling
 

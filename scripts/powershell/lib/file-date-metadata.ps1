@@ -58,10 +58,16 @@ function Read-ExifToolFileDates([string]$Application, $Items) {
   ConvertFrom-ExifToolFileDates $result.Json $paths
 }
 
+function Test-RecoverableExifToolWarning([string]$Message) {
+  return $Message -cmatch '\A(?:Invalid EXIF text encoding for (?:UserComment|GPSProcessingMethod)|IPTCDigest is not current[.] XMP may be out of sync|\[minor\] Unrecognized MakerNotes)(?: \[x[1-9][0-9]*\])?\z'
+}
+
 function Get-ExifToolExitDetails($Result, [string[]]$Paths) {
   $details = [Collections.Generic.List[string]]::new()
+  $warnings = [Collections.Generic.List[string]]::new()
+  $recoverableSample = [Collections.Generic.List[string]]::new()
+  $recoverableCount = 0
   $stderr = ([string]$Result.ErrorText).Trim()
-  if ($stderr) { $details.Add("stderr: $stderr") }
   $reported = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
   if (![string]::IsNullOrWhiteSpace($Result.Json)) {
     try {
@@ -75,7 +81,17 @@ function Get-ExifToolExitDetails($Result, [string[]]$Paths) {
         foreach ($property in $record.PSObject.Properties) {
           if ($property.Name -match '\AExifTool:(?:Copy[0-9]+:)?(Warning|Error)\z' -and
               ![string]::IsNullOrWhiteSpace($property.Value)) {
-            $details.Add("$file -- $($Matches[1]): $($property.Value)")
+            $kind = $Matches[1]
+            if ($kind -ieq 'Error') {
+              $details.Add("$file -- Error: $($property.Value)")
+            } elseif (Test-RecoverableExifToolWarning $property.Value) {
+              $recoverableCount++
+              if ($recoverableSample.Count -lt 3) {
+                $recoverableSample.Add("$file -- Warning: $($property.Value)")
+              }
+            } else {
+              $warnings.Add("$file -- Warning: $($property.Value)")
+            }
           }
         }
       }
@@ -83,8 +99,19 @@ function Get-ExifToolExitDetails($Result, [string[]]$Paths) {
       $details.Add("Could not read JSON diagnostics: $($_.Exception.Message)")
     }
   }
+  if ($stderr) { $details.Add("stderr: $stderr") }
+  $details.AddRange($warnings)
   $noDiagnostics = !$details.Count
-  if ($noDiagnostics) { $details.Add('ExifTool reported no stderr or JSON diagnostics.') }
+  if ($recoverableCount) {
+    $details.Add("ExifTool also reported $recoverableCount recoverable JSON warning record(s).")
+    if ($noDiagnostics) {
+      $details.Add('No stderr or fatal JSON diagnostic explains the nonzero exit.')
+      $details.Add('Sample recoverable warnings (not confirmed causes):')
+      $details.AddRange($recoverableSample)
+    }
+  } elseif ($noDiagnostics) {
+    $details.Add('ExifTool reported no stderr or JSON diagnostics.')
+  }
   $missing = @($Paths | Where-Object { !$reported.Contains($_) })
   if ($missing.Count) {
     $sample = ($missing | Select-Object -First 3) -join "', '"
@@ -183,8 +210,7 @@ function ConvertFrom-ExifToolFileDates([string]$Json, [string[]]$Paths) {
       if ($property.Name -match '\AExifTool:(?:Copy[0-9]+:)?(Warning|Error)\z') {
         $kind = $Matches[1]
         $diagnostic = $property.Value
-        if ($kind -ieq 'Warning' -and
-            $diagnostic -cmatch '\A(?:Invalid EXIF text encoding for UserComment|IPTCDigest is not current[.] XMP may be out of sync|\[minor\] Unrecognized MakerNotes)(?: \[x[1-9][0-9]*\])?\z') {
+        if ($kind -ieq 'Warning' -and (Test-RecoverableExifToolWarning $diagnostic)) {
           Write-Warning "ExifTool warning for '${file}': $diagnostic"
         } else {
           "${kind}: $diagnostic"

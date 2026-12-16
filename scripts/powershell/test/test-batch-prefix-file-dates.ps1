@@ -217,6 +217,7 @@ try {
       'ExifTool:Warning'=$warningText
       'ExifTool:Copy1:Warning'="$warningText [x2]"
       'ExifTool:Copy2:Warning'='[minor] Unrecognized MakerNotes [x2]'
+      'ExifTool:Copy3:Warning'='Invalid EXIF text encoding for GPSProcessingMethod [x2]'
     }
     $fallbackRecord = @{
       SourceFile=$fallbackFile.FullName
@@ -233,11 +234,12 @@ try {
     $processResult.Json = ConvertTo-Json -InputObject @($fallbackRecord, $captureRecord) -Compress
     $messages = @(Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>&1)
     $warnings = @($messages | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
-    Assert-Equal $warnings.Count 5
+    Assert-Equal $warnings.Count 6
     if (@($warnings | Where-Object { $_.Message.Contains($fallbackFile.FullName) }).Count -ne 2 -or
-        @($warnings | Where-Object { $_.Message.Contains($captureFile.FullName) }).Count -ne 3 -or
+        @($warnings | Where-Object { $_.Message.Contains($captureFile.FullName) }).Count -ne 4 -or
         !($warnings.Message -match 'IPTCDigest is not current') -or
         !($warnings.Message -match 'Unrecognized MakerNotes') -or
+        !($warnings.Message -match 'GPSProcessingMethod \[x2\]') -or
         !($warnings.Message -match '\[x2\]')) { throw "Unexpected ExifTool warnings: $warnings" }
     $result = $messages[-1]
     $name = Get-DatePrefixedName $captureFile (Convert-ExifToolFileMetadata $result[$captureFile.FullName] 'Image') '_' -DateSourceLabel
@@ -247,17 +249,21 @@ try {
     Assert-Equal $name.Name "20230416_NAM_${unicode}.JPG"
 
     $processResult.ExitCode = 1
-    Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) } '*exit 1*'
-    $failedRecord = @{ SourceFile = $captureFile.FullName; 'ExifTool:Copy1:Error' = 'File read error' }
-    $processResult.Json = ConvertTo-Json -InputObject @($failedRecord) -Compress
+    $samplePath = [WildcardPattern]::Escape($fallbackFile.FullName)
     Assert-ExclusionError {
       Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile)
-    } "*exit 1*$([WildcardPattern]::Escape($captureFile.FullName))*File read error*No JSON record for 1 of 2*"
+    } "*exit 1*6 recoverable JSON warning record(s)*No stderr or fatal JSON diagnostic*not confirmed causes*$samplePath*no failing file was identified*"
+    $failedRecord = @{ SourceFile = $fallbackFile.FullName; 'ExifTool:Copy1:Error' = 'File format error' }
+    $processResult.Json = ConvertTo-Json -InputObject @($captureRecord, $failedRecord) -Compress
+    $fatalPath = [WildcardPattern]::Escape($fallbackFile.FullName)
+    Assert-ExclusionError {
+      Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile)
+    } "*exit 1*$fatalPath -- Error: File format error*4 recoverable JSON warning record(s)*"
     $processResult.ErrorText = 'Process diagnostic'
     $processResult.Json = '[{'
     Assert-ExclusionError {
       Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile)
-    } '*exit 1*stderr: Process diagnostic*Could not read JSON diagnostics*'
+    } '*exit 1*Could not read JSON diagnostics*stderr: Process diagnostic*'
     $processResult.ErrorText = ''
     $processResult.Json = ''
     Assert-ExclusionError {
@@ -269,12 +275,16 @@ try {
     $processResult.ErrorText = ''
     foreach ($diagnostic in @(
       @{Key='ExifTool:Copy2:Warning'; Value="$warningText and another problem"}
+      @{Key='ExifTool:Copy2:Warning'; Value='Invalid EXIF text encoding for GPSAreaInformation'}
+      @{Key='ExifTool:Copy2:Warning'; Value='Malformed APP1 EXIF segment'}
+      @{Key='ExifTool:Copy2:Warning'; Value='[minor] Trailer data after PNG IEND chunk'}
+      @{Key='ExifTool:Copy2:Warning'; Value='[Minor] Extracted only 1000 photoshop:DocumentAncestors items. Ignore minor errors to extract all'}
       @{Key='ExifTool:Error'; Value='File read error'}
       @{Key='ExifTool:Copy2:Error'; Value='File not found'}
     )) {
       $captureRecord[$diagnostic.Key] = $diagnostic.Value
       $processResult.Json = ConvertTo-Json -InputObject @($fallbackRecord, $captureRecord) -Compress
-      Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>$null } "*metadata read failed*$($diagnostic.Value)*"
+      Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>$null } "*metadata read failed*$([WildcardPattern]::Escape($diagnostic.Value))*"
       $captureRecord.Remove($diagnostic.Key)
     }
     Assert-Equal ([IO.File]::ReadAllText($captureFile.FullName)) 'capture'

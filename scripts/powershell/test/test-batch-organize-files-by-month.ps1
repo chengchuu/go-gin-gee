@@ -174,11 +174,24 @@ try {
   Put $confirmSrc '20200101_A'
   Put $confirmSrc '20200101_B'
   $arguments = @('-NoProfile','-File',$tool,'-SourcePath',$confirmSrc,'-DestinationPath',$confirmDst,'-Confirm')
-  'n','n' | & $engine @arguments | Out-Null
-  Check ($LASTEXITCODE -eq 0 -and !(Tree $confirmDst)) 'Declined copies created directories'
-  'n','y' | & $engine @arguments | Out-Null
-  Check ($LASTEXITCODE -eq 0 -and [IO.File]::Exists("$confirmDst/202001/20200101_B") -and
-    ![IO.File]::Exists("$confirmDst/202001/20200101_A")) 'Incorrect confirmation selection'
+  # Use one response per child process so redirected input need not span multiple prompts.
+  $previousErrorAction = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = 'Continue'
+    $declined = @('l' | & $engine @arguments 2>&1)
+    $declineExitCode = $LASTEXITCODE
+    Check ($declineExitCode -eq 0) "Declined run exited with status ${declineExitCode}: $($declined -join ' ')"
+    Check (!(Tree $confirmDst)) 'Declined copies created directories'
+
+    $accepted = @('y' | & $engine @arguments -IncludeText '20200101_B' 2>&1)
+    $acceptExitCode = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $previousErrorAction
+  }
+  Check ($acceptExitCode -eq 0) "Accepted run exited with status ${acceptExitCode}: $($accepted -join ' ')"
+  $copied = @(Get-ChildItem -LiteralPath $confirmDst -Recurse -Force -File | ForEach-Object FullName)
+  $expectedCopy = [IO.Path]::Combine($confirmDst, '202001', '20200101_B')
+  Check ($copied.Count -eq 1 -and $copied[0] -ceq $expectedCopy) "Expected only '$expectedCopy', found [$($copied -join ', ')]. Child output: $($accepted -join ' ')"
 
   # A competing writer can occupy a target after the initial scan.
   $race = Folder 'race'

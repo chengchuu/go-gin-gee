@@ -53,6 +53,17 @@ function Preview($Arguments, $Count, [switch]$Apply) {
 }
 
 try {
+  $inbox = Folder 'boundary-in'
+  $archive = Folder 'boundary-out'
+  $old = Folder 'boundary-out/189912_OLD'
+  Put $inbox '18991231_old.jpg'
+  Put $inbox '01371108_id.jpg'
+  Put $inbox '19000101_valid.jpg'
+  Preview @{SourcePath=$inbox; DestinationPath=$archive; Mode='Move'} 1 -Apply
+  Check ([IO.File]::Exists("$archive/190001/19000101_valid.jpg")) 'Minimum month missing'
+  Check ([IO.File]::Exists("$inbox/18991231_old.jpg") -and [IO.File]::Exists("$inbox/01371108_id.jpg")) 'Old file moved'
+  Check (!(Tree $old) -and ![IO.Directory]::Exists("$archive/013711")) 'Invalid destination used'
+
   $src = Folder 'Photos'
   $dst = Folder 'Photos2'
   $null = Folder 'Photos2/202203_TRAVEL'
@@ -225,9 +236,11 @@ try {
   foreach ($name in '19000101','20240229_123456_MET.jpg','20240301') {
     Check (@(Get-FilenameMonth $name $day 3>&1).Count -eq 1) "Unexpected warning: $name"
   }
-  foreach ($name in '18991231','20240302') {
-    Check (@(Get-FilenameMonth $name $day 3>&1).Count -eq 2) "Missing warning: $name"
-  }
+  Check (!(Get-DirectoryMonth '189912_OLD' 3>$null)) 'Invalid owner month accepted'
+  Check ((Get-DirectoryMonth '190001_NEW') -eq '190001') 'Minimum owner month rejected'
+  $invalid = @(Get-FilenameMonth '18991231' $day 3>&1)
+  Check ($invalid.Count -eq 1 -and "$invalid" -match 'Invalid date.*1900-01-01') 'Expected only a minimum date warning'
+  Check (@(Get-FilenameMonth '20240302' $day 3>&1).Count -eq 2) 'Future date must warn but stay eligible'
   Assert-MonthPathLength ('a' * 247) $true
   Expect-Failure { Assert-MonthPathLength ('a' * 248) $true } 'too long'
   Expect-Failure { Assert-MonthPathLength ('a' * 215 + '/.__month_' + 'a' * 32 + '.tmp') $false } 'too long'

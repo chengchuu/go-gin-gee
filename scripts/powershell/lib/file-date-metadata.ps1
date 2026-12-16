@@ -7,39 +7,48 @@ function Get-FileDateMetadataKind([string]$Extension, [string]$Reader) {
   }
 }
 
-function Convert-ExifToolFileDate([string]$Value, [string]$Source, [switch]$AllowDateOnly) {
+function Convert-ExifToolFileDate([string]$Value, [string]$Source, [string]$Path, [switch]$AllowDateOnly) {
   $match = [regex]::Match($Value, '^(?<date>[0-9]{4}[:-][0-9]{2}[:-][0-9]{2})(?:[ T](?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:?[0-9]{2})?)?$')
   if (!$match.Success) { return }
   $day = $match.Groups['date'].Value.Replace('-', ':')
   $time = $match.Groups['time'].Value
-  if ($time) {
+  $candidate = if ($time) {
     if ($Source.StartsWith('QuickTime:', [StringComparison]::Ordinal) -and "$day $time" -eq '1904:01:01 00:00:00') { return }
     ConvertTo-FileDate "$day $time" 'yyyy:MM:dd HH:mm:ss' $Source
-  } elseif ($AllowDateOnly) {
+  } else {
     ConvertTo-FileDate $day 'yyyy:MM:dd' $Source
   }
+  if (!$candidate -and $Path) {
+    Write-Warning "Invalid $Source date '$Value' in '$Path' (minimum $minimumNameDateText); ignoring this candidate."
+  }
+  if ($time -or $AllowDateOnly) { return $candidate }
 }
 
-function Convert-ExifToolFileMetadata($Record, [string]$Kind) {
+function Convert-ExifToolFileMetadata($Record, [string]$Kind, [switch]$Probe) {
+  # APP1 classification probes the same dates before the actual selection pass.
+  $path = if (!$Probe) { $Record.SourceFile }
   $priority = $fallback = $null
   switch ($Kind) {
     'Image' {
-      $priority = Convert-ExifToolFileDate $Record.'ExifIFD:DateTimeOriginal' 'EXIF:DateTimeOriginal'
+      $priority = Convert-ExifToolFileDate $Record.'ExifIFD:DateTimeOriginal' 'EXIF:DateTimeOriginal' $path
       if (!$priority) {
         $day = $Record.'IPTC:DateCreated'
         $time = $Record.'IPTC:TimeCreated'
-        if ($day -and $time) { $fallback = Convert-ExifToolFileDate "$day $time" 'IPTC:DateCreated' }
-        if (!$fallback) { $fallback = Convert-ExifToolFileDate $day 'IPTC:DateCreated' -AllowDateOnly }
+        $fallback = Convert-ExifToolFileDate $day 'IPTC:DateCreated' $path -AllowDateOnly
+        if ($fallback -and $time) {
+          $timed = Convert-ExifToolFileDate "$day $time" 'IPTC:DateCreated' $path
+          if ($timed) { $fallback = $timed }
+        }
         if (!$fallback) {
-          $fallback = Convert-ExifToolFileDate $Record.'XMP-photoshop:DateCreated' 'XMP-photoshop:DateCreated' -AllowDateOnly
+          $fallback = Convert-ExifToolFileDate $Record.'XMP-photoshop:DateCreated' 'XMP-photoshop:DateCreated' $path -AllowDateOnly
         }
       }
     }
     'Video' {
-      $priority = Convert-ExifToolFileDate $Record.'Keys:CreationDate' 'QuickTime:CreationDate'
-      if (!$priority) { $priority = Convert-ExifToolFileDate $Record.'QuickTime:CreateDate' 'QuickTime:CreateDate' }
+      $priority = Convert-ExifToolFileDate $Record.'Keys:CreationDate' 'QuickTime:CreationDate' $path
+      if (!$priority) { $priority = Convert-ExifToolFileDate $Record.'QuickTime:CreateDate' 'QuickTime:CreateDate' $path }
     }
-    'Audio' { $priority = Convert-ExifToolFileDate $Record.'QuickTime:CreateDate' 'QuickTime:CreateDate' }
+    'Audio' { $priority = Convert-ExifToolFileDate $Record.'QuickTime:CreateDate' 'QuickTime:CreateDate' $path }
   }
   [pscustomobject]@{ Priority = $priority; Fallback = $fallback }
 }
@@ -66,13 +75,13 @@ function Test-RecoverableExifToolWarning([string]$Message, $Record) {
     # Keep the existing date policy: allow fallback, but don't pick a date from an ambiguous read.
     $kind = Get-FileDateMetadataKind ([IO.Path]::GetExtension($Record.SourceFile)) 'ExifTool'
     if ($kind) {
-      $dates = Convert-ExifToolFileMetadata $Record $kind
+      $dates = Convert-ExifToolFileMetadata $Record $kind -Probe
       if ($dates.Priority -or $dates.Fallback) { return $false }
       # Family 4 instance tags can expose a date that the normal selector does not use.
       foreach ($property in $Record.PSObject.Properties) {
         if ($property.Name -match '\A([^:]+):Copy[0-9]+:([^:]+)\z') {
           $tag = "$($Matches[1]):$($Matches[2])"
-          $dates = Convert-ExifToolFileMetadata ([pscustomobject]@{ $tag = $property.Value }) $kind
+          $dates = Convert-ExifToolFileMetadata ([pscustomobject]@{ $tag = $property.Value }) $kind -Probe
           if ($dates.Priority -or $dates.Fallback) { return $false }
         }
       }
@@ -256,12 +265,16 @@ function Read-WindowsShellFileDate($Shell, $Item, [string]$Kind) {
     try { $value = $file.ExtendedProperty($property) }
     finally { $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($file) }
   } finally { $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($folder) }
-  Convert-WindowsShellFileDate $value $property
+  Convert-WindowsShellFileDate $value $property $Item.FullName
 }
 
-function Convert-WindowsShellFileDate($Value, [string]$Property) {
-  $date = if ($Value -is [datetime] -and $Value.Year -gt 1) {
-    New-FileDate ($Value.AddTicks(-($Value.Ticks % [TimeSpan]::TicksPerSecond))) $true $Property
+function Convert-WindowsShellFileDate($Value, [string]$Property, [string]$Path) {
+  $date = if ($Value -is [datetime]) {
+    if (Test-SupportedNameDate $Value) {
+      New-FileDate ($Value.AddTicks(-($Value.Ticks % [TimeSpan]::TicksPerSecond))) $true $Property
+    } else {
+      Write-Warning "$Property in '$Path' is before $minimumNameDateText; ignoring it."
+    }
   }
   if ($Property -eq 'System.Photo.DateTaken') { [pscustomobject]@{ Priority = $date; Fallback = $null } }
   else { [pscustomobject]@{ Priority = $null; Fallback = $date } }

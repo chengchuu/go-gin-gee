@@ -1,3 +1,5 @@
+. (Join-Path $PSScriptRoot 'name-date-policy.ps1')
+
 function Get-MonthRoot([string]$Path, $Exclusions) {
   Assert-LiteralRenamePath $Path
   $root = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
@@ -28,18 +30,21 @@ function Test-MonthRoots($Source, $Destination) {
 }
 
 function Get-DirectoryMonth([string]$Name) {
-  if ($Name -cmatch '(?s)\A((?!0000)[0-9]{4}(?:0[1-9]|1[0-2]))(?:_.+)?\z') { return $Matches[1] }
+  if ($Name -cmatch '(?s)\A([0-9]{6})(?:_.+)?\z') {
+    $month = $Matches[1]
+    if (ConvertTo-SupportedNameDate $month 'yyyyMM') { return $month }
+    Write-Warning "Invalid month in '$Name' (minimum $minimumNameDateText); ignoring it as a monthly directory."
+  }
 }
 
 function Get-FilenameMonth([string]$Name, [datetime]$Today) {
   if ($Name -cnotmatch '\A([0-9]{8})(?=[_.-]|\z)') { return }
-  $date = [datetime]::MinValue
-  if (![datetime]::TryParseExact($Matches[1], 'yyyyMMdd', [Globalization.CultureInfo]::InvariantCulture,
-      [Globalization.DateTimeStyles]::None, [ref]$date)) {
-    Write-Warning "Invalid date in '$Name'."
+  $date = ConvertTo-SupportedNameDate $Matches[1] 'yyyyMMdd'
+  if (!$date) {
+    Write-Warning "Invalid date in '$Name' (minimum $minimumNameDateText); skipping."
     return
   }
-  if ($date.Year -lt 1900 -or $date -gt $Today) { Write-Warning "Unusual date in '$Name'." }
+  if ($date -gt $Today) { Write-Warning "Unusual date in '$Name'." }
   return $Name.Substring(0, 6)
 }
 

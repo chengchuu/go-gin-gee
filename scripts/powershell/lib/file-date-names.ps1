@@ -1,11 +1,12 @@
+. (Join-Path $PSScriptRoot 'name-date-policy.ps1')
+
 function New-FileDate($Date, [bool]$HasTime, [string]$Source) {
   [pscustomobject]@{ Date = $Date; HasTime = $HasTime; Source = $Source }
 }
 
 function ConvertTo-FileDate([string]$Text, [string]$Format, [string]$Source) {
-  $date = [datetime]::MinValue
-  if ([datetime]::TryParseExact($Text, $Format, [Globalization.CultureInfo]::InvariantCulture,
-      [Globalization.DateTimeStyles]::None, [ref]$date)) {
+  $date = ConvertTo-SupportedNameDate $Text $Format
+  if ($date) {
     New-FileDate $date ($Format.Contains('HH')) $Source
   }
 }
@@ -80,7 +81,12 @@ function Get-FileSystemDate($Item, [datetime]$CutoffUtc) {
     if ($null -eq $stamp -or $stamp -gt $CutoffUtc -or $stamp -in @(
       [datetime]::MinValue, [datetime]::FromFileTimeUtc(0), [datetime]::new(1970, 1, 1)
     )) { continue }
-    # Compare full UTC ticks before converting or dropping fractions. Creation wins ties.
+    # Reject dates that would produce an unsupported local prefix as well.
+    if (!(Test-SupportedNameDate $stamp) -or !(Test-SupportedNameDate $stamp.ToLocalTime())) {
+      Write-Warning "$field in '$($Item.FullName)' is before $minimumNameDateText in UTC or local time; ignoring it."
+      continue
+    }
+    # Compare full UTC ticks before dropping fractions. Creation wins ties.
     if (!$winner -or $stamp -lt $winner.Date) {
       $winner = New-FileDate $stamp $true $field
     }
@@ -134,7 +140,7 @@ function Get-DatePrefixedName($Item, $Metadata, [string]$Separator, [switch]$Suf
     $existingLabel = Get-ExistingFileDateSourceLabel $stem $Separator $tokens[0] $labels
   }
   foreach ($token in $tokens) {
-    if (!$token.Value) { Write-Warning "Invalid date '$($token.Match.Value)' in '$($Item.FullName)'; leaving it in the name." }
+    if (!$token.Value) { Write-Warning "Invalid date '$($token.Match.Value)' in '$($Item.FullName)' (minimum $minimumNameDateText); leaving it in the name." }
   }
   $valid = @($tokens | Where-Object Value)
   $winner = $Metadata.Priority

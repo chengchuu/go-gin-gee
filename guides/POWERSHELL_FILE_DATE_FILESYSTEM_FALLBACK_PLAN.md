@@ -58,8 +58,9 @@ preflight before any rename. Do not retry with a different reader.
 - For filesystem candidates only, reject unavailable values, exact UTC
   midnight on `0001-01-01`, `1601-01-01`, or `1970-01-01`, and timestamps
   later than a single UTC cutoff captured at startup. Treat the exact Unix
-  epoch as a possible placeholder, not the entire day. Do not reject a date
-  just because it is old. Some filesystems do not record birth time; the
+  epoch as a possible placeholder, not the entire day. Reject a candidate
+  before 1900-01-01 in UTC or local time before choosing the earlier timestamp.
+  Some filesystems do not record birth time; the
   runtime may report a substitute. Neither timestamp proves when a photo
   was taken.
 - Use `CRE` for creation time and `MOD` for last write. Keep `MET` and `NAM`

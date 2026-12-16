@@ -25,7 +25,7 @@ param(
 
   [int]$Century = 2000,
 
-  [ValidateSet("File", "Directory")]
+  [ValidateSet("File", "Directory", "All")]
   [string]$TargetType = "File",
 
   [switch]$Recurse,
@@ -47,6 +47,7 @@ try {
   . (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
   . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
   . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
+  . (Join-Path $PSScriptRoot 'lib/name-date-policy.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
   $presetExtensions = @(Get-MediaExtensions -FileType $FileType)
   $filenameFilter = New-FilenameTextFilter $PSBoundParameters
@@ -69,18 +70,14 @@ try {
       return $Name
     }
 
-    $year = $Century + [int]$match.Groups["year"].Value
-    $month = [int]$match.Groups["month"].Value
-    $day = [int]$match.Groups["day"].Value
-
-    try {
-      $null = [datetime]::new($year, $month, $day)
-    } catch {
-      Write-Warning ("Invalid date in file name, skipping: {0}" -f $Name)
+    $year = [long]$Century + [int]$match.Groups["year"].Value
+    $compact = "{0:D4}{1}{2}" -f $year, $match.Groups["month"].Value, $match.Groups["day"].Value
+    if (!(ConvertTo-SupportedNameDate $compact 'yyyyMMdd')) {
+      Write-Warning "Invalid date '$compact' in '$Name' (minimum $minimumNameDateText); leaving it unchanged."
       return $Name
     }
 
-    return "{0:D4}{1}{2}{3}" -f $year, $match.Groups["month"].Value, $match.Groups["day"].Value, $match.Groups["rest"].Value
+    return $compact + $match.Groups["rest"].Value
   }
 
   function Convert-DateName {
@@ -96,9 +93,8 @@ try {
     for ($candidate = $chineseMonth.Match($stem); $candidate.Success; $candidate = $chineseMonth.Match($stem, $next)) {
       $parts = [regex]::Match($candidate.Value, '^(?<year>[0-9]{4})\u5E74(?<month>[0-9]{1,2})\u6708$')
       $compact = '{0}{1:D2}' -f $parts.Groups['year'].Value, [int]$parts.Groups['month'].Value
-      $month = [datetime]::MinValue
-      if (![datetime]::TryParseExact($compact, 'yyyyMM', $culture, [Globalization.DateTimeStyles]::None, [ref]$month)) {
-        Write-Warning "Invalid Chinese year/month '$($candidate.Value)' in '$Name', skipping."
+      if (!(ConvertTo-SupportedNameDate $compact 'yyyyMM')) {
+        Write-Warning "Invalid Chinese year/month '$($candidate.Value)' in '$Name' (minimum $minimumNameDateText), skipping."
         $next = $candidate.Index + 1
         continue
       }
@@ -108,14 +104,13 @@ try {
     $stem = $chineseResult.Append($stem, $chineseEnd, $stem.Length - $chineseEnd).ToString()
 
     # An invalid candidate must not consume the start of an overlapping valid date.
-    $calendar = [regex]'(?<![0-9])(?:[0-9]{4}_[0-9]{2}_?[0-9]{2}|[0-9]{6}_[0-9]{2})(?![0-9])'
+    $calendar = [regex]'(?<![0-9])(?:[0-9]{4}_[0-9]{2}_?[0-9]{2}|[0-9]{6}_?[0-9]{2})(?![0-9])'
     $result = [Text.StringBuilder]::new()
     $end = 0
     for ($candidate = $calendar.Match($stem); $candidate.Success; $candidate = $calendar.Match($stem, $next)) {
       $compact = $candidate.Value.Replace('_', '')
-      $date = [datetime]::MinValue
-      if (![datetime]::TryParseExact($compact, 'yyyyMMdd', $culture, [Globalization.DateTimeStyles]::None, [ref]$date)) {
-        Write-Warning "Invalid date '$($candidate.Value)' in '$Name', skipping."
+      if (!(ConvertTo-SupportedNameDate $compact 'yyyyMMdd')) {
+        Write-Warning "Invalid date '$($candidate.Value)' in '$Name' (minimum $minimumNameDateText), skipping."
         $next = $candidate.Index + 1
         continue
       }
@@ -127,6 +122,10 @@ try {
       $stem = [regex]::Replace($stem, '(?<![0-9])[0-9]{13}(?![0-9])', {
         param($match)
         $date = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$match.Value).UtcDateTime
+        if (!(Test-SupportedNameDate $date)) {
+          Write-Warning "Timestamp '$($match.Value)' in '$Name' predates the supported range, skipping."
+          return $match.Value
+        }
         if ($date -ge $UtcCutoff) {
           Write-Warning "Timestamp '$($match.Value)' in '$Name' is not before today in UTC, skipping."
           return $match.Value
@@ -144,30 +143,30 @@ try {
   $root = (Resolve-Path -LiteralPath $Path).Path
   $rootDirectory = Get-Item -LiteralPath $root -Force
   Assert-IncludedDirectory $rootDirectory $exclusions
-  if ($TargetType -eq "File") {
-    $items = Get-IncludedRenameItems $root $exclusions 'File' $Recurse |
-      Where-Object { !$SkipCommonFiles -or !$commonFileNames.Contains($_.Name) } |
-      Sort-Object FullName
-    if ($presetExtensions.Count -gt 0) {
-      $items = $items | Where-Object { $presetExtensions -icontains $_.Extension.TrimStart('.') }
-    }
-  } else {
-    $items = Get-IncludedRenameItems $root $exclusions 'Directory' $Recurse |
-      Sort-Object FullName -Descending
-  }
+  $hasDirectories = $TargetType -ne 'File'
+  $targetLabel = if ($TargetType -eq 'All') { 'item' } else { $TargetType.ToLowerInvariant() }
+  # Descending paths put children before their parents in the same plan.
+  $items = Get-IncludedRenameItems $root $exclusions $TargetType $Recurse -RequireLiteralDirectories |
+    Sort-Object FullName -Descending:$hasDirectories
 
   $renamePlan = @()
   foreach ($item in $items) {
-    if (!(Test-FilenameTextFilter $filenameFilter $item.Name -Directory:$($TargetType -eq 'Directory'))) { continue }
-    $extension = if ($TargetType -eq 'File') { $item.Extension } else { '' }
+    $isDirectory = $item.PSIsContainer
+    if (!$isDirectory) {
+      if ($SkipCommonFiles -and $commonFileNames.Contains($item.Name)) { continue }
+      if ($presetExtensions.Count -and $presetExtensions -inotcontains $item.Extension.TrimStart('.')) { continue }
+    }
+    if (!(Test-FilenameTextFilter $filenameFilter $item.Name -Directory:$isDirectory)) { continue }
+    $extension = if ($isDirectory) { '' } else { $item.Extension }
     $newName = Convert-DateName -Name $item.Name -Extension $extension -Century $Century -UtcCutoff $utcCutoff
     if ($newName -ceq $item.Name) {
       continue
     }
 
-    if ($TargetType -eq 'Directory' -and (Test-ProtectedDescendant $item $exclusions)) { continue }
+    Assert-LiteralRenamePath $item.FullName
+    if ($isDirectory -and (Test-ProtectedDescendant $item $exclusions)) { continue }
 
-    $parentPath = if ($TargetType -eq "File") { $item.DirectoryName } else { $item.Parent.FullName }
+    $parentPath = if ($isDirectory) { $item.Parent.FullName } else { $item.DirectoryName }
     $targetPath = Join-Path $parentPath $newName
     $renamePlan += [pscustomobject]@{
       Item       = $item
@@ -179,14 +178,14 @@ try {
   }
 
   if ($renamePlan.Count -eq 0) {
-    Write-Host "No file names need changes." -ForegroundColor Yellow
+    Write-Host "No $targetLabel names need changes." -ForegroundColor Yellow
     return
   }
 
   $collisions = @(Get-RenameCollisionGroups $renamePlan)
 
   if ($collisions.Count -gt 0) {
-    Write-Error "Rename collision detected after date formatting. No files were renamed."
+    Write-Error "Rename collision detected after date formatting. No items were renamed."
     foreach ($collision in $collisions) {
       Write-Error ("Target collision: {0}" -f $collision[0].TargetPath)
       foreach ($item in $collision) {
@@ -207,13 +206,13 @@ try {
   $approved = @(Get-ApprovedRenames $renamePlan $PSCmdlet $rootDirectory.FullName -Preview:$WhatIfPreference)
 
   if ($WhatIfPreference) {
-    Write-Host ("Preview Complete! Would rename {0} {1}(s)." -f $renamePlan.Count, $TargetType.ToLowerInvariant()) -ForegroundColor Yellow
+    Write-Host ("Preview Complete! Would rename {0} {1}(s)." -f $renamePlan.Count, $targetLabel) -ForegroundColor Yellow
     return
   }
 
-  Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_dateformat_' -FinalizeEach:($TargetType -eq 'Directory')
+  Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_dateformat_' -FinalizeEach:$hasDirectories
 
-  Write-Host ("Task Complete! Renamed {0} {1}(s)." -f $approved.Count, $TargetType.ToLowerInvariant()) -ForegroundColor Green
+  Write-Host ("Task Complete! Renamed {0} {1}(s)." -f $approved.Count, $targetLabel) -ForegroundColor Green
 } finally {
   Write-ElapsedTime $elapsedTimer.Elapsed
 }

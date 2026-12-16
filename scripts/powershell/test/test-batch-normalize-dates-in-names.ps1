@@ -164,6 +164,10 @@ try {
   $chineseYear = [char]0x5E74
   $chineseMonth = [char]0x6708
   $calendarCases = [ordered]@{
+    '1899_12_31_to_1900_01_01.JPG' = '1899_12_31_to_19000101.JPG'
+    '0137_1108_014311_02_1010_11_05.md' = '0137_1108_014311_02_1010_11_05.md'
+    '18991231.md' = '18991231.md'
+    ("1899${chineseYear}12${chineseMonth}_1900${chineseYear}1${chineseMonth}.md") = "1899${chineseYear}12${chineseMonth}_190001.md"
     '2025_07_14.md' = '20250714.md'
     'A_2025_07_14_B.md' = 'A_20250714_B.md'
     'A2025_07_14_B.MD' = 'A20250714_B.MD'
@@ -184,12 +188,33 @@ try {
   $calendarWarnings = & $scriptPath -Path $calendar.FullName 3>&1
   $invalidThirteen = "2025${chineseYear}13${chineseMonth}"
   $invalidZero = "2025${chineseYear}0${chineseMonth}"
-  if ("$calendarWarnings" -notlike '*Invalid date*2025_02_29*' -or
+  if ("$calendarWarnings" -notlike "*Invalid date '18991231'*1900-01-01*" -or
+      "$calendarWarnings" -notlike "*Invalid Chinese year/month '1899*" -or
+      "$calendarWarnings" -notlike '*Invalid date*2025_02_29*' -or
       "$calendarWarnings" -notlike "*Invalid Chinese year/month*$invalidThirteen*" -or
       "$calendarWarnings" -notlike "*Invalid Chinese year/month*$invalidZero*") { throw 'Missing invalid calendar or Chinese month warning' }
   foreach ($name in $calendarCases.Keys) {
     if ([IO.File]::ReadAllText((Join-Path $calendar.FullName $calendarCases[$name])) -cne $name) { throw "Wrong result for $name" }
   }
+  $boundary = Join-Path $testRoot 'boundary'
+  $null = [IO.Directory]::CreateDirectory((Join-Path $boundary '1899_12_31'))
+  $null = [IO.Directory]::CreateDirectory((Join-Path $boundary '1900_01_01'))
+  [IO.File]::WriteAllText((Join-Path $boundary '99-1231.txt'), 'old')
+  [IO.File]::WriteAllText((Join-Path $boundary '00_0101.txt'), 'boundary')
+  $params = @{Path=$boundary; TargetType='All'; Century=1800}
+  $log = (& $scriptPath @params -WhatIf 6>&1 3>&1) -join ' '
+  if ($log -notmatch 'Would rename 1 item' -or $log -notmatch '18991231') { throw $log }
+  Assert-DirectoryHasName $boundary '1900_01_01'
+  & $scriptPath @params
+  Assert-DirectoryHasName $boundary '19000101'
+  Assert-DirectoryHasName $boundary '1899_12_31'
+  Assert-DirectoryHasName $boundary '99-1231.txt'
+  $warnings = & $scriptPath -Path $boundary -Century ([int]::MaxValue) 3>&1
+  if ("$warnings" -notmatch 'Invalid date.*99-1231') { throw "Missing expanded year warning: $warnings" }
+  Assert-DirectoryHasName $boundary '99-1231.txt'
+  & $scriptPath -Path $boundary -Century 1900 -ExcludeText '99-1231'
+  Assert-DirectoryHasName $boundary '19000101.txt'
+
   $chineseCases = [ordered]@{
     ("2025${chineseYear}07${chineseMonth}_topic") = '202507_topic'
     ("2025${chineseYear}7${chineseMonth}_topic") = '202507_topic'
@@ -213,6 +238,33 @@ try {
   & $scriptPath -Path $calendar.FullName -TargetType Directory
   Assert-DirectoryHasName $calendar.FullName '202507_directory'
   Assert-DirectoryHasName $calendar.FullName $invalidChineseDirName
+
+  $mixed = Join-Path $testRoot 'mixed'
+  $nested = [IO.Directory]::CreateDirectory((Join-Path $mixed '25-0101/25_0102'))
+  [IO.File]::WriteAllText((Join-Path $nested.FullName 'A_1609459200000.JPG'), 'photo')
+  [IO.File]::WriteAllText((Join-Path $nested.FullName '25_0103.txt'), 'notes')
+  $protected = [IO.Directory]::CreateDirectory((Join-Path $mixed '25-0104/node_modules'))
+  [IO.File]::WriteAllText((Join-Path $protected.FullName '25_0105.jpg'), 'protected')
+  $preview = @($scriptPath, '-Path', $mixed, '-TargetType', 'All', '-FileType', 'Image', '-ConvertUnixMilliseconds')
+  Assert-RenamePreview -Arguments $preview -OriginalNames '25-0101' -FinalNames '20250101' -TargetType item
+  Assert-RenamePreview -Arguments ($preview + '-Recurse') -TargetType item `
+    -OriginalNames @('25-0101', '25_0102', 'A_1609459200000.JPG') `
+    -FinalNames @('20250101', '20250102', 'A_20210101_000000.JPG')
+  Assert-DirectoryHasName $nested.FullName 'A_1609459200000.JPG'
+  & $scriptPath -Path $mixed -TargetType All -FileType Image -Recurse -ConvertUnixMilliseconds
+  $renamed = Join-Path $mixed '20250101/20250102'
+  Assert-DirectoryHasName $renamed '25_0103.txt'
+  Assert-DirectoryHasName $protected.FullName '25_0105.jpg'
+  if ([IO.File]::ReadAllText((Join-Path $renamed 'A_20210101_000000.JPG')) -cne 'photo') {
+    throw 'Mixed rename changed the file contents.'
+  }
+
+  $mixedCollision = Join-Path $testRoot 'mixed-collision'
+  $null = [IO.Directory]::CreateDirectory((Join-Path $mixedCollision '25-0101'))
+  [IO.File]::WriteAllText((Join-Path $mixedCollision '25_0101'), 'file')
+  [IO.File]::WriteAllText((Join-Path $mixedCollision '25_0102.txt'), 'unrelated')
+  Assert-Collision @('-Path', $mixedCollision, '-TargetType', 'All')
+  foreach ($name in '25-0101', '25_0101', '25_0102.txt') { Assert-DirectoryHasName $mixedCollision $name }
 
   $timestamps = New-Item -ItemType Directory -Path (Join-Path $testRoot 'timestamps')
   $timestampCases = [ordered]@{

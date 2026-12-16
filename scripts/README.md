@@ -222,9 +222,9 @@ Supply switches by name to turn them on. To opt out of the default common-file f
 
 Text filters ignore the final file extension but use the full directory name. Pass multiple values as a PowerShell array, such as `-IncludeText 'camera','phone'`, to match either substring. The `-Replace` rules themselves are **case-sensitive**.
 
-Case conversion and text replacement check for collisions before making changes, including in previews. `-WhatIf` shows one original-to-final operation per item without renaming anything. `-Confirm` asks once per logical rename; declined items are not renamed.
+Case conversion, text replacement, and date normalization check for collisions before making changes, including in previews. `-WhatIf` shows one original-to-final operation per item without renaming anything. `-Confirm` asks once per logical rename; declined items are not renamed.
 
-For these two scripts, `-TargetType All` renames both files and directories in one batch. The root stays unchanged. Without `-Recurse`, only immediate children are candidates. With it, children are renamed before their parents. A file and a directory cannot share a destination.
+For these three scripts, `-TargetType All` renames both files and directories in one batch. The root stays unchanged. Without `-Recurse`, only immediate children are candidates. With it, children are renamed before their parents. A file and a directory cannot share a destination.
 
 ```powershell
 ./scripts/powershell/batch-convert-name-case.ps1 -Path "./Photos" -TargetType All -Mode Lower -Recurse -WhatIf
@@ -287,7 +287,9 @@ Preview extension-preserving normalization: `./scripts/powershell/batch-replace-
 
 ### Normalize dates in names
 
-previews changes such as `25_0714.md` to `20250714.md`. These three name helpers default to immediate files; use `-TargetType Directory` for directories or `-Recurse` for descendants.
+**Shared date rule:** Date normalization, file date prefixes, and monthly organization accept valid calendar dates from `1900-01-01` inclusive. Earlier candidates warn and remain in names; other valid dates can still be used. For example, `1899年12月` stays unchanged and `1900年1月` becomes `190001`. The minimum applies after expanding two-digit years with `-Century`. It does not repair old names or change manifest timestamps.
+
+By default, only immediate files are selected. The example uses `-WhatIf` to preview changes such as `25_0714.md` to `20250714.md`. Use `-TargetType All -Recurse` to normalize files and directories together throughout the tree.
 
 ```powershell
 ./scripts/powershell/batch-normalize-dates-in-names.ps1 -Path "<directory>" -WhatIf
@@ -297,10 +299,10 @@ previews changes such as `25_0714.md` to `20250714.md`. These three name helpers
 | --- | --- | --- | --- |
 | `-Path` | Directory | Required | Root to scan. |
 | `-Century` | Integer | `2000` | Base added to two-digit years. |
-| `-TargetType` | `File`, `Directory` | `File` | Select files or directories. |
-| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio`, `Document` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
+| `-TargetType` | `File`, `Directory`, `All` | `File` | Select files, directories, or both. |
+| `-FileType` | `All` or any combination of `Image`, `Video`, `Audio`, `Document` | `All` | Filter by [original extension](#filter-files-by-media-type) for files only. |
 | `-ConvertUnixMilliseconds` | Switch | Off | Convert eligible 13-digit Unix millisecond timestamps to UTC. |
-| `-SkipCommonFiles` | Switch | On | Skip the [common filename preset](#skip-common-files) in file mode. Use `-SkipCommonFiles:$false` to include those files. |
+| `-SkipCommonFiles` | Switch | On | Skip the [common filename preset](#skip-common-files) for files only. Use `-SkipCommonFiles:$false` to include those files. |
 | `-Recurse` | Switch | Off | Include subdirectories. |
 | `-ExcludeNames` | String array | None added | Add [directory exclusions](#exclude-directory-names). |
 | `-NoDefaultExclusions` | Switch | Off | Disable default directory exclusions. |
@@ -455,7 +457,7 @@ Video numbering and date formatting ask once per logical rename with `-Confirm`.
 
 ### Prefix files with their dates
 
-`batch-prefix-file-dates.ps1` renames files without changing their contents or metadata. It keeps the final extension, prefixes the winning date, and removes every valid `YYYYMMDD` or `YYYYMMDD_HHMMSS` token from the original stem. Invalid dates stay in the name and produce a warning. Preview first: an eight-digit identifier can look like a date.
+`batch-prefix-file-dates.ps1` renames files without changing their contents or metadata. It keeps the final extension, prefixes the winning date, and removes every valid `YYYYMMDD` or `YYYYMMDD_HHMMSS` token from the original stem. Dates before `1900-01-01` cannot win from names, metadata, or filesystem fallback. Invalid date tokens stay in the name and produce a warning. Preview first: an eight-digit identifier can look like a date.
 
 ```powershell
 ./scripts/powershell/batch-prefix-file-dates.ps1 -Path "./Photos" -FileType Image -Recurse -WhatIf
@@ -512,7 +514,7 @@ Preview a copy into an existing archive, a copy retry, or a correction within on
 ./scripts/powershell/batch-organize-files-by-month.ps1 -SourcePath './Photos' -DestinationPath './Photos' -Mode Move -Recurse -WhatIf
 ```
 
-Remove `-WhatIf` only after reviewing the plan. A valid leading `YYYYMMDD` followed by `_`, `-`, `.`, or the end of the name determines the month. For example, `20220301_photo.JPG` goes into `202203_TRAVEL` if that is the only March 2022 directory, otherwise into a new `202203` if no match exists. Invalid dates are skipped. Dates before 1900 or after today trigger warnings but stay eligible. Review eight-digit identifiers carefully.
+Remove `-WhatIf` only after reviewing the plan. A valid leading `YYYYMMDD` followed by `_`, `-`, `.`, or the end of the name determines the month. For example, `20220301_photo.JPG` goes into `202203_TRAVEL` if that is the only March 2022 directory, otherwise into a new `202203` if no match exists. Invalid dates are skipped. Dates before `1900-01-01` are invalid. Months before `190001` cannot own files or serve as destinations. Future dates warn but stay eligible. Review eight-digit identifiers carefully.
 
 | Parameter | Values | Default | Behavior |
 |---|---|---|---|

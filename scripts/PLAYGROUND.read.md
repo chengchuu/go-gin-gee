@@ -11,6 +11,8 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 <!-- omit from toc -->
 ## Table of contents
 
+- [New directories: Standard normalization workflow](#new-directories-standard-normalization-workflow)
+
 **1. Create a baseline**
 
 - [Directory manifests: Create and verify in strict mode](#directory-manifests-create-and-verify-in-strict-mode)
@@ -38,6 +40,175 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 - [Nginx error logs: Extract missing assets since a timestamp](#nginx-error-logs-extract-missing-assets-since-a-timestamp)
 - [Website assets: Restore from access-log paths](#website-assets-restore-from-access-log-paths)
 - [Website links: Check and save a report](#website-links-check-and-save-a-report)
+
+## New directories: Standard normalization workflow
+
+This is a reusable checklist, not a recorded run. Start at the repository root in
+Windows PowerShell 5.1 or PowerShell 7. Run **one block at a time** in the same
+session. Review each preview before applying it, then preview the next step
+against the updated names. Stop on errors or unresolved collisions.
+
+**0. Create a baseline**
+
+Set both paths once. Choose an existing manifest directory outside the tree
+and keep the same baseline through verification. Check that ExifTool is on
+your PATH before making changes.
+
+```powershell
+$path = "C:\Example\Directory"
+$manifestPath = Join-Path "C:\Example\Manifests" "Directory-$(Get-Date -Format 'yyyyMMdd-HHmmss').manifest.json"
+exiftool -ver
+```
+
+```powershell
+./scripts/powershell/directory-manifest.ps1 -Mode Create -Path $path -ManifestPath $manifestPath
+$LASTEXITCODE
+```
+
+Continue only if creation returns `0`. Keep the default directory exclusions
+and common filename exclusions throughout. The root directory stays in place.
+
+**1. Remove empty directories**
+
+Include parents that become empty after their children are removed. Deletion
+is permanent. Files such as `.gitkeep` and `.DS_Store` keep a directory nonempty.
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-remove-empty-directories.ps1 `
+    -Path $path -Recurse -IncludeEmptySubtrees -Delete -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-remove-empty-directories.ps1 `
+    -Path $path -Recurse -IncludeEmptySubtrees -Delete
+```
+
+**2. Uppercase file and directory names**
+
+Convert English letters in file stems and directory names. Leave file extensions unchanged.
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-convert-name-case.ps1 `
+    -Path $path -Recurse -TargetType All -Mode Upper -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-convert-name-case.ps1 `
+    -Path $path -Recurse -TargetType All -Mode Upper
+```
+
+**3. Replace separators and collapse underscores**
+
+Replace hyphens, spaces and parentheses with underscores, then collapse pairs once.
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path -Recurse -TargetType All -ExcludeExtension `
+    -Replace "-=_" -Replace " =_" -Replace "(=_" -Replace ")=_" -Replace "__=_" -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path -Recurse -TargetType All -ExcludeExtension `
+    -Replace "-=_" -Replace " =_" -Replace "(=_" -Replace ")=_" -Replace "__=_"
+```
+
+Each pass replaces non-overlapping pairs, so `A____B` becomes `A__B` before
+it becomes `A_B`. Repeat **only the following preview and apply pair** until
+the preview shows no changes. Skip the apply block when there is nothing to do.
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path -Recurse -TargetType All -ExcludeExtension `
+    -Replace "__=_" -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path -Recurse -TargetType All -ExcludeExtension `
+    -Replace "__=_"
+```
+
+**4. Normalize dates and Unix milliseconds**
+
+Normalize files and directories together, children before parents. Steps 4 and 5
+share the same minimum date: **1900-01-01, inclusive**. Both warn about earlier
+dates and impossible calendar dates such as `20250230`, leave those tokens
+unchanged, and continue checking other dates in the same name.
+
+For example, `1899_12_31_trip_1900_01_01.JPG` becomes `1899_12_31_trip_19000101.JPG`.
+
+Check 13-digit numbers carefully: an ID can
+look like a Unix timestamp. Only timestamps before today in UTC are converted
+to `YYYYMMDD_HHMMSS`. Milliseconds are dropped, so check for collisions.
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-normalize-dates-in-names.ps1 `
+    -Path $path -Recurse -TargetType All -ConvertUnixMilliseconds -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-normalize-dates-in-names.ps1 `
+    -Path $path -Recurse -TargetType All -ConvertUnixMilliseconds
+```
+
+**5. Prefix filenames with dates**
+
+Check the selected sources: `MET` indicates metadata and `NAM` a filename date.
+Invalid dates cannot supply the prefix, even from metadata. Without a valid
+metadata date, the example above becomes `19000101_NAM_1899_12_31_trip.JPG`.
+If neither source provides a valid date, this step leaves the filename unchanged.
+
+Filesystem fallback stays off. `SuffixBySize` preserves separate copies instead
+of merging them. Investigate fatal metadata errors before retrying the preview.
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-prefix-file-dates.ps1 `
+    -Path $path -Recurse -FileType All `
+    -MetadataSource ExifTool -DateSourceLabel -OnCollision SuffixBySize -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-prefix-file-dates.ps1 `
+    -Path $path -Recurse -FileType All `
+    -MetadataSource ExifTool -DateSourceLabel -OnCollision SuffixBySize
+```
+
+**6. Verify against the original baseline**
+
+```powershell
+./scripts/powershell/directory-manifest.ps1 -Mode Verify -Path $path -ManifestPath $manifestPath -Strict
+$LASTEXITCODE
+```
+
+Expect `0`. Strict verification compares hashes, sizes and copy counts within
+the saved scope, independent of names. Investigate missing or unexpected
+content (`1`) or incomplete verification (`2`) before creating another baseline.
+It does not verify directory names or empty directories.
 
 ## Directory names: Normalize recursively
 

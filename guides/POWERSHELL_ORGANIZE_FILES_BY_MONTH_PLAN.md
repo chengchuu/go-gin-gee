@@ -82,10 +82,10 @@ filename, including casing, extension, timestamps, and source labels.
 | `20230229_bad.jpg`, `20220431.jpg` | Invalid calendar date. Warn and skip. |
 | `photo_20220301.jpg`, `2022-03-01_A.jpg`, `20220301123.jpg`, `20220301topic.jpg` | No supported date prefix. Skip. |
 
-Warn for valid dates before 1900 or later than the local calendar day captured
-at startup. Keep them eligible under the normal rules. For example, the ID in
-`10001010_scan.pdf` also parses as a date and could create `100010/`. Review
-the preview before applying. There is no hard year range or current-month cutoff.
+Warn and skip dates before **1900-01-01**. For example, `10001010_scan.pdf`
+cannot create `100010/`. Directories before `190001` are ordinary directories,
+not monthly owners or destinations. Dates after the local day captured at
+startup still warn but remain eligible. Review IDs that resemble valid dates.
 
 Use `lib/filename-text-filter.ps1` for case-insensitive literal matches against
 the original name without its last extension. The [date-prefix utility](../scripts/README.md#prefix-files-with-their-dates)
@@ -404,7 +404,7 @@ volume identities without adding public parameters.
 | Copy and move | Check unchanged source hashes on copy, exclusive renames without staging on move, repeated copy conflicts, and repeated same-root move no-ops. |
 | Failure injection | Simulate scan failure, a newly occupied target, copy failure, hash mismatch, and changes to size, modification time, or available file identity. Check exit status, retained originals, pending counts, and temporary cleanup. |
 | Mode validation | Reject implicit and explicit same-root copies, including root aliases. Reject `SkipIdentical` with moves. Warn once for different-root `-IncludeUnassigned` without changing selection. |
-| Date warnings and filters | Warn but keep otherwise eligible pre-1900 and future dates. Test 1900, today, and tomorrow with a fixed clock. Check stem matching, multiple terms, exclusion priority, terminal labels, and the `CREATIVE` false positive. |
+| Date warnings and filters | Reject 18991231, accept 19000101 and today, and warn but accept tomorrow with a fixed clock. Check stem matching, multiple terms, exclusion priority, terminal labels, and the `CREATIVE` false positive. |
 | Resume | Interrupt after two copies. Verify strict retry fails; identical-skip retry completes only the remainder. Reject same-size different bytes, failed hashing, and duplicate planned sources even with identical content. |
 | Hash reuse | Different sizes need no hash comparison. Reuse only stable in-run hashes. Verify fresh hashes on a separate apply run and independent staged-file read-back. |
 | Windows limits | Test final and copy staging path boundaries independently. A long hypothetical staging path must not block a move. Check zero mutations on preflight failure. |

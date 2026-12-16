@@ -102,7 +102,13 @@ function Get-MonthHash($Snapshot, $Cache) {
   $null = Get-StableMonthFile $Snapshot
   $key = "$($Snapshot.Identity):$($Snapshot.Size):$($Snapshot.Modified.Ticks)"
   if ($null -ne $Cache -and $Cache.ContainsKey($key)) { return $Cache[$key] }
-  $hash = (Get-FileHash -LiteralPath $Snapshot.Path -Algorithm SHA256 -ErrorAction Stop).Hash
+  # Windows PowerShell 5.1 can prompt for ProviderPath when hashing by path under -Confirm.
+  $stream = [IO.File]::OpenRead($Snapshot.Path)
+  try {
+    $hash = (Get-FileHash -InputStream $stream -Algorithm SHA256 -ErrorAction Stop).Hash
+  } finally {
+    $stream.Dispose()
+  }
   $null = Get-StableMonthFile $Snapshot
   if (!$hash) { throw "Cannot hash '$($Snapshot.Path)'." }
   if ($null -ne $Cache) { $Cache[$key] = $hash }

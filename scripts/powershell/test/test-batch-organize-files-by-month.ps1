@@ -255,6 +255,16 @@ try {
     [IO.File]::Delete($stage)
   }
   $hashes = @{}
+  & {
+    function Get-FileHash($InputStream, $LiteralPath, $Algorithm, $ErrorAction) {
+      if ($LiteralPath -or $InputStream -isnot [IO.FileStream]) {
+        throw 'Hashing must bypass provider path lookup under confirmation.'
+      }
+      Microsoft.PowerShell.Utility\Get-FileHash -InputStream $InputStream -Algorithm $Algorithm -ErrorAction $ErrorAction
+    }
+    $expected = (Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $snapshot.Path -Algorithm SHA256).Hash
+    Check ((Get-MonthHash $snapshot $null) -eq $expected) 'Stream hash did not match SHA-256'
+  }
   $null = Get-MonthHash $snapshot $hashes
   & {
     function Get-FileHash { throw 'Unexpected rehash' }

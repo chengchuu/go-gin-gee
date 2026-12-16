@@ -150,9 +150,17 @@ try {
   $before = Tree $root
   $arguments = @('-NoProfile','-File',$tool,'-SourcePath',$a,'-DestinationPath',$b,'-Recurse',
     '-ExcludeNames','202203_private','-OnCollision','SkipIdentical','-WhatIf')
-  # Windows PowerShell wraps redirected native stderr as error records.
-  $log = (& $engine @arguments 2>$null) -join ' '
-  Check ($LASTEXITCODE -ne 0) 'Conflict preview succeeded'
+  # Windows PowerShell 5.1 can promote expected native stderr to a terminating error.
+  $previousErrorAction = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = 'Continue'
+    $output = & $engine @arguments 2>$null
+    $previewExitCode = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $previousErrorAction
+  }
+  $log = $output -join ' '
+  Check ($previewExitCode -ne 0) 'Conflict preview succeeded'
   foreach ($pattern in 'Duplicate target','Ambiguous month','20220201-b','Blocked month','20220301.c','[PREVIEW]','1 new directory(s)','Elapsed:') {
     Check ($log.Contains($pattern)) "Missing conflict report: $log"
   }

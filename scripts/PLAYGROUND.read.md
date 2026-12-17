@@ -4,7 +4,7 @@ Use the [CLI reference](./README.md) to build a command. Use this playground to 
 
 After a successful run, append a case under a heading that names the goal and link it in the table of contents. Include the situation, OS and shell, command you ran, and result you observed. Redact credentials and private paths. If you ran only a preview, record what it showed, not what an actual run would change.
 
-For new PowerShell runs, [directory exclusions](./README.md#exclude-directory-names) are on by default in all 10 utilities. Use `-NoDefaultExclusions` to disable the built-in directory list. File renamers and new manifests also [skip common filenames](./README.md#skip-common-files) by default. To include those files, call the script from a PowerShell session with `-SkipCommonFiles:$false`. Manifest verification uses the directory and filename exclusions saved in the baseline, even if it was created before the defaults changed.
+For new PowerShell runs, [directory exclusions](./README.md#exclude-directory-names) are on by default in all 13 utilities. Use `-NoDefaultExclusions` to disable the built-in directory list. File renamers and new manifests also [skip common filenames](./README.md#skip-common-files) by default. To include those files, call the script from a PowerShell session with `-SkipCommonFiles:$false`. Manifest verification uses the directory and filename exclusions saved in the baseline, even if it was created before the defaults changed.
 
 The current utilities print an `Elapsed:` line after previews, no-op runs, and ordinary failures or successful runs. The recorded commands and output below reflect the versions used for those runs.
 
@@ -147,8 +147,8 @@ Apply:
 
 **4. Normalize dates and Unix milliseconds**
 
-Normalize files and directories together, children before parents. Steps 4 and 5
-share the same minimum date: **1900-01-01, inclusive**. Both warn about earlier
+Normalize files and directories together, children before parents. Steps 4 through 6
+share the same minimum date: **1900-01-01, inclusive**. Steps 4 and 6 warn about earlier
 dates and impossible calendar dates such as `20250230`, leave those tokens
 unchanged, and continue checking other dates in the same name.
 
@@ -172,11 +172,31 @@ Apply:
     -Path $path -Recurse -TargetType All -ConvertUnixMilliseconds
 ```
 
-**5. Prefix filenames with dates**
+**5. Prefix directory names with dates**
+
+Use only the directory's own name. For example, `TRAVEL_202305` becomes
+`202305_TRAVEL`, while `202305_TRIP_20230520` stays unchanged to preserve
+the monthly archive structure. Check IDs that resemble dates and review
+[month boundaries and warnings](./README.md#prefix-directories-with-their-dates).
+A nested preview shows the child's rename under its original parent.
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-prefix-directory-dates.ps1 -Path $path -Recurse -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-prefix-directory-dates.ps1 -Path $path -Recurse
+```
+
+**6. Prefix filenames with dates**
 
 Check the selected sources: `MET` indicates metadata and `NAM` a filename date.
 Invalid dates cannot supply the prefix, even from metadata. Without a valid
-metadata date, the example above becomes `19000101_NAM_1899_12_31_trip.JPG`.
+metadata date, the file from step 4 becomes `19000101_NAM_1899_12_31_trip.JPG`.
 If neither source provides a valid date, this step leaves the filename unchanged.
 
 Filesystem fallback stays off. `SuffixBySize` preserves separate copies instead
@@ -198,7 +218,7 @@ Apply:
     -MetadataSource ExifTool -DateSourceLabel -OnCollision SuffixBySize
 ```
 
-**6. Verify against the original baseline**
+**7. Verify against the original baseline**
 
 ```powershell
 ./scripts/powershell/directory-manifest.ps1 -Mode Verify -Path $path -ManifestPath $manifestPath -Strict

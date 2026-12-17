@@ -112,6 +112,15 @@ function Find-DateTarget($Directory, [string]$Name) {
   if (Test-RenameDestinationExists $path) { [pscustomobject]@{ FullName = $path } }
 }
 
+function Group-DateParents($Entries) {
+  $parents = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  foreach ($entry in $Entries) {
+    if (!$parents.ContainsKey($entry.ParentPath)) { $parents[$entry.ParentPath] = [Collections.Generic.List[object]]::new() }
+    $parents[$entry.ParentPath].Add($entry)
+  }
+  return ,$parents
+}
+
 function Group-DateTargets($Entries, $Directory) {
   $groups = [Collections.Generic.Dictionary[string,object]]::new($Directory.Comparer)
   foreach ($entry in $Entries) {

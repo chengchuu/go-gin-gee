@@ -202,7 +202,7 @@ node scripts/typescript/src/fetch-complete-branches.ts --path "<clone>"
 
 Run these commands in PowerShell. Use `pwsh` for PowerShell 7 or `powershell.exe` for Windows PowerShell. The [playground](./PLAYGROUND.read.md) includes Windows 10 command lines. From outside a PowerShell session, invoke the script with `pwsh -NoProfile -File` or, on Windows 10, `powershell.exe -NoProfile -File`, followed by the script path and its arguments.
 
-All 12 PowerShell utilities apply [default directory exclusions](#exclude-directory-names). Use `-NoDefaultExclusions` to turn off the built-in list. When copying the tools elsewhere, keep their `lib` directory alongside them.
+All 13 PowerShell utilities apply [default directory exclusions](#exclude-directory-names). Use `-NoDefaultExclusions` to turn off the built-in list. When copying the tools elsewhere, keep their `lib` directory alongside them.
 
 Batch utilities show the same paths in previews and completed operations. Yellow `[PREVIEW]` rows describe proposed changes. Green `[RENAMED]`, `[COPIED]`, `[MOVED]`, `[CREATED]`, and `[DELETED]` rows report completed changes only. Recursive renames show paths relative to the selected root at each step, before any later parent rename. Transfers between roots show full paths. Use `-Confirm` for interactive approval.
 
@@ -287,7 +287,7 @@ Preview extension-preserving normalization: `./scripts/powershell/batch-replace-
 
 ### Normalize dates in names
 
-**Shared date rule:** Date normalization, file date prefixes, and monthly organization accept valid calendar dates from `1900-01-01` inclusive. Earlier candidates warn and remain in names; other valid dates can still be used. For example, `1899年12月` stays unchanged and `1900年1月` becomes `190001`. The minimum applies after expanding two-digit years with `-Century`. It does not repair old names or change manifest timestamps.
+**Shared date rule:** Date normalization, file and directory date prefixes, and monthly organization accept valid calendar dates from `1900-01-01` inclusive. Earlier tokens stay in names and warn (except for the [six-digit heuristic](#prefix-directories-with-their-dates)); other valid dates can still be used. For example, `1899年12月` stays unchanged and `1900年1月` becomes `190001`. The minimum applies after expanding two-digit years with `-Century`. It does not repair old names or change manifest timestamps.
 
 By default, only immediate files are selected. The example uses `-WhatIf` to preview changes such as `25_0714.md` to `20250714.md`. Use `-TargetType All -Recurse` to normalize files and directories together throughout the tree.
 
@@ -455,6 +455,44 @@ previews immediate video files numbered from `VID0001` by modification time then
 
 Video numbering and date formatting ask once per logical rename with `-Confirm`. Numbering can reuse a name another approved file will vacate. If a declined rename blocks an approved target, nothing moves. On failure both scripts attempt to restore still-staged items and report paths they cannot restore; finalized renames are not rolled back.
 
+### Prefix directories with their dates
+
+`batch-prefix-directory-dates.ps1` reads only the directory name. For example,
+`TRAVEL_202305` becomes `202305_TRAVEL`. Run [date normalization](#normalize-dates-in-names)
+first for separated dates, Chinese months, or Unix milliseconds.
+
+```powershell
+./scripts/powershell/batch-prefix-directory-dates.ps1 -Path "./Photos" -Recurse -WhatIf
+```
+
+| Parameter | Value | Required / default | Description |
+| --- | --- | --- | --- |
+| `-Path` | Directory | Required | Scan children, never rename the root. |
+| `-Recurse` | Switch | Off | Rename descendants before their parents. |
+| `-Separator` | `_`, `-` | `_` | Separate the date from the body. |
+| `-IncludeText` | String array | None | Match any literal substring of the full name, ignoring case. |
+| `-ExcludeText` | String array | None | Exclude matches even if included. |
+| `-ExcludeNames` | String array | None added | Prune additional exact directory names. |
+| `-NoDefaultExclusions` | Switch | Off | Disable the [built-in exclusions](#exclude-directory-names). |
+| `-WhatIf` | Switch | Off | Preview without renaming. |
+| `-Confirm` | Switch | Off | Confirm each planned rename. |
+
+- Preserve valid month-led names such as `202305_TRIP_20230520`, including
+  their separators. Their children are still eligible. A standalone `YYYYMM`
+  needs a name boundary, space, hyphen, or underscore on each side.
+  `[202305]`, `TRAVEL_202305.v2`, and bare years do not qualify.
+- Otherwise prefer the earliest complete day, then the earliest clock on that
+  day, or the earliest month if no day qualifies. Keep distinct dates and
+  remove exact repeats of the winner. For example, `TRIP_20230507_20230501`
+  becomes `20230501_TRIP_20230507`.
+- Preview identifiers carefully: `CASE20201231` contains a day and `230512`
+  qualifies as December 2305. Invalid six-digit tokens warn only for years
+  1800–2199. A full `YYYYMMDD_HHMMSS` reserves its clock even when invalid.
+- A collision, unsafe target, or change in token interpretation stops the
+  entire batch, even in preview. Try `-Separator '-'` if an underscore would
+  turn a six-digit ID into a clock. Linked directories are not followed.
+  Parents containing excluded descendants are reported as skipped.
+
 ### Prefix files with their dates
 
 `batch-prefix-file-dates.ps1` renames files without changing their contents or metadata. It keeps the final extension, prefixes the winning date, and removes every valid `YYYYMMDD` or `YYYYMMDD_HHMMSS` token from the original stem. Dates before `1900-01-01` cannot win from names, metadata, or filesystem fallback. Invalid date tokens stay in the name and produce a warning. Preview first: an eight-digit identifier can look like a date.
@@ -614,7 +652,7 @@ Run the optional [real-media ExifTool check](../guides/POWERSHELL_FILE_DATE_PREF
 
 ### Filter files by media type
 
-Case conversion, text replacement, date normalization, date prefixing, monthly organization, and numeric prefix padding accept one or more `-FileType` presets. A file matches if its original extension belongs to any selected preset. Directory mode ignores the filter.
+Case conversion, text replacement, date normalization, file date prefixing, monthly organization, and numeric prefix padding accept one or more `-FileType` presets. A file matches if its original extension belongs to any selected preset. Directory mode ignores the filter.
 
 Use a native array (`-FileType Image,Video`) or a comma-separated string (`-FileType 'Image,Video'`). Matching is case-insensitive. Spaces around entries and duplicate selections are ignored. Empty entries, unknown presets, and combining `All` with another preset are invalid.
 
@@ -655,7 +693,7 @@ The switch matches exact original filenames, case-insensitively, at every scanne
 
 ### Exclude directory names
 
-Directory exclusions are on by default for all 12 PowerShell utilities. The built-in list is `.git`, `.svn`, `.hg`, `.bzr`, `.jj`, `.sl`, `.vscode`, `.idea`, `.vs`, and `node_modules`. Pass `-NoDefaultExclusions` to disable that list. Any names you pass with `-ExcludeNames` still apply.
+Directory exclusions are on by default for all 13 PowerShell utilities. The built-in list is `.git`, `.svn`, `.hg`, `.bzr`, `.jj`, `.sl`, `.vscode`, `.idea`, `.vs`, and `node_modules`. Pass `-NoDefaultExclusions` to disable that list. Any names you pass with `-ExcludeNames` still apply.
 
 Manifest verification is the exception: it uses the baseline's saved exclusions. If you supply either exclusion option during verification, the resulting list must match the baseline.
 

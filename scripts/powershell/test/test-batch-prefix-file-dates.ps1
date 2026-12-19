@@ -339,6 +339,42 @@ try {
       Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>$null } "*metadata read failed*$([WildcardPattern]::Escape($diagnostic.Value))*"
       $captureRecord.Remove($diagnostic.Key)
     }
+    $pngWarning = '[minor] Text/EXIF chunk(s) found after PNG IDAT (may be ignored by some readers)'
+    Assert-Equal (Get-FileDateMetadataKind '.png' 'ExifTool') ''
+    foreach ($diagnostic in $pngWarning, "$pngWarning [x4]") {
+      $captureRecord['ExifTool:Warning'] = $diagnostic
+      $fallbackRecord['ExifTool:Warning'] = $diagnostic
+      $processResult.Json = ConvertTo-Json -InputObject @($captureRecord, $fallbackRecord) -Compress
+      $messages = @(Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>&1)
+      $warnings = @($messages | Where-Object { $_ -is [System.Management.Automation.WarningRecord] })
+      foreach ($file in $captureFile, $fallbackFile) {
+        $expectedWarning = "ExifTool warning for '$($file.FullName)': $diagnostic"
+        Assert-Equal @($warnings | Where-Object { $_.Message -ceq $expectedWarning }).Count 1
+      }
+      $result = $messages[-1]
+      $name = Get-DatePrefixedName $captureFile (Convert-ExifToolFileMetadata $result[$captureFile.FullName] 'Image') '_' -DateSourceLabel
+      Assert-Equal $name.Name '20191215_133921_MET_0132_8.jpg'
+      Assert-Equal $name.Source 'EXIF:DateTimeOriginal'
+      $name = Get-DatePrefixedName $fallbackFile (Convert-ExifToolFileMetadata $result[$fallbackFile.FullName] 'Image') '_' -DateSourceLabel
+      Assert-Equal $name.Name "20230416_NAM_${unicode}.JPG"
+      Assert-Equal $name.Source 'filename'
+    }
+    $processResult.ExitCode = 1
+    Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) } '*exit 1*recoverable JSON warning record(s)*after PNG IDAT*'
+    $processResult.ExitCode = 0
+    foreach ($fatal in @(
+      @{Key='ExifTool:Copy2:Error'; Value='File format error'}
+      @{Key='ExifTool:Copy2:Warning'; Value='[minor] Trailer data after PNG IEND chunk'}
+      @{Key='ExifTool:Copy2:Warning'; Value="$pngWarning and another problem"}
+    )) {
+      $captureRecord[$fatal.Key] = $fatal.Value
+      $processResult.Json = ConvertTo-Json -InputObject @($captureRecord, $fallbackRecord) -Compress
+      Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>$null } "*metadata read failed*$([WildcardPattern]::Escape($fatal.Value))*"
+      $captureRecord.Remove($fatal.Key)
+    }
+    $captureRecord['ExifTool:Copy2:Warning'] = @('not a scalar diagnostic')
+    $processResult.Json = ConvertTo-Json -InputObject @($captureRecord, $fallbackRecord) -Compress
+    Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>$null } '*invalid metadata value*ExifTool:Copy2:Warning*'
     Assert-Equal ([IO.File]::ReadAllText($captureFile.FullName)) 'capture'
     Assert-Equal ([IO.File]::ReadAllText($fallbackFile.FullName)) 'fallback'
   }

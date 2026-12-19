@@ -98,8 +98,9 @@ On successful reads, the ExifTool reader reports these exact recoverable warning
 - `IPTCDigest is not current. XMP may be out of sync`
 - `[minor] Unrecognized MakerNotes`
 - `[Minor] Extracted only 1000 photoshop:DocumentAncestors items. Ignore minor errors to extract all`
+- `[minor] Text/EXIF chunk(s) found after PNG IDAT (may be ignored by some readers)`
 
-Each may include a repetition suffix such as `[x2]`. These warnings do not discard valid dates or modify metadata. Other warnings, explicit errors, unexpected stderr, nonzero exit codes, and incomplete or malformed responses stop the batch before renaming.
+Each may include a repetition suffix such as `[x4]`. These warnings do not discard valid dates or modify metadata. If no eligible metadata date is available, filename fallback still applies. The PNG IDAT warning does not add `.png` to the extensions read for metadata dates. Other warnings, explicit errors, unexpected stderr, nonzero exit codes, and incomplete or malformed responses stop the batch before renaming.
 
 `Malformed APP1 EXIF segment` (also with a repetition suffix) is recoverable only when the record has no usable embedded date under the existing date rules. In that case, the reader reports the warning and normal fallback applies: a winning filename date gets `NAM` when labels are enabled. If a usable embedded date is returned alongside this warning, including in an ExifTool `CopyN` tag, preflight still stops. This avoids trusting or silently discarding a date from a potentially incomplete read. The PNG IEND trailer warning remains fatal.
 

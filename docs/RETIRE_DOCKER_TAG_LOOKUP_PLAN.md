@@ -1,42 +1,40 @@
-# Retire Docker Tag Lookup with a Reusable Handler
+# Docker tag lookup retirement plan
 
-## Summary
+**Status: implemented.** `GET /api/gee/get-tag-name` no longer looks up Docker tags or returns `tagName`. The route stays registered so callers can distinguish a retired endpoint from an unknown route.
 
-Remove the Docker Hub lookup implementation while preserving `GET /api/gee/get-tag-name` as an explicitly retired endpoint. Future retired routes can reuse the same handler.
+## Response
 
-This document is an implementation plan. Creating it does not implement the retirement.
+The handler returns HTTP `410 Gone` with `Cache-Control: no-store` and `Content-Type: application/json; charset=utf-8`. Query parameters don't change the response.
 
-## Implementation
+```json
+{
+  "code": 41001,
+  "message": "This API has been retired.",
+  "data": null
+}
+```
 
-- Add `controllers.RetiredAPI` as a shared terminal route handler.
-- Add `CodeAPIRetired = 41001` to the existing `http_err` constants.
-- Use `http_err.Failure` and the existing `http_err.APIResponse` envelope to return HTTP **410 Gone** with exactly these fields:
+The [shared handler](../internal/api/controllers/retired-controller.go) calls `c.Abort()` to stop subsequent handlers. It uses `http_err.Failure` with `CodeAPIRetired` (`41001`) and the existing `http_err.APIResponse` envelope. It needs neither a database connection nor a Docker Hub request.
 
-  ```json
-  {
-    "code": 41001,
-    "message": "This API has been retired.",
-    "data": null
-  }
-  ```
+## Retire another route
 
-- Set `Cache-Control: no-store`, retaining the recommended default.
-- Map the existing GET route directly to `RetiredAPI`; do not retain a Docker-specific wrapper or `tagName` response.
-- Remove the Docker-tag controller, repository, dedicated models, and obsolete tag-selection test.
-- Keep shared dependencies such as `resty` and `lo`, which remain in use elsewhere.
-- Update README and repository guidance to document the response and how to register future retired routes.
+1. In the [router](../internal/api/router/router.go), map the existing HTTP method and path directly to `controllers.RetiredAPI`. Don't add a route-specific wrapper, a registry, or catch-all middleware.
+2. Remove the unused controller, repository code, models, and behavior-specific tests. Keep shared dependencies: for example, other features still use `resty` and `lo` after the Docker tag lookup removal.
+3. Document the retired route in the [README](../README.md) and [repository guidance](../AGENTS.md). Don't add a compatibility payload.
+4. Extend the [route tests](../internal/api/router/retired_test.go) to cover the exact response and verify that unrelated routes still work.
 
 ## Validation
 
-- Test the exact status, response fields, message, null data, JSON content type, and cache header.
-- Test the actual Docker-tag route without database configuration or outbound HTTP requests.
-- Verify the shared handler works on another test-only route.
-- Preserve existing behavior for unknown routes and unrelated endpoints.
-- Search for stale references to the removed Docker-tag implementation.
-- Run Go 1.25 repository-wide tests, affected-package race tests, build, vet, and `git diff --check`.
+Run the focused regression from the repository root:
+
+```bash
+go test ./internal/api/router -run '^TestRetiredAPIRoutes$'
+```
+
+The test exercises the real route with and without query parameters, rejects outbound HTTP requests, and checks that a second handler on a test-only route never runs. Both `POST /api/gee/get-tag-name` and an unknown API path still return `404`, not `410`.
+
+Before accepting a retirement, search for stale implementation references. Run the repository tests, affected-package race tests, build, vet, and `git diff --check` with Go 1.25.
 
 ## Boundaries
 
-Only explicitly registered retired routes receive this response. Do not add catch-all retirement middleware, a configurable retirement registry, or a compatibility payload.
-
-Do not change dependencies, databases, Docker workflows, or unrelated APIs. Do not publish or deploy as part of this work.
+The Docker tag retirement requires no dependency, database, workflow, or unrelated API changes. Publishing and deployment are separate operations.

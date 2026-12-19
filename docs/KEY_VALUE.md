@@ -1,20 +1,20 @@
-# Key-Value API
+# Key-value API
 
-The key-value store is available under `/api/gee/kv` and exposes only three endpoints:
+Use JSON requests to store strings or update integer counters. The two kinds of values share a key namespace but use different endpoints.
 
-| Method | Endpoint | API key |
-| --- | --- | --- |
-| `POST` | `/api/gee/kv/get` | Required for private entries |
-| `POST` | `/api/gee/kv/set` | Required |
-| `POST` | `/api/gee/kv/increment` | Required |
-
-Supply credentials in `X-API-Key`. Accepted credentials are configured in `Data.KVAPIKeys`. Public entries can be read without credentials. Private entries return `404 key not found` to unauthorized callers so their existence is not disclosed.
+| Endpoint                     | Operation                        | API key              |
+|:-----------------------------|:---------------------------------|:---------------------|
+| `POST /api/gee/kv/get`       | Read a string entry              | Private entries only |
+| `POST /api/gee/kv/set`       | Create or replace a string entry | Required             |
+| `POST /api/gee/kv/increment` | Add to a counter                 | Required             |
 
 ## Requests
 
-Keys are accepted only in JSON request bodies. A valid key matches `^[a-z0-9][a-z0-9._:-]{0,127}$`.
+Send `Content-Type: application/json`. Put the storage key in the JSON body, not the URL or headers. The service trims surrounding whitespace and checks the key against `^[a-z0-9][a-z0-9._:-]{0,127}$`.
 
-Get:
+For authenticated requests, send a credential from `Data.KVAPIKeys` in `X-API-Key`. A missing or empty credential on a write returns HTTP `401`; an invalid one returns `403`. Reads follow the visibility rules below.
+
+### Get an entry
 
 ```json
 {
@@ -22,7 +22,11 @@ Get:
 }
 ```
 
-Set (create or replace):
+A successful read returns HTTP `200`. The `data` object includes `key`, `value`, `content_type`, `visibility`, `created_at`, and `updated_at`.
+
+Public entries allow anonymous reads. Without a valid API key, a private entry returns the same `404` response as a missing key. This endpoint doesn't read counters.
+
+### Create or replace an entry
 
 ```json
 {
@@ -33,9 +37,15 @@ Set (create or replace):
 }
 ```
 
-`content_type` defaults to `text/plain`. `visibility` accepts only `public` or `private` and defaults to `private`.
+This operation replaces the value and metadata together. To keep an entry public, include `"visibility": "public"` on every write.
 
-Increment:
+- `value` is a string. Omitting it stores an empty string.
+- `content_type` defaults to `text/plain` and accepts up to 64 bytes after trimming.
+- `visibility` accepts `public` or `private` and defaults to `private`.
+
+The service trims both metadata fields and applies the defaults to missing or blank fields. The response includes the four entry fields and `created`: HTTP `201` with `true` for a new entry, or HTTP `200` with `false` for a replacement.
+
+### Increment a counter
 
 ```json
 {
@@ -44,11 +54,13 @@ Increment:
 }
 ```
 
-An omitted `delta` defaults to `1`, while an explicit `0` remains zero. Positive and negative deltas are supported. Missing counters are initialized from zero, and updates use atomic database arithmetic. Counters use the dedicated `kv_counters` table; attempting to increment a key already stored as a regular entry returns `409 incompatible value type`.
+The service adds a signed 64-bit integer to the counter atomically in `kv_counters`. An omitted or null `delta` defaults to `1`. Negative values subtract. Use `"delta": 0` to return the current value without increasing it. **This still creates a counter if the key is missing.** New counters start at zero before the first addition.
+
+A successful increment returns HTTP `200`, including the first increment. Trying to increment a string entry or replace a counter with a string returns HTTP `409`.
 
 ## Responses
 
-Every response contains exactly `code`, `message`, and `data`:
+Every KV response contains exactly `code`, `message`, and `data`. For example, adding `1` to a counter at `100` returns:
 
 ```json
 {
@@ -62,7 +74,7 @@ Every response contains exactly `code`, `message`, and `data`:
 }
 ```
 
-Failures use a meaningful HTTP status, a non-zero application code, and normally `data: null`:
+On failure, `data` is null. For example, an unknown key and an unauthorized private read both return HTTP `404`:
 
 ```json
 {
@@ -72,14 +84,16 @@ Failures use a meaningful HTTP status, a non-zero application code, and normally
 }
 ```
 
-| Application code | Meaning | HTTP status |
-| ---: | --- | ---: |
-| `0` | success | `200` or `201` |
-| `40001` | invalid request | `400` |
-| `40002` | invalid key | `400` |
-| `40003` | invalid value | `400` |
-| `40101` | API key required | `401` |
-| `40301` | access denied | `403` |
-| `40401` | key not found | `404` |
-| `40901` | incompatible value type | `409` |
-| `50001` | internal server error | `500` |
+Use the HTTP status and application code to distinguish failures:
+
+| Application code | Message                 | HTTP status    |
+|:-----------------|:------------------------|:---------------|
+| `0`              | success                 | `200` or `201` |
+| `40001`          | invalid request         | `400`          |
+| `40002`          | invalid key             | `400`          |
+| `40003`          | invalid value           | `400`          |
+| `40101`          | API key required        | `401`          |
+| `40301`          | access denied           | `403`          |
+| `40401`          | key not found           | `404`          |
+| `40901`          | incompatible value type | `409`          |
+| `50001`          | internal server error   | `500`          |

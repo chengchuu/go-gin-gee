@@ -1,38 +1,33 @@
 # Dependency maintenance
 
-Use this workflow for dependency updates across the API, shared packages, and standalone commands. All of them share the root Go module.
+Use this checklist for changes to the [root Go module](../go.mod). The API, shared packages, and Go commands under `scripts/go/` and `scripts/init/` use the same dependency graph. For the previous migration, see the [upgrade plan](DEPENDENCY_UPGRADE_PLAN.md) and [recorded results](DEPENDENCY_UPGRADE_STATUS.md).
 
 ## Toolchain policy
 
-The minimum supported Go version is 1.25. The selected minimum-line validation toolchain is Go 1.25.13; CI also checks Go 1.26.8. Disable automatic toolchain switching during validation with `GOTOOLCHAIN=local` so an implicit download cannot conceal a raised minimum requirement.
+The module requires Go 1.25.0. The [Docker builder](../Dockerfile) uses Go 1.25.13. The [Go workflow](../.github/workflows/docker-publish.yml) tests Go 1.25.13 and 1.26.8 with CGO enabled and automatic toolchain switching disabled.
 
-Keep the module declaration, selected toolchain, CI versions, and Docker builder consistent. A dependency that requires Go 1.26 or later needs either a compatible earlier release or explicit approval to raise the minimum. A developer having a newer Go installation does not establish minimum-version compatibility.
+Check both toolchains. Passing on a newer version alone doesn't establish Go 1.25 compatibility. If a dependency requires Go 1.26 or later, choose an earlier compatible release or request approval to raise the minimum. Keep the module, builder, CI, and development instructions in sync.
 
 ## Prepare an upgrade
 
-1. Record the current worktree state and preserve unrelated changes.
-2. Identify the dependency's use across application code, scripts, tests, and generators.
-3. Select an exact stable target version. Read upstream release and migration notes, inspect its Go requirement, and check maintenance and security status.
-4. Classify the update as routine, a coordinated dependency-family update, a migration, or a toolchain change. Review major-version replacements explicitly; a same-module latest query does not discover every successor module.
-5. Capture baseline validation results before editing. Distinguish existing failures from upgrade regressions.
-6. Identify affected contracts and add regression coverage before changing behavior-sensitive dependencies where practical.
-
-Prioritize confirmed vulnerabilities and unsupported components. Do not infer vulnerability status from version age alone.
+1. Record the worktree state and baseline test results. Preserve unrelated changes and distinguish existing failures from regressions.
+2. Find all uses in application code, scripts, tests, and generators. Identify the contracts at risk and add focused tests before upgrading.
+3. Review upstream releases, migration notes, Go requirements, maintenance status, and known vulnerabilities. Check for successor modules separately: a same-module version query can miss a major-version replacement.
+4. Choose an exact stable version. Decide whether to update one module, a related group, the toolchain, or a library that requires migration. Prioritize confirmed vulnerabilities over version age.
 
 ## Implement one coherent group
 
-- Pin selected versions instead of performing a blanket upgrade of the module graph.
-- Adapt only affected APIs and behavior. Do not combine upgrades with unrelated cleanup.
-- Review all `go.mod` and `go.sum` changes, including indirect dependencies selected by the module graph.
-- Preserve API responses, validation, configuration precedence, logging, persistence semantics, and CLI contracts unless a separate behavior change is approved.
-- Update source-owned generators and regenerate artifacts only when required.
-- Record an explicit reason for each deferred update, especially when preserving the Go minimum limits version selection.
+Pin the selected versions and adapt only the affected code. Review the full `go.mod` and `go.sum` diff, including indirect dependencies. Regenerate artifacts from their source only when required.
+
+Preserve API responses, validation, configuration precedence, logging, persistence, and CLI behavior unless a change has separate approval. Record why you deferred any update, especially one that would raise the Go minimum.
 
 ## Validate
 
-Run these checks with the selected toolchains and CGO enabled:
+From the repository root, select each Go toolchain on `PATH` in turn. Run the affected packages' tests, then these checks:
 
 ```bash
+export GOTOOLCHAIN=local CGO_ENABLED=1
+go version
 go test ./...
 go build ./...
 go test -race ./...
@@ -41,29 +36,35 @@ go mod tidy
 git diff --check
 ```
 
-Inspect the module-file diff after tidying. Once the intended module changes are settled, another tidy must leave them unchanged.
+`go mod tidy` can modify the module files. Inspect their diff, then run `go mod tidy -diff` to check that no further changes are needed.
 
-Run a pinned compatible version of `govulncheck` and record its version, toolchain, findings, and triage. A clean scan is evidence about known vulnerabilities, not a guarantee of security.
+Run `govulncheck ./...` with a pinned, compatible scanner. Record the scanner and Go versions, findings, and triage. Distinguish reachable calls from findings in imported packages or required modules.
 
-Also require focused tests for affected packages, non-publishing Docker builds for both configured Linux architectures, and isolated container startup smoke tests. Confirm results rather than assuming a CI configuration proves they passed.
-
-For ORM and driver changes, test SQLite, PostgreSQL, and MySQL with recorded database versions. Check fresh initialization, migration of representative existing schemas, repeated migration, uniqueness, IDs, timestamps, transaction commit and rollback, upserts, zero-value updates, and concurrent writes. SQLite tests alone do not establish the other engines' compatibility.
+Build images for `linux/amd64` and `linux/arm64` without publishing them. Use the [container smoke test](../scripts/bash/test/docker-smoke-test.sh) to check startup and persistence across a restart with disposable storage. Record local results separately from the [native ARM64 workflow](../.github/workflows/arm64-smoke.yml). A workflow definition isn't evidence of a successful run.
 
 ### Database test selection
 
-Database-backed persistence and key-value controller tests default to disposable SQLite files. For server-backed tests, select `GEE_TEST_DB_ENGINE=postgres` or `GEE_TEST_DB_ENGINE=mysql`, set `GEE_TEST_DB_PORT` to the local test server port, and set `GEE_TEST_DB_PASSWORD` to its test-only password. PostgreSQL uses the `postgres` account; MySQL uses `root`. CI provisions PostgreSQL 17.6 and MySQL 8.4.6 for this matrix.
+For ORM or driver changes, run the persistence and controller suites against all three engines. Use only disposable databases, controlled HTTP endpoints, and test credentials. Never point a loopback port at a shared database through a tunnel or port forward.
 
-The fixture connects only to `127.0.0.1`, creates a randomly named `gee_test_...` database per test, and drops only that database during cleanup. It does not read application configuration or accept an existing database name. The test account needs database creation privileges. Use an isolated test server, never a tunnel or port forward to a shared environment.
+The [database fixture](../internal/testutil/database.go) selects an engine through `GEE_TEST_DB_ENGINE`:
 
-Run the server-backed suites with:
+| Value             | Test database                     | Account    |
+|:------------------|:----------------------------------|:-----------|
+| `sqlite` or unset | Temporary file per test           | None       |
+| `mysql`           | Dedicated local MySQL server      | `root`     |
+| `postgres`        | Dedicated local PostgreSQL server | `postgres` |
+
+For either server, set `GEE_TEST_DB_PORT` to its port on `127.0.0.1` and `GEE_TEST_DB_PASSWORD` to its test-only password. The account must be able to create and drop databases. The fixture creates a random `gee_test_...` database per test and drops only that database during cleanup. It doesn't read application configuration or accept a database name. Missing settings or an unreachable server fail the test.
+
+Run once per engine. Disable test caching so each run exercises the selected server:
 
 ```bash
-go test -race -v ./internal/pkg/persistence ./internal/api/controllers
+go test -count=1 -race -v ./internal/pkg/persistence ./internal/api/controllers
 ```
 
-The verbose output records the database engine and runtime version. Selecting a server engine without valid settings or a reachable server fails; it does not skip. The legacy SQLite schema fixture was generated with GORM v1.9.16 and the original models. Server variants translate the legacy dialect types and are representative schemas, not captured production dumps.
+Check the engine and version in the verbose output. CI provisions PostgreSQL 17.6 and MySQL 8.4.6. Validate MySQL 5.5.62 separately when required. SQLite alone doesn't establish server compatibility.
 
-Use disposable databases and controlled HTTP endpoints. Never use live credentials, send real webhooks, or run test migrations on shared databases. Report unavailable engines or infrastructure as blocked validation, not as successful or silently skipped checks.
+Check fresh and repeated migrations, IDs, timestamps, unique indexes, transactions, upserts, zero values, and concurrency. The [GORM v1 schema fixture](../internal/pkg/persistence/legacy_schema_test.go) covers key-value tables only. Server variants adapt the SQLite fixture to each dialect. The [link schema test](../internal/pkg/persistence/link_schema_test.go) covers fresh and repeated migrations, not conversion from an old link schema.
 
 ## Record acceptance evidence
 
@@ -76,16 +77,14 @@ Each upgrade record must include:
 - Pre-existing failures, skipped checks, unresolved blockers, and deferral reasons.
 - Rollback instructions and any separately required publication or deployment approval.
 
-Do not mark an upgrade complete while a required validation gate lacks evidence.
+Report unavailable infrastructure as blocked. Leave the upgrade open until every required check has evidence.
 
 ## Roll back safely
 
 Revert a coherent code-only upgrade as a unit, including its module files, adaptations, and relevant generated artifacts, then rerun validation. Preserve unrelated work.
 
-Before testing schema changes on valuable data, obtain a backup and verify restoration. Reverting an ORM dependency or container image does not undo automatic schema migrations. Database restoration, publishing, and deployment require separate authorization.
+Use disposable fixtures for tests. Before any separately approved schema change on valuable data, back up the database and verify restoration. Reverting an ORM dependency or container image does not undo automatic schema migrations. Database restoration, publishing, and deployment require separate authorization.
 
 ## Review periodically
 
 Review dependencies periodically and triage confirmed security findings promptly. Automation may propose updates after a separate decision, but must not bypass review, validation, or migration approval. Preserve the existing non-publishing pull-request checks and publication controls.
-
-See the [upgrade plan](DEPENDENCY_UPGRADE_PLAN.md) and [implementation status](DEPENDENCY_UPGRADE_STATUS.md) for the current modernization effort and its outstanding validation.

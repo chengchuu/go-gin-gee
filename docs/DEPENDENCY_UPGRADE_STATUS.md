@@ -1,87 +1,105 @@
 # Dependency upgrade status
 
-Implementation of [the approved plan](DEPENDENCY_UPGRADE_PLAN.md) is in progress. This record distinguishes candidate selection from completed, validated upgrades.
+The [planned migration](DEPENDENCY_UPGRADE_PLAN.md) moved the project to Go 1.25 and GORM 2. The recorded local checks passed for the final utility upgrades. **Still unverified in this record:** hosted CI and native ARM64 smoke tests for the final revision. The [remaining stage gates](#remaining-stage-gates) also include a review of deferred dependencies.
+
+This is a historical validation record, not a scan of the current checkout. Use [go.mod](../go.mod) for current versions and the [maintenance guide](DEPENDENCY_MAINTENANCE.md) for new upgrades. For example, the spreadsheet checkpoint below covers `go-excel`; the [current spreadsheet command](../scripts/typescript/README.md#count-url-parameters-in-an-excel-worksheet) uses TypeScript, and the Go module no longer requires `go-excel`.
 
 ## Baseline and environment
 
-- Initial module baseline: Go `1.23`, toolchain `go1.23.5`.
-- Available default toolchain: Go `1.26.8` on macOS amd64.
-- Minimum-version validation toolchain: installed Go `1.25.12`, with `GOTOOLCHAIN=local` to prevent automatic switching.
-- The first baseline test attempt failed because the sandbox could not access the default build cache. Validation was restarted with a temporary writable cache; this is an environment failure, not an application regression.
-- Docker was initially unavailable. Docker Desktop 20.10.14 is now running; live database validation and final-code amd64 container checks passed as recorded below. ARM64 verification remains incomplete after a stalled emulated build.
-- Public module-proxy connectivity initially failed. The configured `goproxy.cn` proxy is reachable with network permission.
-- Baseline `go test ./...`, `go build ./...`, and `go vet ./...` passed on Go 1.25.12. The full test suite required loopback permission for local HTTP fixtures. The focused pre-migration persistence regressions also passed.
-- The baseline race run failed on the same sandbox loopback restriction; affected suites require a permitted rerun. No clean full race result is claimed.
-- Baseline `govulncheck v1.4.0` reported 16 reachable findings across the standard library, `golang.org/x/net`, and `github.com/antchfx/xpath`. Standard-library findings identify Go 1.25.13 as the fix; the toolchain pin must be advanced after verifying that release. The selected x/net target includes the reported fixes; XPath must reach at least v1.3.6. Final scanning remains required.
+The module started at Go `1.23` with toolchain `go1.23.5`. The macOS AMD64 host defaulted to Go `1.26.8`. Baseline validation used Go `1.25.12` with `GOTOOLCHAIN=local`.
+
+- **Tests and build:** `go test ./...`, `go build ./...`, `go vet ./...`, and focused persistence tests passed after switching to a writable temporary cache and allowing loopback HTTP fixtures. The initial cache denial was an environment issue.
+- **Race tests:** The baseline run hit the sandbox's loopback restriction. There was no clean baseline race result. The later passing runs below used the upgraded code.
+- **Security scan:** `govulncheck v1.4.0` reported 16 reachable findings across the standard library, `golang.org/x/net`, and `github.com/antchfx/xpath`. The reported fixes required Go 1.25.13, an updated `x/net`, and XPath v1.3.6 or later.
+- **Infrastructure:** The configured `goproxy.cn` proxy became reachable with network permission. Docker was initially unavailable. Later checks used Docker Desktop 20.10.14.
 
 ## Implementation checkpoint
 
-- The Go minimum is now 1.25.0. Go 1.25.13 was downloaded and verified; the module, Docker builder, minimum-line CI job, and development documentation now use that security patch.
-- CI includes explicit minimum-line and newer-toolchain jobs with automatic switching disabled, plus builds, race tests, vet, module consistency, and whitespace checks. These workflow changes have not run in hosted CI.
-- GORM 2 and all three selected driver modules are installed. Application models, persistence calls, database opening, and test fixtures have been adapted; GORM v1 has been removed by module tidying.
-- Model tags and hook signatures now use the GORM 2 APIs. Startup propagates database opening or migration failures instead of continuing with an unusable database.
-- Focused post-migration persistence and key-value controller tests passed on Go 1.25.12. They caught a short-link visit update without a primary-key condition; it now updates the loaded row, with an additional unrelated-row regression.
-- The complete Go 1.25.13 test suite, repository build, vet, and race suite passed after the GORM migration. The first full run overlapped creation of the shared test fixture and reported an import-discovery failure; the subsequent stable-worktree run passed. Final validation must be repeated after all dependency groups.
-- The SQLite legacy-schema migration test passed. It uses a schema generated from the original GORM v1 models in an isolated temporary module, preserving IDs, stored values, indexes, and uniqueness through repeated migration.
-- Persistence and controller fixtures now select all three engines. Server tests create random databases on loopback and fail instead of skipping when configured infrastructure is unavailable. PostgreSQL 17.6 and MySQL 8.4.6 each passed three consecutive persistence/controller race-suite runs after the counter fix described below. Hosted CI execution remains unverified.
-- Gin v1.12.0 and the selected Swagger modules passed the full Go 1.25.13 suite. Regeneration with swag v1.16.6 left `swagger.json` and `swagger.yaml` unchanged; only generated Go metadata changed. The README generator pin is aligned.
-- Viper v1.21.0 and pflag v1.0.10 passed the full suite. New configuration tests passed before and after upgrading, covering explicit flags, file settings, environment overrides, collections, and missing-file defaults.
-- The scheduler migrated directly to `github.com/go-co-op/gocron/v2 v2.22.0` (Go 1.22). The full suite passed, including a fake-clock regression for the daily 10:00 Shanghai schedule in winter and summer.
-- The six requested networking, crawling, HTTP-client, and shared-helper upgrades are installed; see the validation checkpoint below. The four remaining utility upgrades have also passed their per-stage checks; final validation is recorded separately below.
-- `DEPENDENCY_MAINTENANCE.md` documents the repeatable process; the README links to it and states Go/CGO prerequisites.
+### Toolchain and CI
+
+The module minimum became Go 1.25.0. The module recommends Go 1.25.13, and the Docker builder uses that patch. CI targets Go 1.25.13 and 1.26.8. Both jobs disable automatic toolchain switching and run tests, builds, race tests, vet, module consistency checks, and whitespace checks. Hosted execution was not verified at this checkpoint.
+
+### GORM 2
+
+The migration replaced GORM v1 with GORM 2 and its SQLite, PostgreSQL, and MySQL drivers. Changes covered model tags, hooks, persistence calls, database opening, and test fixtures. Startup now propagates opening and migration errors. Module tidying removed GORM v1.
+
+Focused persistence and KV controller tests on Go 1.25.12 caught a short-link visit update without a primary-key condition. The fix restricts the update to the loaded row, and a regression checks that unrelated rows stay unchanged.
+
+An initial full run overlapped test fixture creation and failed to discover an import. With a stable worktree, the full tests, build, vet, and race suite passed on Go 1.25.13. Repeated migration of an isolated SQLite schema generated from GORM v1 models preserved IDs, values, indexes, and uniqueness. Server-backed results appear under [database validation](#live-database-validation-and-counter-fix).
+
+### HTTP, configuration, and scheduling
+
+Each group passed the full suite on Go 1.25.13:
+
+- **Gin and Swagger:** Gin v1.12.0 and the selected Swagger modules passed. Regeneration with swag v1.16.6 changed only generated Go metadata. `swagger.json` and `swagger.yaml` stayed unchanged, and the README generator pin matched.
+- **Configuration:** Viper v1.21.0 and pflag v1.0.10 passed before-and-after tests for flags, file settings, environment overrides, collections, and missing-file defaults.
+- **Scheduling:** The direct migration to `github.com/go-co-op/gocron/v2 v2.22.0` preserved the daily 10:00 Shanghai schedule in winter and summer under a fake clock.
 
 ## Six-dependency validation checkpoint
 
-The requested versions are installed in `go.mod` and `go.sum`:
+The networking, crawling, HTTP client, and shared helper group selected these versions:
 
-| Module | Version |
-| --- | --- |
-| `golang.org/x/net` | `v0.58.0` |
-| `github.com/antchfx/xpath` | `v1.3.8` |
+| Module                         | Version   |
+|:-------------------------------|:----------|
+| `golang.org/x/net`             | `v0.58.0` |
+| `github.com/antchfx/xpath`     | `v1.3.8`  |
 | `github.com/go-resty/resty/v2` | `v2.17.2` |
-| `github.com/gocolly/colly/v2` | `v2.3.0` |
-| `github.com/chengchuu/gurl` | `v1.2.0` |
-| `github.com/chengchuu/asiatz` | `v1.2.0` |
+| `github.com/gocolly/colly/v2`  | `v2.3.0`  |
+| `github.com/chengchuu/gurl`    | `v1.2.0`  |
+| `github.com/chengchuu/asiatz`  | `v1.2.0`  |
 
-The module retains Go 1.25 minimum support. Related transitive updates include Colly's parsing dependencies and the required `golang.org/x/*` modules; unrelated direct dependencies were not upgraded in this group.
+The module retained Go 1.25 minimum support. Related transitive updates include Colly's parsing dependencies and the required `golang.org/x/*` modules; unrelated direct dependencies were not upgraded in this group.
 
 The full test suite, full race suite, repository build, vet, `go mod tidy -diff`, and `git diff --check` passed on Go 1.25.13. The Windows amd64 link-checker cross-build passed; this is compile coverage, not Windows runtime validation. Added regressions cover local crawling, duplicate-link handling, missing pages, excluded links, and short-link hash compatibility. Existing redirect, webhook, and Shanghai scheduling tests also passed.
 
-The initial post-upgrade `govulncheck v1.4.0` run reported one reachable finding: `GO-2026-5676` in `github.com/quic-go/quic-go v0.59.0`. The subsequent review upgraded this indirect dependency to the fixed `v0.59.1`. Rescanning on Go 1.25.13 reports zero reachable vulnerabilities, with one finding in imported packages and five in required modules without identified calls to the vulnerable symbols. This result does not establish that the entire dependency graph is vulnerability-free.
+The initial post-upgrade `govulncheck v1.4.0` run reported one reachable finding: `GO-2026-5676` in `github.com/quic-go/quic-go v0.59.0`. The subsequent review upgraded this indirect dependency to the fixed `v0.59.1`. The follow-up scan on Go 1.25.13 reported zero reachable vulnerabilities, with one finding in imported packages and five in required modules without identified calls to the vulnerable symbols. This result does not establish that the entire dependency graph is vulnerability-free.
 
 ## Candidate inventory
 
-These exact candidates were resolved through Go module metadata. Listed Go requirements are module declarations, not proof that the complete selected graph builds. Upstream change review, transitive graph review, and validation are required before accepting each group.
+The inventory used Go module metadata at selection time. The Go column shows each target module's declared requirement, not the minimum for the full graph. See the validation checkpoints for tested combinations.
 
-- ORM migration: replace `github.com/jinzhu/gorm v1.9.16` with `gorm.io/gorm v1.31.2` (Go 1.18), `gorm.io/driver/sqlite v1.6.0` (Go 1.20), `gorm.io/driver/mysql v1.6.0` (Go 1.18), and `gorm.io/driver/postgres v1.6.3` (Go 1.25.0). Affects database setup, models, persistence, and database-backed tests.
-- HTTP framework: `github.com/gin-gonic/gin v1.8.1` to `v1.12.0` (Go 1.25.0). Affects the API, middleware, handlers, binding, and HTTP tests.
-- Swagger family: `github.com/swaggo/files` from `v0.0.0-20220728132757-551d4a08d97a` to `v1.0.1` (Go 1.16); `github.com/swaggo/gin-swagger v1.5.3` to `v1.6.1` (Go 1.23.0); `github.com/swaggo/swag v1.8.1` to `v1.16.6` (Go 1.18). Review generated documentation compatibility together.
-- Configuration: `github.com/spf13/viper v1.13.0` to `v1.21.0` (Go 1.23.0), and `github.com/spf13/pflag v1.0.5` to `v1.0.10` (Go 1.12). Preserve flags, environment handling, defaults, and config-file precedence.
-- Scheduling: replace `github.com/go-co-op/gocron v1.17.0` directly with stable `github.com/go-co-op/gocron/v2 v2.22.0` (Go 1.22). Preserve scheduling time and background operation; do not retain the superseded v1 API.
-- HTTP client: `github.com/go-resty/resty/v2 v2.7.0` to `v2.17.2` (Go 1.23.0). Preserve redirect and webhook behavior. Defer `resty.dev/v3`: its current latest version is `v3.0.0-rc.4`, not a stable release.
-- Crawling: `github.com/gocolly/colly/v2 v2.1.0` to `v2.3.0` (Go 1.24.0). Validate affected standalone commands.
-- Shell utilities: `github.com/bitfield/script v0.20.2` to `v0.25.1` (Go 1.25.0). Review pre-v1 changes and command side effects.
-- Shared helpers: `github.com/samber/lo v1.33.0` to `v1.53.0` (Go 1.18).
-- Timezone helper: `github.com/chengchuu/asiatz v1.1.4` to `v1.2.0` (Go 1.19).
-- URL helper: `github.com/chengchuu/gurl v1.1.2` to `v1.2.0` (Go 1.19). Preserve short-link hash and URL behavior.
-- Spreadsheet utility: `github.com/szyhf/go-excel v1.5.3` to `v1.6.1` (Go 1.24).
-- Short-key conversion: `github.com/takuoki/clmconv v1.1.0` to `v1.2.0` (Go 1.24). Preserve existing ID-to-key mappings.
-- Parsing: retain `github.com/tdewolff/parse/v2 v2.8.16` provisionally; the same-module update query returned no newer version. Review maintenance and security findings before final acceptance.
-- Networking: `golang.org/x/net v0.34.0` to candidate `v0.58.0` (Go 1.25.0). Defer `v0.59.0`, which requires Go 1.26.0.
-- System support: `golang.org/x/sys v0.29.0` to candidate `v0.47.0` (Go 1.25.0). Defer `v0.48.0`, which requires Go 1.26.0.
+| Module                          | Previous                             | Target    | Go     |
+|:--------------------------------|:-------------------------------------|:----------|:-------|
+| `gorm.io/gorm`                  | `github.com/jinzhu/gorm v1.9.16`     | `v1.31.2` | 1.18   |
+| `gorm.io/driver/sqlite`         | New driver module                    | `v1.6.0`  | 1.20   |
+| `gorm.io/driver/mysql`          | New driver module                    | `v1.6.0`  | 1.18   |
+| `gorm.io/driver/postgres`       | New driver module                    | `v1.6.3`  | 1.25.0 |
+| `github.com/gin-gonic/gin`      | `v1.8.1`                             | `v1.12.0` | 1.25.0 |
+| `github.com/swaggo/files`       | `v0.0.0-20220728132757-551d4a08d97a` | `v1.0.1`  | 1.16   |
+| `github.com/swaggo/gin-swagger` | `v1.5.3`                             | `v1.6.1`  | 1.23.0 |
+| `github.com/swaggo/swag`        | `v1.8.1`                             | `v1.16.6` | 1.18   |
+| `github.com/spf13/viper`        | `v1.13.0`                            | `v1.21.0` | 1.23.0 |
+| `github.com/spf13/pflag`        | `v1.0.5`                             | `v1.0.10` | 1.12   |
+| `github.com/go-co-op/gocron/v2` | `github.com/go-co-op/gocron v1.17.0` | `v2.22.0` | 1.22   |
+| `github.com/go-resty/resty/v2`  | `v2.7.0`                             | `v2.17.2` | 1.23.0 |
+| `github.com/gocolly/colly/v2`   | `v2.1.0`                             | `v2.3.0`  | 1.24.0 |
+| `github.com/bitfield/script`    | `v0.20.2`                            | `v0.25.1` | 1.25.0 |
+| `github.com/samber/lo`          | `v1.33.0`                            | `v1.53.0` | 1.18   |
+| `github.com/chengchuu/asiatz`   | `v1.1.4`                             | `v1.2.0`  | 1.19   |
+| `github.com/chengchuu/gurl`     | `v1.1.2`                             | `v1.2.0`  | 1.19   |
+| `github.com/szyhf/go-excel`     | `v1.5.3`                             | `v1.6.1`  | 1.24   |
+| `github.com/takuoki/clmconv`    | `v1.1.0`                             | `v1.2.0`  | 1.24   |
+| `golang.org/x/net`              | `v0.34.0`                            | `v0.58.0` | 1.25.0 |
+| `golang.org/x/sys`              | `v0.29.0`                            | `v0.47.0` | 1.25.0 |
 
-Relevant indirect dependencies must be reassessed after each group, especially database drivers, validators, serialization libraries, `golang.org/x/crypto`, and `golang.org/x/text`. Do not upgrade the entire transitive graph indiscriminately.
+### Deferrals at selection time
+
+- `resty.dev/v3`: The available `v3.0.0-rc.4` was a release candidate. The upgrade stayed on stable Resty v2.
+- `golang.org/x/net v0.59.0` and `golang.org/x/sys v0.48.0`: Both required Go 1.26.0.
+- `github.com/tdewolff/parse/v2`: The same-module query found no newer release than `v2.8.16`. Retention was provisional pending maintenance and security review.
+
+Reassess indirect dependencies after each group, especially database drivers, validators, serialization libraries, `golang.org/x/crypto`, and `golang.org/x/text`.
 
 ## Regression coverage added before migration
 
-`internal/pkg/persistence/database_regression_test.go` adds disposable SQLite coverage for:
+[Persistence regressions](../internal/pkg/persistence/database_regression_test.go) added disposable SQLite coverage for:
 
 - Generated IDs and timestamps.
 - Repeated migrations preserving rows and unique keys.
 - Transaction rollback and empty-value updates.
 - Short-link deduplication, stored keys, visits, one-time expiration, and special-link precedence.
 
-These tests passed against GORM v1 before migration and GORM 2 after adaptation. The GORM 2 suites also passed on PostgreSQL 17.6 and MySQL 8.4.6, including the representative legacy-schema fixtures described above. Existing controller tests cover additional key-value concurrency and API behavior.
+These tests passed against GORM v1 before migration and GORM 2 after adaptation. The GORM 2 suites also passed on PostgreSQL 17.6 and MySQL 8.4.6, including the representative legacy-schema fixtures for the key-value tables. Existing controller tests cover additional key-value concurrency and API behavior.
 
 ## Live database validation and counter fix
 
@@ -91,54 +109,22 @@ Counter increments now use a single database upsert with atomic arithmetic, reta
 
 After the fix, three consecutive race-enabled persistence/controller suite runs passed on each of MySQL 8.4.6 and PostgreSQL 17.6. The full SQLite-default normal and race suites, repository build, vet, module consistency, and whitespace checks passed on Go 1.25.13. Both disposable server containers and their temporary storage were removed after validation; no shared database was used.
 
-The final-source Linux amd64 image built successfully as `gee-validation:amd64` (image ID `510c66438f8d`). Its isolated smoke checks passed: API health, Swagger HTTP 200, SQLite-backed short-link creation, and successful lookup after a container restart. Access-log lines increased from 3 to 5 across the restart rather than being truncated. The test container and its disposable database/log data were removed.
+The Linux AMD64 image at this checkpoint built successfully as `gee-validation:amd64` (image ID `510c66438f8d`). Its isolated smoke checks passed: API health, Swagger HTTP 200, SQLite-backed short-link creation, and successful lookup after a container restart. Access-log lines increased from 3 to 5 across the restart rather than being truncated. The test container and its disposable database/log data were removed.
 
-The ARM64 build downloaded its dependencies and prepared runtime assets, but the emulated API compilation produced no further output for more than four hours. The build was canceled; no final ARM64 image or runtime smoke result exists. The cause is unconfirmed, so this is not evidence of an application compilation error. Further VM-wide process inspection was blocked by approval review because it would expose a broader process surface. Retry on a native ARM64 builder or after updating the emulation environment; neither requires weakening application tests. No image was published, and no validation containers remain.
+The emulated ARM64 build stalled during API compilation after downloading dependencies and preparing runtime assets. It was canceled after more than four hours without progress. Broader VM process inspection wasn't authorized, so the cause remains unknown. This run produced neither an ARM64 image nor a smoke-test result. It didn't establish a compilation failure. No image was published.
 
 ## Four utility upgrade checkpoint
 
-The four utility upgrades were applied independently with Go 1.25.13 and
-`GOTOOLCHAIN=local`. Exact upstream module sources were downloaded and reviewed
-before selection. No publication, deployment, or shared-database access is part
-of this work.
+Each stage used Go 1.25.13 with `GOTOOLCHAIN=local`. The exact upstream sources were reviewed before selection. Focused tests passed before and after each upgrade. All four stages passed the full tests, race tests, build, vet, module consistency, and whitespace checks. None required application code, public API, CLI, or schema changes.
 
-- Stage 1: `github.com/samber/lo v1.33.0` to `v1.53.0` passed baseline and
-  post-upgrade regressions for tag selection, ordered file exclusion, and health
-  report content. Full tests, race tests, builds, vet, `go mod tidy -diff`, and
-  whitespace checks passed. Upstream retains the used selection and iteration
-  semantics; its internal constraints replace the now-unused `golang.org/x/exp`
-  requirement. No application code adaptation was needed.
-- Stage 2: `github.com/takuoki/clmconv v1.1.0` to `v1.2.0` passed golden
-  one-based lowercase mappings around `z`, `zz`, and `zzz` on both versions.
-  Upstream rewrites the conversion algorithm; the tested mappings and existing
-  short-link persistence tests remain unchanged. Full tests, race tests, builds,
-  vet, module consistency, and whitespace checks passed. No transitive changes
-  or application adaptations were needed.
-- Stage 3: `github.com/szyhf/go-excel v1.5.3` to `v1.6.1` passed generated,
-  temporary workbook fixtures on both versions. Tests cover headers, URL values,
-  omitted cells, aggregate output, missing sheets/files, and invalid archives.
-  Full tests, race tests, builds, vet, module consistency, and whitespace checks
-  passed. Upstream adds reader capabilities and absolute worksheet relationship
-  handling; the exercised existing behavior is preserved. No transitive changes
-  or application adaptations were needed.
-- Stage 4: `github.com/bitfield/script v0.20.2` to `v0.25.1` passed baseline and
-  upgraded tests for file selection, Markdown conversion, replacement and append
-  output, and repository discovery with a stub Git executable. No real Git pull
-  runs in these tests. Full tests, race tests, builds, vet, module consistency,
-  and whitespace checks passed. Required graph changes replace
-  `bitbucket.org/creachadair/shell` with `mvdan.cc/sh/v3 v3.7.0` and update
-  `gojq` to `v0.12.13` and `timefmt-go` to `v0.1.5`. No application adaptation
-  was needed. The module declares Go 1.25.0.
-  The script module's development toolchain directive does not change this
-  project's toolchain pin; all stage checks passed on Go 1.25.13.
+1. **`github.com/samber/lo v1.33.0` → `v1.53.0`.** Tests confirmed that Docker tag selection, file exclusion order, and health report content stayed the same. The library's internal constraints removed the need for `golang.org/x/exp`. The [Docker tag lookup](RETIRE_DOCKER_TAG_LOOKUP_PLAN.md) was retired separately.
+2. **`github.com/takuoki/clmconv v1.1.0` → `v1.2.0`.** Despite an upstream algorithm rewrite, one-based lowercase mappings around `z`, `zz`, and `zzz` and short-link persistence tests passed unchanged. No transitive changes were needed.
+3. **`github.com/szyhf/go-excel v1.5.3` → `v1.6.1`.** Temporary workbook fixtures covered headers, URL values, omitted cells, aggregate output, missing sheets and files, and invalid archives. New reader capabilities and absolute worksheet relationship handling preserved the tested behavior. No transitive changes were needed.
+4. **`github.com/bitfield/script v0.20.2` → `v0.25.1`.** Tests covered file selection, Markdown conversion, replacement, append output, and repository discovery. A stub Git executable prevented real pulls. The graph replaced `bitbucket.org/creachadair/shell` with `mvdan.cc/sh/v3 v3.7.0` and updated `gojq` to `v0.12.13` and `timefmt-go` to `v0.1.5`. The module's development toolchain directive didn't change the project's pin.
 
-No public API, CLI, or schema changes were needed. The affected utility commands
-cross-built successfully for Windows amd64 with CGO disabled. The batch Git test
-covers the Unix branch; native Windows PowerShell execution is not verified.
-The status record separates completed stage checks from the final database, security, and
-container validation. To roll back a stage, restore that dependency's previous
-version, tidy the module graph, and rerun the same checks; no schema rollback is
-required for these four upgrades.
+The affected commands cross-built for Windows AMD64 with CGO disabled. The Git test exercised the Unix branch, not native Windows PowerShell. To roll back one of these stages, restore its previous dependency version and associated graph changes, tidy the module, and rerun the same checks. These stages require no schema rollback.
+
+### Final validation for the four upgrades
 
 Final race-enabled persistence/controller suites passed with uncached runs on
 SQLite, MySQL 5.5.62, MySQL 8.4.6, and PostgreSQL 17.6. Server fixtures used
@@ -154,12 +140,11 @@ The final AMD64 image built as `gee-four-upgrades:amd64` (image ID
 `b975b9404e98`). Its no-network smoke test passed health, Swagger, SQLite-backed
 short-link persistence across restart, and append-safe access logging. The smoke
 container and its disposable storage were removed. The local image was retained;
-no image was published. Native ARM64 CI has not been executed for this working
-tree; its existing non-publishing workflow remains the ARM64 validation path.
+no image was published. Native ARM64 CI was not verified for that revision.
 
 ## Remaining stage gates
 
-1. Execute the native ARM64 workflow and verify hosted CI results for the final revision.
-2. Audit the original broader plan's remaining dependency deferrals and completion criteria separately; this checkpoint covers only the four approved utility upgrades.
+1. Check the [hosted Go and database jobs](../.github/workflows/docker-publish.yml) and [native ARM64 smoke test](../.github/workflows/arm64-smoke.yml) for the exact revision under review. Record the results separately from the AMD64 run.
+2. Revisit the [deferred dependencies](#deferrals-at-selection-time) and audit the broader plan's [completion criteria](DEPENDENCY_UPGRADE_PLAN.md#completion-criteria). The final checkpoint covered only the four utility upgrades.
 
-No publishing, deployment, or shared-database migration has been performed.
+The recorded work did not publish images, deploy the service, or migrate a shared database.

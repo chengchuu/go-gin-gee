@@ -1,95 +1,62 @@
 # Scoped deployed-site link checker plan
 
-## Summary
+**Status: implemented.** The [link checker](../scripts/go/check-web-links/README.md) checks one deployed project per run. It follows static references within the project's origin and path. It doesn't replace [the warning crawler](../scripts/go/crawl-web-naruto/main.go).
 
-Create a standalone Go command under `scripts/go/check-web-links/` that starts from one deployed project root, recursively discovers referenced pages and assets, and validates only URLs within the same origin and path boundary.
+The original plan called for sorted console output only. The implementation streams checked URLs and can also write a sorted report. Fragment checks are optional.
 
-Example:
+## Command interface
+
+Run from the repository root:
 
 ```bash
 go run ./scripts/go/check-web-links -url="https://chengchuu.github.io/mazey/"
 ```
 
-Keep the existing `scripts/go/crawl-web-naruto/` command unchanged.
+The required `-url` must be an absolute HTTP or HTTPS URL without embedded credentials. The checker normalizes the root path to end in `/` and matches whole path segments. For example, `/mazey/` includes `/mazey/api/` but excludes `/mazey-other/`.
 
-## Command interface
+The defaults are `-timeout=15s` per request, `-concurrency=8` simultaneous requests, and `-maxURLs=10000` distinct in-scope URLs. All three limits must be positive. Discovering another distinct URL beyond the cap marks coverage incomplete.
 
-- Require `-url` with an absolute HTTP or HTTPS project-root URL.
-- Support `-timeout=15s` as the timeout for each request.
-- Support `-concurrency=8` as the maximum number of simultaneous requests.
-- Support `-maxURLs=10000` as the maximum number of in-scope URLs.
-- Normalize the project-root path with a trailing slash.
-- Match paths by segment. For example, `/mazey/` includes `/mazey/api/` but excludes `/mazey-other/`.
-- Exit with status `0` when every discovered in-scope URL and fragment passes.
-- Exit with status `1` when the check finds a broken URL or fragment, or when the check is incomplete.
-- Exit with status `2` when command arguments are invalid.
+The compiled command returns these exit statuses:
+
+- `0`: All enabled checks passed and coverage is complete.
+- `1`: A check failed, coverage is incomplete, or the report could not be written.
+- `2`: Invalid arguments.
+
+`go run` can return a different shell status. Use the compiled command if automation needs to distinguish invalid arguments from check failures.
 
 ## Discovery and validation
 
-- Send GET requests and accept HTTP `2xx` responses.
-- Follow redirects only while every hop remains within the configured origin and path.
-- Report redirects that leave the configured scope as failures.
-- Parse HTML references for:
-  - Page links.
-  - Stylesheets and scripts.
-  - Images and `srcset` candidates.
-  - Media sources and posters.
-  - Icons, manifests, and sitemaps.
-  - Iframes and embedded resources.
-  - Metadata images.
-  - Inline `<style>` elements and `style` attributes.
-- Respect the HTML `<base href>` element when resolving relative references.
-- Parse CSS `url(...)` and `@import` references with `github.com/tdewolff/parse/v2`. Add this module as a direct dependency.
-- Parse standardized URL-bearing web-manifest fields, including icons, screenshots, shortcuts, and `start_url`.
-- Parse sitemap indexes and URL sets through their `<loc>` elements.
-- Fetch JavaScript files, but do not scan JavaScript source for imports, fetch calls, or dynamically generated URLs.
-- Remove fragments when deduplicating network requests.
-- Validate same-project HTML fragments against target `id` attributes and legacy named anchors.
-- Preserve query strings when checking URLs.
-- Skip external HTTP or HTTPS URLs without requesting them.
-- Skip non-fetchable schemes such as `mailto:`, `tel:`, `javascript:`, `data:`, and `blob:`.
-- Deduplicate normalized URLs and retain the first referring URL for diagnostics.
-- Stop adding URLs when the check reaches `-maxURLs`, report incomplete coverage, and exit with status `1`.
-- Do not retry failed requests in the first version.
+1. Skip external origins, paths outside the root, and non-fetchable schemes such as `mailto:`, `tel:`, `javascript:`, `data:`, and `blob:`.
+2. Deduplicate in-scope URLs, preserving query strings but ignoring fragments. Keep the first referrer for diagnostics. Fetch each URL with HTTP GET. A redirect that leaves scope is a **failure**, not a skipped link.
+3. Accept final HTTP `2xx` responses. Resolve relative references against the final response URL, taking the first HTML `<base href>` into account. The checker doesn't retry failed checks.
+4. With `-checkFragments`, validate discovered HTML fragments against `id` attributes and legacy named anchors after the crawl. Ignore fragments on non-HTML resources, including CSS and JavaScript.
+
+The [parsers](../scripts/go/check-web-links/parsers.go) discover references in:
+
+- **HTML:** Page links, stylesheets, scripts, images, `srcset`, media sources, posters, icons, manifests, sitemaps, iframes, embedded resources, and image metadata.
+- **CSS:** `url(...)` and `@import` in stylesheets, `<style>` elements, and `style` attributes, using `github.com/tdewolff/parse/v2`.
+- **Web manifests:** `start_url`, icons, screenshots, shortcut URLs, and shortcut icons.
+- **Sitemaps:** `<loc>` entries in sitemap indexes and URL sets. Generic XML isn't a sitemap.
+
+The checker fetches JavaScript files but doesn't execute them or scan them for imports, `fetch` calls, or dynamically generated URLs.
 
 ## Reporting and documentation
 
-- Print deterministic, sorted sections for checked, failed, and skipped URLs.
-- Include the HTTP status or network or parser error for each failure.
-- Include the first referring URL for each failure.
-- End with counts for checked, passed, failed, skipped, and discovered URLs.
-- Add `scripts/go/check-web-links/README.md` with:
-  - Commands for the Mazey and gurl deployment examples.
-  - Scope and path-matching behavior.
-  - Flag defaults and exit statuses.
-  - Static-discovery limitations.
+- **Console:** `Checked URLs:` lists requests as they finish, so order can vary. Sorted failures appear only when present. Use `-showSkipped` to include individual skipped URLs. Resource counts and the checked, passed, failed, skipped, and discovered totals appear at the end.
+- **File:** Set `-reportPath` to write a UTF-8 report after the crawl. The parent directory must exist. The checker groups checked URLs by resource type, sorts groups and URLs alphabetically, and replaces the file atomically. It creates no report by default.
+- **Filtering:** `-reportTypes` requires `-reportPath` and filters only checked-URL groups in the file. It doesn't change the crawl, console, failures, counts, or exit status. `-showSkipped` controls skipped details in both outputs.
+
+See the [CLI reference](../scripts/go/check-web-links/README.md#flags) for supported resource types. Failure details include the referring URL and the reason, such as an HTTP status, network error, or parser error.
 
 ## Implementation structure
 
-- Keep `main.go` thin and call a testable `run` function that accepts arguments, standard output, and standard error, then returns an exit status.
-- Use `net/http` for requests and redirect control.
-- Use structured HTML, JSON, XML, and CSS parsers instead of regular expressions for document discovery.
-- Use an in-memory work queue and a concurrency-safe set for discovered and checked URLs.
-- Base relative references on the final in-scope response URL after redirects.
-- Collect results during the crawl and sort them before rendering the console report.
+[main.go](../scripts/go/check-web-links/main.go) delegates to `run`, which accepts arguments and output streams and returns an exit status. The [crawler](../scripts/go/check-web-links/checker.go) uses `net/http`, an in-memory queue, and synchronized URL sets. The [report writer](../scripts/go/check-web-links/report.go) renders the final snapshot separately from the live stream.
 
 ## Test plan
 
-Use `httptest.Server` fixtures to cover:
+Use [local HTTP fixtures](../scripts/go/check-web-links/checker_test.go) to verify discovery, URL normalization, query handling, deduplication, redirects, and scope boundaries. Cover malformed input, non-`2xx` responses, timeouts, network failures, the URL limit, and fragment checks both on and off.
 
-- HTML navigation and every supported asset attribute.
-- Relative, root-relative, and `<base href>` URL resolution.
-- Nested CSS references and `@import` rules.
-- Web manifests, sitemap indexes, and URL sets.
-- Duplicate URLs, query strings, and fragment deduplication.
-- Same-path crawling and exclusion of external origins and sibling project paths.
-- Valid and missing HTML fragments.
-- HTTP `2xx`, `4xx`, and `5xx` responses.
-- Request timeouts and network failures.
-- In-scope redirects and scope-escaping redirects.
-- Malformed manifests, sitemaps, and CSS.
-- Maximum-URL failure behavior.
-- Deterministic reporting and command exit statuses.
+Verify live console output separately from sorted report content. Test filtering, skipped sections, exit statuses, atomic replacement, and cleanup after write failures.
 
 Run these validation commands:
 
@@ -100,17 +67,9 @@ go vet ./scripts/go/check-web-links
 git diff --check
 ```
 
-When network access is available, smoke-test the completed command against both example deployments:
+Optional: These smoke tests send real requests. Run them only with permission to crawl both deployments:
 
 ```bash
 go run ./scripts/go/check-web-links -url="https://chengchuu.github.io/mazey/"
 go run ./scripts/go/check-web-links -url="https://chengchuu.github.io/gurl/"
 ```
-
-## Assumptions
-
-- One command invocation checks one deployed project.
-- The checker validates statically discoverable resources.
-- Runtime requests created by JavaScript are outside the first version.
-- External links are reported as skipped and are never requested.
-- The first version produces console output only.

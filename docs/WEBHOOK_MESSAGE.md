@@ -1,26 +1,10 @@
-**Frontend Guide: Send Discord Message API**
+# Send a Discord webhook message
 
-Use this endpoint to send a message to the configured Discord webhook:
+`POST /api/gee/webhook-message` sends a message to the Discord webhook configured on the Gee server. Call it from a trusted backend, server action, or private operations tool. **Never put the API key in browser code.** Anyone who can inspect the client can reuse the key.
 
-```http
-POST /api/gee/webhook-message
-```
+## Configure the server
 
-**Important Security Rule**
-
-Do not call this endpoint directly from public browser code with the API key.
-
-The `X-Webhook-API-Key` is secret. If it is placed in frontend JavaScript, users can inspect it and reuse it. Call this API only from trusted server-side code, such as:
-
-- backend service
-- Next.js API route / server action
-- internal admin server
-- CI/CD script
-- private operations tool
-
-**Required Config**
-
-Backend must have:
+Merge these fields into `Data` in the server's JSON configuration (default: `data/config.json`). Replace the example credentials before use.
 
 ```json
 {
@@ -35,18 +19,20 @@ Backend must have:
 }
 ```
 
-If `EnableWebhookAPI` is not `"on"`, the endpoint returns `404`.
+- `EnableWebhookAPI` defaults to `"off"`. Only `"on"` enables this route.
+- `WebhookAPIKeys` lists the nonempty keys accepted from callers. It is separate from `KVAPIKeys` and `CommonAPIKeys`.
+- `WebhookID` and `WebhookToken` identify the Discord destination. Keep both on the Gee server. Callers need only a webhook API key.
 
-**Request**
+## Request
 
-Headers:
+Send these headers, replacing the example key with one from `Data.WebhookAPIKeys`:
 
 ```http
 Content-Type: application/json
 X-Webhook-API-Key: gee_webhook_12345
 ```
 
-Body:
+Provide a JSON string in `content`. The service trims surrounding whitespace and rejects empty or whitespace-only messages.
 
 ```json
 {
@@ -54,9 +40,11 @@ Body:
 }
 ```
 
-`content` is required and cannot be empty.
+## Responses
 
-**Success Response**
+### HTTP 200
+
+After Discord returns a `2xx` status, the service echoes the trimmed message, not a Discord message ID:
 
 ```json
 {
@@ -68,25 +56,48 @@ Body:
 }
 ```
 
-**Error Responses**
+### Errors
 
-| Status | Meaning |
-|---:|---|
-| `400` | Invalid JSON body or empty `content` |
-| `401` | Missing or invalid `X-Webhook-API-Key` |
-| `404` | Webhook API is disabled |
-| `502` | Failed to send message to Discord |
-| `503` | Discord webhook credentials are not configured |
+This endpoint returns only `code` and `message` on failure. The code equals the HTTP status. For example:
 
-**Server-Side Fetch Example**
+```json
+{
+  "code": 401,
+  "message": "invalid webhook api key"
+}
+```
+
+The service checks whether the route is enabled and validates the API key before reading the body.
+
+| HTTP status | Message                             | What to check                                              |
+|:------------|:------------------------------------|:-----------------------------------------------------------|
+| `404`       | `webhook api is disabled`           | Set `Data.EnableWebhookAPI` to `"on"` to enable the route. |
+| `401`       | `invalid webhook api key`           | Check `X-Webhook-API-Key` against `Data.WebhookAPIKeys`.   |
+| `400`       | `invalid json body`                 | Send a JSON object with a string for `content`.            |
+| `400`       | `content is required`               | Include at least one non-whitespace character.             |
+| `503`       | `discord webhook is not configured` | Check the server's webhook ID and token.                   |
+| `502`       | `unable to send discord message`    | Check the connection to Discord and the webhook response.  |
+
+## Server-side examples
+
+Replace `BASE_URL` in both examples with the service URL, including the scheme and no trailing slash. A successful request **posts a real message**. Use a test webhook when validating the setup.
+
+### TypeScript
+
+Set `GEE_WEBHOOK_API_KEY` in the calling server's environment. This variable is for the example client, not the Gee server configuration.
 
 ```ts
 export async function sendDiscordMessage(content: string) {
+  const apiKey = process.env.GEE_WEBHOOK_API_KEY;
+  if (!apiKey) {
+    throw new Error("GEE_WEBHOOK_API_KEY is required");
+  }
+
   const res = await fetch("BASE_URL/api/gee/webhook-message", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Webhook-API-Key": process.env.GEE_WEBHOOK_API_KEY!,
+      "X-Webhook-API-Key": apiKey,
     },
     body: JSON.stringify({ content }),
   });
@@ -101,11 +112,13 @@ export async function sendDiscordMessage(content: string) {
 }
 ```
 
-**curl Test**
+### curl
+
+Set the same variable in your shell before running this command:
 
 ```bash
 curl -i -X POST "BASE_URL/api/gee/webhook-message" \
   -H "Content-Type: application/json" \
-  -H "X-Webhook-API-Key: gee_webhook_12345" \
+  -H "X-Webhook-API-Key: ${GEE_WEBHOOK_API_KEY:?Set GEE_WEBHOOK_API_KEY}" \
   -d '{"content":"Hello from API"}'
 ```

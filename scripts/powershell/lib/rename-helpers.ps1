@@ -6,12 +6,9 @@ function Test-RenameDestinationExists([string]$Path) {
 }
 
 function Move-FileExclusively([string]$Source, [string]$Destination) {
-  if ([IO.Path]::DirectorySeparatorChar -eq '\') {
-    [IO.File]::Move($Source, $Destination)
-    return
-  }
-  if (!$IsMacOS -and !$IsLinux) { throw 'Exclusive renames require Windows, macOS, or Linux.' }
-  # .NET's Unix File.Move can call overwriting rename after a separate existence check.
+  $windows = [IO.Path]::DirectorySeparatorChar -eq '\'
+  if (!$windows -and !$IsMacOS -and !$IsLinux) { throw 'Exclusive renames require Windows, macOS, or Linux.' }
+  # Use a same-volume, no-replacement operation for either a file or a directory.
   if (!('GeeScripts.ExclusiveRename' -as [type])) {
     Add-Type -TypeDefinition @'
 using System.ComponentModel;
@@ -23,6 +20,9 @@ namespace GeeScripts {
         private const uint MacRenameExclusive = 4;
         private const uint LinuxRenameNoReplace = 1;
 
+        [DllImport("kernel32.dll", EntryPoint = "MoveFileExW", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+        private static extern bool MoveWindows(string source, string destination, uint flags);
+
         [DllImport("libSystem.B.dylib", EntryPoint = "renamex_np", SetLastError = true)]
         private static extern int RenameMac(string source, string destination, uint flags);
 
@@ -30,7 +30,12 @@ namespace GeeScripts {
         private static extern int RenameLinux(int sourceDirectory, string source,
             int destinationDirectory, string destination, uint flags);
 
-        public static void Move(string source, string destination, bool macOS) {
+        public static void Move(string source, string destination, bool windows, bool macOS) {
+            if (windows) {
+                if (!MoveWindows(source, destination, 0)) throw new Win32Exception(Marshal.GetLastWin32Error());
+                return;
+            }
+            // .NET's Unix move can call overwriting rename after a separate existence check.
             int result = macOS ? RenameMac(source, destination, MacRenameExclusive)
                 : RenameLinux(AtCurrentDirectory, source, AtCurrentDirectory, destination, LinuxRenameNoReplace);
             if (result != 0) throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -39,7 +44,7 @@ namespace GeeScripts {
 }
 '@
   }
-  [GeeScripts.ExclusiveRename]::Move($Source, $Destination, $IsMacOS)
+  [GeeScripts.ExclusiveRename]::Move($Source, $Destination, $windows, $IsMacOS)
 }
 
 function Invoke-RenameStep {

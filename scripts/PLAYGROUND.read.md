@@ -27,6 +27,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 - [Media filenames: Normalize recursively](#media-filenames-normalize-recursively)
 - [Sample filenames: Normalize names](#sample-filenames-normalize-names)
 - [Image filenames: Normalize dates and Unix timestamps](#image-filenames-normalize-dates-and-unix-timestamps)
+- [Image filenames: Resolve same-second timestamp collisions](#image-filenames-resolve-same-second-timestamp-collisions)
 - [Image filenames: Prefix with metadata dates](#image-filenames-prefix-with-metadata-dates)
 - [Track numbers: Add leading zeros](#track-numbers-add-leading-zeros)
 
@@ -1493,6 +1494,24 @@ No new manifest was required.
 The original preview, normalization, and strict verification commands were confirmed successful. Private paths, filename prefixes, and selected example filenames have been replaced with generic examples.
 
 The execution counts, elapsed times, verification output, and verification exit code are preserved from the actual run. Synthetic examples illustrate supported transformations but were not independently executed.
+
+## Image filenames: Resolve same-second timestamp collisions
+
+Two synthetic `.jpg` files had different Unix millisecond timestamps in their names that both convert to `20250828_162629` UTC. The default `-OnCollision Stop` would stop the batch. With PowerShell 7.4.18 on macOS Monterey 12.7.6, `-OnCollision SuffixByNumber` kept both files in an isolated fixture directory.
+
+Set `$sample` to the fixture directory, then preview and review the names before applying:
+
+```powershell
+./scripts/powershell/batch-normalize-dates-in-names.ps1 -Path $sample -FileType Image -ConvertUnixMilliseconds -OnCollision SuffixByNumber -WhatIf
+./scripts/powershell/batch-normalize-dates-in-names.ps1 -Path $sample -FileType Image -ConvertUnixMilliseconds -OnCollision SuffixByNumber
+```
+
+| Original                     | Preview and applied name        |
+|:-----------------------------|:--------------------------------|
+| `PROMPHOTO_1756398389206.jpg` | `PROMPHOTO_20250828_162629.jpg`   |
+| `PROMPHOTO_1756398389282.jpg` | `PROMPHOTO_20250828_162629_2.jpg` |
+
+The earlier timestamp kept the unsuffixed name, and the later one took `_2` before `.jpg`. A second preview found no changes. The allocator skips occupied names instead of overwriting them; see [Normalize dates in names](./README.md#normalize-dates-in-names) for the full rules.
 
 ## Sample filenames: Normalize names
 

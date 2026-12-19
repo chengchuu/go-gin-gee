@@ -36,6 +36,9 @@ param(
   [switch]$SkipCommonFiles = $true,
   [switch]$ConvertUnixMilliseconds,
 
+  [ValidateSet('Stop', 'SuffixByNumber')]
+  [string]$OnCollision = 'Stop',
+
   [ValidateNotNullOrEmpty()][string[]]$FileType = 'All'
 )
 
@@ -48,6 +51,7 @@ try {
   . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
   . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
   . (Join-Path $PSScriptRoot 'lib/name-date-policy.ps1')
+  if ($OnCollision -eq 'SuffixByNumber') { . (Join-Path $PSScriptRoot 'lib/numeric-rename-suffixes.ps1') }
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
   $presetExtensions = @(Get-MediaExtensions -FileType $FileType)
   $filenameFilter = New-FilenameTextFilter $PSBoundParameters
@@ -81,7 +85,7 @@ try {
   }
 
   function Convert-DateName {
-    param([string]$Name, [string]$Extension, [int]$Century, $UtcCutoff)
+    param([string]$Name, [string]$Extension, [int]$Century, $UtcCutoff, $ConvertedTimestamps)
 
     # Keep the original leading-date rule (including its handling of dot suffixes).
     $normalized = Convert-LeadingDateString -Name $Name -Century $Century
@@ -121,7 +125,8 @@ try {
     if ($null -ne $UtcCutoff) {
       $stem = [regex]::Replace($stem, '(?<![0-9])[0-9]{13}(?![0-9])', {
         param($match)
-        $date = [DateTimeOffset]::FromUnixTimeMilliseconds([long]$match.Value).UtcDateTime
+        $milliseconds = [long]$match.Value
+        $date = [DateTimeOffset]::FromUnixTimeMilliseconds($milliseconds).UtcDateTime
         if (!(Test-SupportedNameDate $date)) {
           Write-Warning "Timestamp '$($match.Value)' in '$Name' predates the supported range, skipping."
           return $match.Value
@@ -130,6 +135,7 @@ try {
           Write-Warning "Timestamp '$($match.Value)' in '$Name' is not before today in UTC, skipping."
           return $match.Value
         }
+        if ($null -ne $ConvertedTimestamps) { $ConvertedTimestamps.Add($milliseconds) }
         return $date.ToString('yyyyMMdd_HHmmss', $culture)
       })
     }
@@ -158,7 +164,8 @@ try {
     }
     if (!(Test-FilenameTextFilter $filenameFilter $item.Name -Directory:$isDirectory)) { continue }
     $extension = if ($isDirectory) { '' } else { $item.Extension }
-    $newName = Convert-DateName -Name $item.Name -Extension $extension -Century $Century -UtcCutoff $utcCutoff
+    $convertedTimestamps = [Collections.Generic.List[long]]::new()
+    $newName = Convert-DateName -Name $item.Name -Extension $extension -Century $Century -UtcCutoff $utcCutoff -ConvertedTimestamps $convertedTimestamps
     if ($newName -ceq $item.Name) {
       continue
     }
@@ -174,6 +181,8 @@ try {
       TempPath   = $null
       NewName    = $newName
       TargetPath = $targetPath
+      Extension  = $extension
+      FirstUnixMilliseconds = if ($convertedTimestamps.Count) { $convertedTimestamps[0] } else { [long]::MaxValue }
     }
   }
 
@@ -182,6 +191,7 @@ try {
     return
   }
 
+  if ($OnCollision -eq 'SuffixByNumber') { Set-NumericRenameSuffixes $renamePlan }
   $collisions = @(Get-RenameCollisionGroups $renamePlan)
 
   if ($collisions.Count -gt 0) {
@@ -210,7 +220,7 @@ try {
     return
   }
 
-  Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_dateformat_' -FinalizeEach:$hasDirectories
+  Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_dateformat_' -FinalizeEach:$hasDirectories -NoOverwrite
 
   Write-Host ("Task Complete! Renamed {0} {1}(s)." -f $approved.Count, $targetLabel) -ForegroundColor Green
 } finally {

@@ -61,6 +61,15 @@ function Assert-Collision([string[]]$Arguments) {
   }
 }
 
+function Assert-NoDateRename($Arguments, [string]$TargetType) {
+  foreach ($preview in $true, $false) {
+    $output = (& $scriptPath @Arguments -WhatIf:$preview 6>&1) -join ' '
+    if (!$output.Contains("No $TargetType names need changes.") -or $output -match '\[(PREVIEW|RENAMED)\]') {
+      throw "Expected an unchanged date normalization plan: $output"
+    }
+  }
+}
+
 try {
   New-Item -ItemType Directory -Path $testRoot | Out-Null
   New-Item -ItemType Directory -Path $childDir | Out-Null
@@ -285,7 +294,7 @@ try {
   foreach ($name in $timestampCases.Keys) { Assert-DirectoryHasName $timestamps.FullName $name }
   & {
     function Get-Date { $midnight.AddHours(12).UtcDateTime }
-    & $scriptPath -Path $timestamps.FullName -ConvertUnixMilliseconds -WhatIf
+    & $scriptPath -Path $timestamps.FullName -ConvertUnixMilliseconds -OnCollision SuffixByNumber -WhatIf
     foreach ($name in $timestampCases.Keys) { Assert-DirectoryHasName $timestamps.FullName $name }
     $timestampWarnings = & $scriptPath -Path $timestamps.FullName -ConvertUnixMilliseconds 3>&1
     if (@($timestampWarnings | Where-Object { "$_" -like '*not before today in UTC*' }).Count -ne 3) {
@@ -302,7 +311,60 @@ try {
   $sameSecond = 'A_1600000000000.md', 'A_1600000000999.md'
   foreach ($name in $sameSecond) { [IO.File]::WriteAllText((Join-Path $timestampCollision.FullName $name), $name) }
   Assert-Collision @('-Path', $timestampCollision.FullName, '-ConvertUnixMilliseconds', '-WhatIf')
+  Assert-Collision @('-Path', $timestampCollision.FullName, '-ConvertUnixMilliseconds', '-OnCollision', 'Stop')
   foreach ($name in $sameSecond) { Assert-DirectoryHasName $timestampCollision.FullName $name }
+
+  $suffixRoot = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'numeric-suffixes'))
+  $sources = @('promphoto_1756398389206.JPG', 'PROMPHOTO_1756398389282.JPG', 'PROMPHOTO_1756398389999.JPG', 'PROMPHOTO_2025_08_28_162629_2.JPG')
+  $targets = @('promphoto_20250828_162629.JPG', 'PROMPHOTO_20250828_162629_3.JPG', 'PROMPHOTO_20250828_162629_4.JPG', 'PROMPHOTO_20250828_162629_2.JPG')
+  for ($i = $sources.Length - 1; $i -ge 0; $i--) { [IO.File]::WriteAllText((Join-Path $suffixRoot.FullName $sources[$i]), $sources[$i]) }
+  $suffixArgs = @($scriptPath, '-Path', $suffixRoot.FullName, '-ConvertUnixMilliseconds', '-OnCollision', 'SuffixByNumber')
+  Assert-RenamePreview -Arguments $suffixArgs -OriginalNames $sources -FinalNames $targets
+  foreach ($name in $sources) { Assert-DirectoryHasName $suffixRoot.FullName $name }
+  & $scriptPath -Path $suffixRoot.FullName -ConvertUnixMilliseconds -OnCollision SuffixByNumber
+  for ($i = 0; $i -lt $sources.Length; $i++) {
+    Assert-DirectoryHasName $suffixRoot.FullName $targets[$i]
+    if ([IO.File]::ReadAllText((Join-Path $suffixRoot.FullName $targets[$i])) -cne $sources[$i]) { throw "Wrong result for $($sources[$i])" }
+  }
+  Assert-NoDateRename @{Path=$suffixRoot.FullName; ConvertUnixMilliseconds=$true; OnCollision='SuffixByNumber'} 'file'
+
+  $occupied = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'occupied-suffixes'))
+  foreach ($name in 'a_1600000000000.md', 'a_1600000000999.md', 'A_20200913_122640.md', 'A_20200913_122640_4.md') {
+    [IO.File]::WriteAllText((Join-Path $occupied.FullName $name), $name)
+  }
+  $null = [IO.Directory]::CreateDirectory((Join-Path $occupied.FullName 'A_20200913_122640_2.md'))
+  & $scriptPath -Path $occupied.FullName -ConvertUnixMilliseconds -OnCollision SuffixByNumber
+  foreach ($pair in @(@('a_20200913_122640_3.md', 'a_1600000000000.md'), @('a_20200913_122640_5.md', 'a_1600000000999.md'),
+      @('A_20200913_122640.md', 'A_20200913_122640.md'), @('A_20200913_122640_4.md', 'A_20200913_122640_4.md'))) {
+    if ([IO.File]::ReadAllText((Join-Path $occupied.FullName $pair[0])) -cne $pair[1]) { throw "Occupied-target case lost $($pair[1])" }
+  }
+  if (!(Test-Path -LiteralPath (Join-Path $occupied.FullName 'A_20200913_122640_2.md') -PathType Container)) { throw 'Occupied suffix directory changed.' }
+
+  $recursive = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'recursive-suffixes'))
+  $early = [IO.Directory]::CreateDirectory((Join-Path $recursive.FullName 'Album_1756398389206.v1'))
+  $late = [IO.Directory]::CreateDirectory((Join-Path $recursive.FullName 'Album_1756398389282.v1'))
+  $protected = [IO.Directory]::CreateDirectory((Join-Path $late.FullName 'node_modules'))
+  [IO.File]::WriteAllText((Join-Path $protected.FullName '25-0102.txt'), 'protected')
+  # A protected descendant keeps its parent out of the collision group entirely.
+  $latest = [IO.Directory]::CreateDirectory((Join-Path $recursive.FullName 'Album_1756398389999.v1'))
+  [IO.File]::WriteAllText((Join-Path $early.FullName '25-0101.txt'), 'ordinal first')
+  [IO.File]::WriteAllText((Join-Path $early.FullName '25_0101.txt'), 'ordinal second')
+  [IO.File]::WriteAllText((Join-Path $latest.FullName '.gitkeep'), 'keep')
+  [IO.File]::WriteAllText((Join-Path $latest.FullName '26-0103.txt'), 'latest')
+  $recursiveArgs = @($scriptPath, '-Path', $recursive.FullName, '-TargetType', 'All', '-Recurse', '-ConvertUnixMilliseconds', '-OnCollision', 'SuffixByNumber')
+  Assert-RenamePreview -Arguments $recursiveArgs -TargetType item `
+    -OriginalNames @('Album_1756398389206.v1', 'Album_1756398389999.v1', '25-0101.txt', '25_0101.txt', '26-0103.txt') `
+    -FinalNames @('Album_20250828_162629.v1', 'Album_20250828_162629.v1_2', '20250101.txt', '20250101_2.txt', '20260103.txt')
+  Assert-DirectoryHasName $early.FullName '25_0101.txt'
+  & $scriptPath -Path $recursive.FullName -TargetType All -Recurse -ConvertUnixMilliseconds -OnCollision SuffixByNumber
+  $firstAlbum = Join-Path $recursive.FullName 'Album_20250828_162629.v1'
+  $secondAlbum = Join-Path $recursive.FullName 'Album_20250828_162629.v1_2'
+  if ([IO.File]::ReadAllText((Join-Path $firstAlbum '20250101.txt')) -cne 'ordinal first' -or
+      [IO.File]::ReadAllText((Join-Path $firstAlbum '20250101_2.txt')) -cne 'ordinal second' -or
+      [IO.File]::ReadAllText((Join-Path $secondAlbum '20260103.txt')) -cne 'latest' -or
+      [IO.File]::ReadAllText((Join-Path $secondAlbum '.gitkeep')) -cne 'keep' -or
+      [IO.File]::ReadAllText((Join-Path $protected.FullName '25-0102.txt')) -cne 'protected') { throw 'Recursive suffixing changed or misplaced an item.' }
+  Assert-NoDateRename @{Path=$recursive.FullName; TargetType='All'; Recurse=$true; ConvertUnixMilliseconds=$true; OnCollision='SuffixByNumber'} 'item'
 
   $original = "25-0101.md", "25-0102.md"
   $final = "20250101.md", "20250102.md"
@@ -314,10 +376,46 @@ try {
       Assert-RenameConfirmation -Arguments @($scriptPath, "-Path", $fixture.FullName) `
         -Directory $fixture.FullName -ExpectedNames @($original[0], $final[1])
     } else {
-      $expected = if ($scenario -eq "restore") { $final[0] } else { $final[0]; $original[1] }
-      Assert-RenameFailure -Directory $fixture.FullName -Original $original -Final $final -Expected $expected `
-        -Invoke { & $scriptPath -Path $fixture.FullName } -FailAt 4 -BlockRestore:($scenario -eq "restore")
+      & {
+        . (Join-Path (Split-Path -Parent $PSScriptRoot) 'lib/rename-helpers.ps1')
+        $nativeMove = ${function:Move-FileExclusively}
+        $finalPath = Join-Path $fixture.FullName $final[1]
+        function Move-FileExclusively($Source, $Destination) {
+          if ($Destination -ceq $finalPath) {
+            # Arrive after the destination precheck to exercise the native no-replace guarantee.
+            [IO.File]::WriteAllText($Destination, 'late destination')
+            if ($scenario -eq 'restore') { [IO.File]::WriteAllText((Join-Path $fixture.FullName $original[1]), 'late original') }
+          }
+          & $nativeMove $Source $Destination
+        }
+        $entries = for ($i = 0; $i -lt $original.Length; $i++) {
+          [pscustomobject]@{
+            Item = Get-Item -LiteralPath (Join-Path $fixture.FullName $original[$i]); ParentPath = $fixture.FullName
+            NewName = $final[$i]; TargetPath = Join-Path $fixture.FullName $final[$i]; TempPath = $null; DisplayChange = $final[$i]
+          }
+        }
+        Assert-ExclusionError { Invoke-ApprovedRenamePlan $entries '__tmp_dateformat_' -NoOverwrite } "*Rename failed:*$($final[1])*"
+        if ([IO.File]::ReadAllText($finalPath) -cne 'late destination') { throw 'Overwrote a late destination.' }
+        Assert-DirectoryHasName $fixture.FullName $final[0]
+        Assert-DirectoryHasName $fixture.FullName $original[1]
+        if ($scenario -eq 'restore') {
+          if (!$entries[1].TempPath -or ![IO.File]::Exists($entries[1].TempPath) -or
+              [IO.File]::ReadAllText((Join-Path $fixture.FullName $original[1])) -cne 'late original') { throw 'Rollback overwrote a late original or lost the staged file.' }
+        } elseif ($entries[1].TempPath -and [IO.File]::Exists($entries[1].TempPath)) { throw 'Rollback left a staged file.' }
+      }
     }
+  }
+  & {
+    . (Join-Path (Split-Path -Parent $PSScriptRoot) 'lib/rename-helpers.ps1')
+    $from = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'exclusive-source'))
+    $to = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'exclusive-destination'))
+    [IO.File]::WriteAllText((Join-Path $from.FullName 'marker'), 'source')
+    # The underlying operation must refuse even an empty destination directory.
+    $rejected = $false
+    try { Move-FileExclusively $from.FullName $to.FullName }
+    catch [System.Management.Automation.MethodInvocationException] { $rejected = $true }
+    if (!$rejected -or ![IO.File]::Exists((Join-Path $from.FullName 'marker')) -or
+        @(Get-ChildItem -LiteralPath $to.FullName -Force).Count) { throw 'Exclusive rename replaced or changed an occupied directory.' }
   }
   Write-Host "All regression checks passed." -ForegroundColor Green
 } finally {

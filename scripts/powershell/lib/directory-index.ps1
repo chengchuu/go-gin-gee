@@ -90,12 +90,13 @@ function Get-DateTargetKey($Directory, [string]$Name) {
   return $Name
 }
 
-function New-DateDirectoryIndex([string]$Path, [switch]$InferFromParent) {
-  $items = @(Get-ChildItem -LiteralPath $Path -Force)
+function New-DateDirectoryIndex([string]$Path, [switch]$InferFromParent, [switch]$CaseInsensitive) {
+  $items = @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction Stop)
   # A real opposite-case spelling can be a directory or a link, not just a file.
   $comparer = Get-DateDirectoryComparer $Path $items -InferFromParent:$InferFromParent
   $foldApfs = $IsMacOS -and $comparer -eq [StringComparer]::OrdinalIgnoreCase -and ([IO.DriveInfo]::new($Path)).DriveFormat -eq 'apfs'
   if ($foldApfs) { $comparer = [StringComparer]::Ordinal }
+  elseif ($CaseInsensitive) { $comparer = [StringComparer]::OrdinalIgnoreCase }
   $directory = [pscustomobject]@{
     Names = [Collections.Generic.Dictionary[string,object]]::new($comparer)
     Comparer = $comparer; Path = $Path; FoldApfsCase = $foldApfs

@@ -302,6 +302,7 @@ By default, only immediate files are selected. The example uses `-WhatIf` to pre
 | `-TargetType` | `File`, `Directory`, `All` | `File` | Select files, directories, or both. |
 | `-FileType` | `All` or any combination of `Image`, `Video`, `Audio`, `Document` | `All` | Filter by [original extension](#filter-files-by-media-type) for files only. |
 | `-ConvertUnixMilliseconds` | Switch | Off | Convert eligible 13-digit Unix millisecond timestamps to UTC. |
+| `-OnCollision` | `Stop`, `SuffixByNumber` | `Stop` | Stop before renaming, or assign numeric suffixes to conflicting names. |
 | `-SkipCommonFiles` | Switch | On | Skip the [common filename preset](#skip-common-files) for files only. Use `-SkipCommonFiles:$false` to include those files. |
 | `-Recurse` | Switch | Off | Include subdirectories. |
 | `-ExcludeNames` | String array | None added | Add [directory exclusions](#exclude-directory-names). |
@@ -316,6 +317,10 @@ Leading `YY-MMDD` and `YY_MMDD` are supported.
 Chinese `YYYY年M月` and `YYYY年MM月` year/month forms normalize anywhere in a filename stem or directory name to `YYYYMM`, padding a one-digit month to two digits. Remaining text is preserved. For example, `2025年07月_主题` becomes `202507_主题`, and `A2025年7月Topic.md` becomes `A202507Topic.md`. Invalid month values are left unchanged with a warning. File extensions are preserved.
 
 Add `-ConvertUnixMilliseconds` to convert runs of exactly 13 ASCII digits to UTC `YYYYMMDD_HHMMSS`, dropping milliseconds. Only timestamps strictly before the start of the current UTC day qualify; today's and future timestamps are left unchanged with a warning. For example, `A_1796630061100_B.md` becomes `A_20261207_075421_B.md` when run after December 7, 2026 UTC. Preview first: a 13-digit ID can look like a timestamp, and timestamps in the same second can produce the same destination name.
+
+If a collision occurs, `-OnCollision Stop` stops the entire batch before applying any renames. Use `-OnCollision SuffixByNumber` to resolve collisions during planning. The first item gets the normalized name if it is free; other items take the next available `_2`, `_3`, and so on. The suffix goes before a file's final extension or at the end of a directory name. It does not preserve milliseconds. Within each group, items with converted Unix timestamps sort by their first converted timestamp, earliest first; the original path in ordinal order breaks ties and orders items without converted timestamps.
+
+The allocator compares names case-insensitively within each directory. It skips occupied names and names reserved by other planned renames. `-WhatIf` shows the names an apply run would use against the same unchanged tree. Renames do not overwrite existing items or change file contents. A repeat run leaves already normalized names and their suffixes unchanged. See the [worked timestamp-collision example](./PLAYGROUND.read.md#image-filenames-resolve-same-second-timestamp-collisions).
 
 
 ### Pad numeric prefixes

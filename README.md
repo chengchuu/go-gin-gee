@@ -42,7 +42,7 @@ Usage: [English](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.0.0) | 
 2\. `git pull` all projects in a folder.
 
 ```bash
-go run scripts/batch-git-pull/main.go -path="/Users/X/Web"
+go run ./scripts/go/batch-git-pull -path="/Users/X/Web"
 ```
 
 Usage: [English](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.1.0) | [简体中文](http://blog.mazey.net/3035.html)
@@ -50,7 +50,7 @@ Usage: [English](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.1.0) | 
 3\. Consolidate designated files/folders and execute customized ESLint commands.
 
 ```bash
-go run scripts/eslint-files/main.go -files="file1.js,file2.js" -esConf="custom.eslintrc.js" -esCom="--fix"
+go run ./scripts/go/eslint-files -files="file1.js,file2.js" -esConf="custom.eslintrc.js" -esCom="--fix"
 ```
 
 Usage: [English](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.4.0) | [简体中文](http://blog.mazey.net/4207.html)

@@ -12,13 +12,13 @@ A small Go utility script to:
 
 ## File Location
 
-- Script: `scripts/dedupe-decode/main.go`
+- Script: `scripts/go/dedupe-decode/main.go`
 
 ---
 
 ## Requirements
 
-- Go 1.18+ (recommended)
+Go 1.25.0 or later, as required by the [root module](../../../go.mod).
 
 Check your Go version:
 
@@ -30,16 +30,16 @@ go version
 
 ## Usage
 
-Run from project root:
+Run from the repository root. Save the [sample input](#example) as `in.example.txt` or substitute your own path list. The command replaces the output file, so use a different file for input and output.
 
 ```bash
-go run scripts/dedupe-decode/main.go -in scripts/dedupe-decode/in.example.txt -out scripts/dedupe-decode/out1.example.txt
+go run ./scripts/go/dedupe-decode -in in.example.txt -out out1.example.txt
 ```
 
-Or use stdin/stdout:
+To preview the result on stdout without writing a file:
 
 ```bash
-cat scripts/dedupe-decode/in.example.txt | go run scripts/dedupe-decode/main.go > scripts/dedupe-decode/out2.example.txt
+go run ./scripts/go/dedupe-decode < in.example.txt
 ```
 
 ---
@@ -55,10 +55,10 @@ Examples:
 
 ```bash
 # file -> file
-go run scripts/dedupe-decode/main.go -in input.txt -out output.txt
+go run ./scripts/go/dedupe-decode -in input.txt -out output.txt
 
 # stdin -> stdout
-cat input.txt | go run scripts/dedupe-decode/main.go
+go run ./scripts/go/dedupe-decode < input.txt
 ```
 
 ---

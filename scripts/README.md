@@ -4,199 +4,11 @@ Use this CLI reference to choose a script and build a command for your shell. Af
 
 Run commands from the repository root unless noted. Replace quoted placeholders such as `"<directory>"` with your own paths.
 
-[Go](#go) · [TypeScript](#typescript) · [PowerShell](#powershell) · [Bash](#bash)
+[PowerShell](#powershell) · [Go](#go) · [TypeScript](#typescript) · [Bash](#bash)
 
 [Windows 10 tests](#run-powershell-regression-tests) · [PowerShell utilities](#correct-file-extensions) · [Date prefix](#prefix-files-with-their-dates) · [Exclusions](#exclude-directory-names)
 
 **When generating a command:** identify the shell, target path or URL, desired result, and whether changes should be recursive. If a missing detail could change which files or repositories are affected, ask for it. Quote paths and literal replacement values for the user's shell. Show the command without running it. For renames or deletion, give the documented preview first; if the tool has no preview, say so. Do not invent a dry-run flag or silently choose a destructive alternative.
-
-## Go
-
-Use the repository’s [Go version](../go.mod).
-
-### Pull child repositories
-
-Runs `git pull` in immediate child repositories with an origin. This can update branches and working files. [Original guide](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.1.0) · [简体中文](http://blog.mazey.net/3035.html).
-
-```bash
-go run ./scripts/batch-git-pull -path="<parent-directory>"
-```
-
-| Parameter | Value | Required / default | Description |
-| --- | --- | --- | --- |
-| `-path` | Directory | Required | Parent of the clones, not a single clone. |
-| `-commands` | Shell text | `git pull` | Runs once per eligible repository. Supply only trusted commands. Use `-commands="git status --short"` to inspect without pulling. |
-
-### Check deployed links
-
-Checks pages and assets under the given origin and path. See [scope, flags, and report format](./check-web-links/README.md). Output includes live results and a summary. Executable exit codes: `0` passed, `1` failed or incomplete, `2` invalid arguments; `go run` may report them differently.
-
-```bash
-go run ./scripts/check-web-links -url="https://example.com/"
-```
-
-| Parameter | Value | Required / default | Description |
-| --- | --- | --- | --- |
-| `-url` | Absolute HTTP(S) URL | Required | Project root. |
-| `-timeout` | Positive duration | `15s` | Per-request timeout. |
-| `-concurrency` | Positive integer | `8` | Maximum simultaneous requests. |
-| `-maxURLs` | Positive integer | `10000` | Maximum in-scope URLs. |
-| `-showSkipped` | Switch | Off | List skipped URLs. |
-| `-checkFragments` | Switch | Off | Validate HTML anchors. |
-| `-reportPath` | File path | No report | Write or replace a text report. Its parent must exist. |
-| `-reportTypes` | Comma-separated types | All | Requires `-reportPath`. Filters report details, not crawl scope, failures, or counts. Types: AUDIO, CSS, FONT, HTML, IMAGE, JAVASCRIPT, JSON, MANIFEST, OTHER, PDF, SITEMAP, TEXT, UNKNOWN, VIDEO (case-insensitive). |
-
-### Crawl pages for warnings
-
-Crawls the configured domain and stops on bold text containing “warning.” See the [Colly background guide (Chinese)](./crawl-web-naruto/README.md).
-
-```bash
-go run ./scripts/crawl-web-naruto -allowedDomain=example.com -firstURL=https://example.com/
-```
-
-| Parameter | Value | Required / default | Description |
-| --- | --- | --- | --- |
-| `-allowedDomain` | Hostname | Empty | Restricts crawl scope. Supply the intended hostname. |
-| `-firstURL` | URL | Empty | First seed; supply this, `-extraURLs`, or both. |
-| `-extraURLs` | Comma-separated URLs | Empty | Additional seeds or an alternative to `-firstURL`. |
-| `-isFoundURLs` | Boolean | `true` | Discover links. Use `-isFoundURLs=false` for seed pages only. |
-| `-isBlogDev` | Boolean | `false` | Project-specific HTTP and `.html` URL rewrites. |
-
-### Extract missing filesystem paths
-
-Prints distinct paths from matching Nginx errors, one per line in first-seen order. See [input format and filtering](./extract-nginx-missing-files/README.md).
-
-```bash
-go run ./scripts/extract-nginx-missing-files -in "<error-log>"
-```
-
-| Parameter | Value | Required / default | Description |
-| --- | --- | --- | --- |
-| `-in` | File path | stdin | Read this log file. |
-| `-out` | File path | stdout | Create or replace a file. Input and output cannot be the same file. |
-| `-sort` | Switch | Off | Sort paths naturally. |
-| `-since` | `YYYY/MM/DD HH:MM:SS` | No time filter | Include entries from the given local time through command startup. Example: `-since="2026/09/09 09:00:00"`. |
-
-### Decode and deduplicate URL paths
-
-Prints decoded paths in first-seen order, skipping protocol-relative URLs and PHP/JSP paths. Input and output are one path per line. See [filtering rules](./dedupe-decode/README.md).
-
-```bash
-go run ./scripts/dedupe-decode -in "<path-list>"
-```
-
-| Parameter | Value | Required / default | Description |
-| --- | --- | --- | --- |
-| `-in` | File path | stdin | Read this path list. |
-| `-out` | File path | stdout | Opens the file for replacement. Choose a different path from the input. |
-
-### Lint selected files
-
-Invokes `npx eslint` through Bash. Use a project with ESLint configured and supply only trusted inputs: outer quoting does not protect paths containing shell metacharacters. `-esCom="--fix"` can rewrite files. [English guide](./eslint-files/README.md) · [简体中文](./eslint-files/README.zh-CN.md).
-
-```bash
-go run ./scripts/eslint-files -files="file1.js,file2.js"
-```
-
-| Parameter | Value | Required / default | Description |
-| --- | --- | --- | --- |
-| `-files` | Comma-separated paths | Empty | Select files; can be combined with `-folders`. |
-| `-folders` | Comma-separated directories | Empty | Walk these directories for files. |
-| `-ext` | Comma-separated extensions | `.js` | Match exact extensions, including their dots, during folder discovery. |
-| `-root` | Directory or prefix | Empty | Prefixes inputs by concatenation and changes working directory. No separator is inserted. |
-| `-esConf` | Config path | Empty | Select ESLint configuration. |
-| `-esCom` | ESLint arguments | Empty | Append arguments to ESLint. |
-| `-befCom` | Shell text | Empty | Run before linting. |
-| `-aftCom` | Shell text | Empty | Run after linting. |
-| `-filesRang` | Directory | Empty | Scan the range for the comparison count; does not select lint targets. |
-
-### Initialize runtime files
-
-Copies files from `assets/data/` to `data/` relative to the working directory. **Overwrites existing files.** Use a fresh destination, never an existing application database. There is no preview or skip-existing switch.
-
-```bash
-go run ./scripts/init -copyData=config.json
-```
-
-| Parameter | Value | Required / default | Description |
-| --- | --- | --- | --- |
-| `-copyData` | Comma-separated filenames without spaces | `config.json,database.db,index.tmpl` | Select assets to copy. |
-
-**Tests:** Run `go test ./scripts/...` for Go utility tests.
-
-## TypeScript
-
-See the [TypeScript setup and input formats](./typescript/README.md) for installation. Use Node.js 22.18+ in the 22.x series or 24.11+. The calculators and Excel reader require `npm --prefix scripts/typescript ci`; the Git and Duolingo CLIs use Node built-ins. Each CLI accepts `-h` or `--help`.
-
-### Count elapsed days
-
-Prints 30 days between UTC midnights in this example. It does not count both endpoints. Reversed dates give a notice and the absolute difference; equal dates give zero.
-
-```bash
-node scripts/typescript/src/calc-datediff.ts 2025-10-01 2025-10-31
-```
-
-| Parameter | Value | Required / default | Description |
-| --- | --- | --- | --- |
-| `<start> <end>` | Two `YYYY-MM-DD` dates | Required unless using flags | Pass both positional dates or both named options, never mix the forms. |
-| `--start` | `YYYY-MM-DD` | Required with `--end` | Start date for the named form. |
-| `--end` | `YYYY-MM-DD` | Required with `--start` | End date for the named form. |
-
-### Calculate annualized return
-
-Prints elapsed days, total return, and annualized return using a 365-day year.
-
-```bash
-node scripts/typescript/src/calc-annual-return.ts --start 2022-04-01 --end 2025-10-01 --return=20.20%
-```
-
-| Parameter | Value | Required / default | Description |
-| --- | --- | --- | --- |
-| `--start` | `YYYY-MM-DD` | Required | Start date. |
-| `--end` | `YYYY-MM-DD` | Required | Must be later than the start date. |
-| `--return` | Percentage greater than `-100%` | Required | `20` and `20%` both mean 20 percent. For a loss, use `--return=-15.5%`. |
-
-### Compare Duolingo exports
-
-Lists accounts you follow that do not follow you back, in following-file order. Each UTF-8 JSON array entry needs a safe integer `userId` and strings `username` and `displayName`. Neither input is modified.
-
-```bash
-node scripts/typescript/src/calc-mutuals.ts --following "<following-json>" --followers "<followers-json>"
-```
-
-| Parameter | Value | Required / default | Description |
-| --- | --- | --- | --- |
-| `--following` | JSON file path | Required | Accounts you follow. |
-| `--followers` | JSON file path | Required | Accounts that follow you. |
-
-### Count URL parameters in Excel
-
-Reports `exampleName` and `exampleId` counts to stderr without modifying the workbook. Skips empty URLs. There are no flags for arbitrary columns or query keys.
-
-```bash
-node scripts/typescript/src/parse-excel-xlsx.ts --file "<workbook.xlsx>" --sheet "<sheet-name>"
-```
-
-| Parameter | Value | Required / default | Description |
-| --- | --- | --- | --- |
-| `--file` | XLSX file path | Required | Existing workbook. |
-| `--sheet` | Worksheet name | Required | The first populated row must contain exactly one `url` header. |
-
-### Fetch origin history with TypeScript
-
-Requires Git 2.36+. This can download substantial history; avoid other Git operations in the clone while it runs. It updates remote refs, not the checked-out branch, and verifies objects before clearing partial-clone settings. Git LFS payloads and submodules are excluded. Rerun after interruption to reuse downloaded objects. See [fetch options](./typescript/README.md#fetch-complete-git-branch-history) or the [Bash alternative](#bash).
-
-```bash
-node scripts/typescript/src/fetch-complete-branches.ts --path "<clone>"
-```
-
-| Parameter | Value | Required / default | Description |
-| --- | --- | --- | --- |
-| `--path` | Directory | Required | Local clone with an `origin`. |
-| `--batch-size` | Integer `1`–`10000` | `500` | Missing objects per batch. |
-| `--retries` | Integer `0`–`10` | `3` | Retries for recognized network failures. |
-
-**Tests:** After npm setup, run `npm --prefix scripts/typescript test` for the suite.
 
 ## PowerShell
 
@@ -758,6 +570,194 @@ Previously, case conversion and text replacement accepted exclusions only in dir
 ./scripts/powershell/directory-manifest.ps1 -Mode Create -Path './sample' -ManifestPath './sample.json' -NoDefaultExclusions
 ./scripts/powershell/directory-manifest.ps1 -Mode Verify -Path './sample' -ManifestPath './sample.json'
 ```
+
+## Go
+
+Use the repository’s [Go version](../go.mod).
+
+### Pull child repositories
+
+Runs `git pull` in immediate child repositories with an origin. This can update branches and working files. [Original guide](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.1.0) · [简体中文](http://blog.mazey.net/3035.html).
+
+```bash
+go run ./scripts/go/batch-git-pull -path="<parent-directory>"
+```
+
+| Parameter | Value | Required / default | Description |
+| --- | --- | --- | --- |
+| `-path` | Directory | Required | Parent of the clones, not a single clone. |
+| `-commands` | Shell text | `git pull` | Runs once per eligible repository. Supply only trusted commands. Use `-commands="git status --short"` to inspect without pulling. |
+
+### Check deployed links
+
+Checks pages and assets under the given origin and path. See [scope, flags, and report format](./go/check-web-links/README.md). Output includes live results and a summary. Executable exit codes: `0` passed, `1` failed or incomplete, `2` invalid arguments; `go run` may report them differently.
+
+```bash
+go run ./scripts/go/check-web-links -url="https://example.com/"
+```
+
+| Parameter | Value | Required / default | Description |
+| --- | --- | --- | --- |
+| `-url` | Absolute HTTP(S) URL | Required | Project root. |
+| `-timeout` | Positive duration | `15s` | Per-request timeout. |
+| `-concurrency` | Positive integer | `8` | Maximum simultaneous requests. |
+| `-maxURLs` | Positive integer | `10000` | Maximum in-scope URLs. |
+| `-showSkipped` | Switch | Off | List skipped URLs. |
+| `-checkFragments` | Switch | Off | Validate HTML anchors. |
+| `-reportPath` | File path | No report | Write or replace a text report. Its parent must exist. |
+| `-reportTypes` | Comma-separated types | All | Requires `-reportPath`. Filters report details, not crawl scope, failures, or counts. Types: AUDIO, CSS, FONT, HTML, IMAGE, JAVASCRIPT, JSON, MANIFEST, OTHER, PDF, SITEMAP, TEXT, UNKNOWN, VIDEO, XML (case-insensitive). |
+
+### Crawl pages for warnings
+
+Crawls the configured domain and stops on bold text containing “warning.” See the [Colly background guide (Chinese)](./go/crawl-web-naruto/README.md).
+
+```bash
+go run ./scripts/go/crawl-web-naruto -allowedDomain=example.com -firstURL=https://example.com/
+```
+
+| Parameter | Value | Required / default | Description |
+| --- | --- | --- | --- |
+| `-allowedDomain` | Hostname | Empty | Restricts crawl scope. Supply the intended hostname. |
+| `-firstURL` | URL | Empty | First seed; supply this, `-extraURLs`, or both. |
+| `-extraURLs` | Comma-separated URLs | Empty | Additional seeds or an alternative to `-firstURL`. |
+| `-isFoundURLs` | Boolean | `true` | Discover links. Use `-isFoundURLs=false` for seed pages only. |
+| `-isBlogDev` | Boolean | `false` | Project-specific HTTP and `.html` URL rewrites. |
+
+### Extract missing filesystem paths
+
+Prints distinct paths from matching Nginx errors, one per line in first-seen order. See [input format and filtering](./go/extract-nginx-missing-files/README.md).
+
+```bash
+go run ./scripts/go/extract-nginx-missing-files -in "<error-log>"
+```
+
+| Parameter | Value | Required / default | Description |
+| --- | --- | --- | --- |
+| `-in` | File path | stdin | Read this log file. |
+| `-out` | File path | stdout | Create or replace a file. Input and output cannot be the same file. |
+| `-sort` | Switch | Off | Sort paths naturally. |
+| `-since` | `YYYY/MM/DD HH:MM:SS` | No time filter | Include entries from the given local time through command startup. Example: `-since="2026/09/09 09:00:00"`. |
+
+### Decode and deduplicate URL paths
+
+Prints decoded paths in first-seen order, skipping protocol-relative URLs and PHP/JSP paths. Input and output are one path per line. See [filtering rules](./go/dedupe-decode/README.md).
+
+```bash
+go run ./scripts/go/dedupe-decode -in "<path-list>"
+```
+
+| Parameter | Value | Required / default | Description |
+| --- | --- | --- | --- |
+| `-in` | File path | stdin | Read this path list. |
+| `-out` | File path | stdout | Opens the file for replacement. Choose a different path from the input. |
+
+### Lint selected files
+
+Invokes `npx eslint` through Bash. Use a project with ESLint configured and supply only trusted inputs: outer quoting does not protect paths containing shell metacharacters. `-esCom="--fix"` can rewrite files. [English guide](./go/eslint-files/README.md) · [简体中文](./go/eslint-files/README.zh-CN.md).
+
+```bash
+go run ./scripts/go/eslint-files -files="file1.js,file2.js"
+```
+
+| Parameter | Value | Required / default | Description |
+| --- | --- | --- | --- |
+| `-files` | Comma-separated paths | Empty | Select files; can be combined with `-folders`. |
+| `-folders` | Comma-separated directories | Empty | Walk these directories for files. |
+| `-ext` | Comma-separated extensions | `.js` | Match exact extensions, including their dots, during folder discovery. |
+| `-root` | Directory or prefix | Empty | Prefixes inputs by concatenation and changes working directory. No separator is inserted. |
+| `-esConf` | Config path | Empty | Select ESLint configuration. |
+| `-esCom` | ESLint arguments | Empty | Append arguments to ESLint. |
+| `-befCom` | Shell text | Empty | Run before linting. |
+| `-aftCom` | Shell text | Empty | Run after linting. |
+| `-filesRang` | Directory | Empty | Scan the range for the comparison count; does not select lint targets. |
+
+### Initialize runtime files
+
+Copies files from `assets/data/` to `data/` relative to the working directory. **Overwrites existing files.** Use a fresh destination, never an existing application database. There is no preview or skip-existing switch.
+
+```bash
+go run ./scripts/init -copyData=config.json
+```
+
+| Parameter | Value | Required / default | Description |
+| --- | --- | --- | --- |
+| `-copyData` | Comma-separated filenames without spaces | `config.json,database.db,index.tmpl` | Select assets to copy. |
+
+**Tests:** Run `go test ./scripts/...` for Go utility tests.
+
+## TypeScript
+
+See the [TypeScript setup and input formats](./typescript/README.md) for installation. Use Node.js 22.18+ in the 22.x series or 24.11+. The calculators and Excel reader require `npm --prefix scripts/typescript ci`; the Git and Duolingo CLIs use Node built-ins. Each CLI accepts `-h` or `--help`.
+
+### Count elapsed days
+
+Prints 30 days between UTC midnights in this example. It does not count both endpoints. Reversed dates give a notice and the absolute difference; equal dates give zero.
+
+```bash
+node scripts/typescript/src/calc-datediff.ts 2025-10-01 2025-10-31
+```
+
+| Parameter | Value | Required / default | Description |
+| --- | --- | --- | --- |
+| `<start> <end>` | Two `YYYY-MM-DD` dates | Required unless using flags | Pass both positional dates or both named options, never mix the forms. |
+| `--start` | `YYYY-MM-DD` | Required with `--end` | Start date for the named form. |
+| `--end` | `YYYY-MM-DD` | Required with `--start` | End date for the named form. |
+
+### Calculate annualized return
+
+Prints elapsed days, total return, and annualized return using a 365-day year.
+
+```bash
+node scripts/typescript/src/calc-annual-return.ts --start 2022-04-01 --end 2025-10-01 --return=20.20%
+```
+
+| Parameter | Value | Required / default | Description |
+| --- | --- | --- | --- |
+| `--start` | `YYYY-MM-DD` | Required | Start date. |
+| `--end` | `YYYY-MM-DD` | Required | Must be later than the start date. |
+| `--return` | Percentage greater than `-100%` | Required | `20` and `20%` both mean 20 percent. For a loss, use `--return=-15.5%`. |
+
+### Compare Duolingo exports
+
+Lists accounts you follow that do not follow you back, in following-file order. Each UTF-8 JSON array entry needs a safe integer `userId` and strings `username` and `displayName`. Neither input is modified.
+
+```bash
+node scripts/typescript/src/calc-mutuals.ts --following "<following-json>" --followers "<followers-json>"
+```
+
+| Parameter | Value | Required / default | Description |
+| --- | --- | --- | --- |
+| `--following` | JSON file path | Required | Accounts you follow. |
+| `--followers` | JSON file path | Required | Accounts that follow you. |
+
+### Count URL parameters in Excel
+
+Reports `exampleName` and `exampleId` counts to stderr without modifying the workbook. Skips empty URLs. There are no flags for arbitrary columns or query keys.
+
+```bash
+node scripts/typescript/src/parse-excel-xlsx.ts --file "<workbook.xlsx>" --sheet "<sheet-name>"
+```
+
+| Parameter | Value | Required / default | Description |
+| --- | --- | --- | --- |
+| `--file` | XLSX file path | Required | Existing workbook. |
+| `--sheet` | Worksheet name | Required | The first populated row must contain exactly one `url` header. |
+
+### Fetch origin history with TypeScript
+
+Requires Git 2.36+. This can download substantial history; avoid other Git operations in the clone while it runs. It updates remote refs, not the checked-out branch, and verifies objects before clearing partial-clone settings. Git LFS payloads and submodules are excluded. Rerun after interruption to reuse downloaded objects. See [fetch options](./typescript/README.md#fetch-complete-git-branch-history) or the [Bash alternative](#bash).
+
+```bash
+node scripts/typescript/src/fetch-complete-branches.ts --path "<clone>"
+```
+
+| Parameter | Value | Required / default | Description |
+| --- | --- | --- | --- |
+| `--path` | Directory | Required | Local clone with an `origin`. |
+| `--batch-size` | Integer `1`–`10000` | `500` | Missing objects per batch. |
+| `--retries` | Integer `0`–`10` | `3` | Retries for recognized network failures. |
+
+**Tests:** After npm setup, run `npm --prefix scripts/typescript test` for the suite.
 
 ## Bash
 

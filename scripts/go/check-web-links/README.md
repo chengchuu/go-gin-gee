@@ -8,19 +8,19 @@ one deployed project. It does not change or replace `crawl-web-naruto`.
 Check the Mazey deployment:
 
 ```bash
-go run ./scripts/check-web-links -url="https://chengchuu.github.io/mazey/"
+go run ./scripts/go/check-web-links -url="https://chengchuu.github.io/mazey/"
 ```
 
 Check the gurl deployment:
 
 ```bash
-go run ./scripts/check-web-links -url="https://chengchuu.github.io/gurl/"
+go run ./scripts/go/check-web-links -url="https://chengchuu.github.io/gurl/"
 ```
 
 Write a deterministic report containing only HTML and CSS checked-URL details:
 
 ```bash
-go run ./scripts/check-web-links \
+go run ./scripts/go/check-web-links \
   -url="https://chengchuu.github.io/mazey/" \
   -reportPath="reports/mazey-links.txt" \
   -reportTypes="HTML,CSS"

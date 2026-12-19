@@ -2,15 +2,15 @@
 
 ## Summary
 
-Create a standalone Go command under `scripts/check-web-links/` that starts from one deployed project root, recursively discovers referenced pages and assets, and validates only URLs within the same origin and path boundary.
+Create a standalone Go command under `scripts/go/check-web-links/` that starts from one deployed project root, recursively discovers referenced pages and assets, and validates only URLs within the same origin and path boundary.
 
 Example:
 
 ```bash
-go run ./scripts/check-web-links -url="https://chengchuu.github.io/mazey/"
+go run ./scripts/go/check-web-links -url="https://chengchuu.github.io/mazey/"
 ```
 
-Keep the existing `scripts/crawl-web-naruto/` command unchanged.
+Keep the existing `scripts/go/crawl-web-naruto/` command unchanged.
 
 ## Command interface
 
@@ -58,7 +58,7 @@ Keep the existing `scripts/crawl-web-naruto/` command unchanged.
 - Include the HTTP status or network or parser error for each failure.
 - Include the first referring URL for each failure.
 - End with counts for checked, passed, failed, skipped, and discovered URLs.
-- Add `scripts/check-web-links/README.md` with:
+- Add `scripts/go/check-web-links/README.md` with:
   - Commands for the Mazey and gurl deployment examples.
   - Scope and path-matching behavior.
   - Flag defaults and exit statuses.
@@ -94,17 +94,17 @@ Use `httptest.Server` fixtures to cover:
 Run these validation commands:
 
 ```bash
-go test ./scripts/check-web-links
+go test ./scripts/go/check-web-links
 go test ./...
-go vet ./scripts/check-web-links
+go vet ./scripts/go/check-web-links
 git diff --check
 ```
 
 When network access is available, smoke-test the completed command against both example deployments:
 
 ```bash
-go run ./scripts/check-web-links -url="https://chengchuu.github.io/mazey/"
-go run ./scripts/check-web-links -url="https://chengchuu.github.io/gurl/"
+go run ./scripts/go/check-web-links -url="https://chengchuu.github.io/mazey/"
+go run ./scripts/go/check-web-links -url="https://chengchuu.github.io/gurl/"
 ```
 
 ## Assumptions

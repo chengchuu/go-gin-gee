@@ -90,7 +90,7 @@
 
 该脚本使用 Go 语言开发，访问地址：
 
-<https://github.com/chengchuu/go-gin-gee/tree/main/scripts/eslint-files>
+<https://github.com/chengchuu/go-gin-gee/tree/main/scripts/go/eslint-files>
 
 **版权声明**
 

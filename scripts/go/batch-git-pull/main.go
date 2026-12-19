@@ -13,8 +13,8 @@ import (
 )
 
 // Examples:
-// go run scripts/batch-git-pull/main.go -path="/Users/Web/web"
-// go run scripts/batch-git-pull/main.go -path="C:\Web\web"
+// go run ./scripts/go/batch-git-pull -path="/Users/Web/web"
+// go run ./scripts/go/batch-git-pull -path="C:\Web\web"
 // path required
 func main() {
 	logger.Println("Git Pull ...")

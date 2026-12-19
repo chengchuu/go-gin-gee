@@ -25,7 +25,7 @@ try {
     . (Join-Path $PSScriptRoot "lib/$helper.ps1")
   }
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
-  $extensions = @(Get-MediaExtensions -FileType $FileType)
+  $extensions = Get-MediaExtensionSet $FileType
   $filter = New-FilenameTextFilter $PSBoundParameters
   $source = Get-MonthRoot $SourcePath $exclusions
   $destination = Get-MonthRoot $DestinationPath $exclusions

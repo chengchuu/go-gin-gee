@@ -37,23 +37,24 @@ try {
   . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
   . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
-  $presetExtensions = @(Get-MediaExtensions -FileType $FileType)
+  $presetExtensions = Get-MediaExtensionSet $FileType
   $filenameFilter = New-FilenameTextFilter $PSBoundParameters
 
   $ErrorActionPreference = 'Stop'
 
   try {
+    Assert-LiteralRenamePath $Path
     if (!(Test-Path -LiteralPath $Path -PathType Container)) {
       throw "Path not found or not a directory: $Path"
     }
 
     $root = Get-Item -LiteralPath $Path -Force
     Assert-IncludedDirectory $root $exclusions
-    $files = @(Get-IncludedRenameItems $Path $exclusions 'File' $Recurse |
+    $files = @(Get-IncludedRenameItems $root.FullName $exclusions 'File' $Recurse -RequireLiteralDirectories |
       Where-Object { !$SkipCommonFiles -or !$commonFileNames.Contains($_.Name) } |
       Sort-Object FullName)
     if ($presetExtensions.Count -gt 0) {
-      $files = @($files | Where-Object { $presetExtensions -icontains $_.Extension.TrimStart('.') })
+      $files = @($files | Where-Object { $presetExtensions.Contains($_.Extension.TrimStart('.')) })
     }
     $plan = @(
       foreach ($file in $files) {
@@ -63,29 +64,25 @@ try {
         $prefix = $file.BaseName.Substring(0, $index)
         if ($prefix -notmatch '\A[0-9]+\z' -or $prefix.Length -ge $Length) { continue }
 
+        Assert-LiteralRenamePath $file.FullName
         $newName = $prefix.PadLeft($Length, $PadChar) + $file.Name.Substring($index)
         [pscustomobject]@{
-          Source = $file.FullName
+          Item = $file
           NewName = $newName
-          Target = Join-Path $file.DirectoryName $newName
-          Parent = $file.DirectoryName
+          TargetPath = Join-Path $file.DirectoryName $newName
+          ParentPath = $file.DirectoryName
         }
       }
     )
 
     # Preflight the entire batch before changing any files, including recursive results.
-    $targetsByParent = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+    foreach ($group in Get-RenameCollisionGroups $plan) {
+      $sources = $group.Item.FullName -join "' and '"
+      throw "Target collision: '$sources' -> '$($group[0].TargetPath)'. No files were renamed."
+    }
     foreach ($item in $plan) {
-      if (!$targetsByParent.ContainsKey($item.Parent)) {
-        $targetsByParent[$item.Parent] = [Collections.Generic.Dictionary[string,string]]::new((Get-RenameTargetComparer $item.Parent))
-      }
-      $targets = $targetsByParent[$item.Parent]
-      if ($targets.ContainsKey($item.NewName)) {
-        throw "Target collision: '$($targets[$item.NewName])' and '$($item.Source)' -> '$($item.Target)'. No files were renamed."
-      }
-      $targets.Add($item.NewName, $item.Source)
-      if (Test-Path -LiteralPath $item.Target) {
-        throw "Target already exists: '$($item.Source)' -> '$($item.Target)'. No files were renamed."
+      if (Test-RenameDestinationExists $item.TargetPath) {
+        throw "Target already exists: '$($item.Item.FullName)' -> '$($item.TargetPath)'. No files were renamed."
       }
     }
 
@@ -96,11 +93,11 @@ try {
 
     $renamed = 0
     foreach ($item in $plan) {
-      $message = "$(Get-BatchDisplayPath $root.FullName $item.Source) -> $(Get-BatchDisplayPath $root.FullName $item.Target)"
+      $message = "$(Get-BatchDisplayPath $root.FullName $item.Item.FullName) -> $(Get-BatchDisplayPath $root.FullName $item.TargetPath)"
       if ($WhatIfPreference) {
         Write-BatchChange -Preview -Message $message
-      } elseif ($PSCmdlet.ShouldProcess($item.Source, "Rename to $($item.NewName)")) {
-        Rename-Item -LiteralPath $item.Source -NewName $item.NewName
+      } elseif ($PSCmdlet.ShouldProcess($item.Item.FullName, "Rename to $($item.NewName)")) {
+        Rename-Item -LiteralPath $item.Item.FullName -NewName $item.NewName -Confirm:$false
         $renamed++
         Write-BatchChange 'RENAMED' $message
       }

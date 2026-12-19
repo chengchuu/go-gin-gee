@@ -20,6 +20,26 @@ try {
   $null = Invoke-Check Verify 0 $defaults[0].FullName
   $null = Invoke-Check Create 0
   $null = Invoke-Check Verify 0
+  # ISO timestamp-shaped filter strings can otherwise be coerced to DateTime
+  # by ConvertFrom-Json, changing the replayed scope on PowerShell 7.
+  $includeIso = '2026-01-01T00:00:00Z'
+  $excludeIso = '2026-01-02T00:00:00Z'
+  $timestampManifest = Join-Path $fixture.FullName 'timestamp-filter.json'
+  # Windows does not allow colons in filenames, but can still verify that the
+  # explicit filter strings round-trip verbatim.
+  $unixNames = [IO.Path]::DirectorySeparatorChar -eq '/'
+  $includeFile = Join-Path $root $(if ($unixNames) { "keep-$includeIso.txt" } else { 'keep.txt' })
+  $excludedFile = Join-Path $root $(if ($unixNames) { "skip-$includeIso-$excludeIso.txt" } else { 'skip.txt' })
+  [IO.File]::WriteAllText($includeFile, 'included')
+  [IO.File]::WriteAllText($excludedFile, 'excluded')
+  $log = & $tool -Mode Create -Path $root -ManifestPath $timestampManifest -IncludeText $includeIso -ExcludeText $excludeIso
+  if ($LASTEXITCODE) { throw "Could not create timestamp-filtered manifest: $log" }
+  if ($unixNames -and "$log" -notmatch 'files=1') { throw "Incorrect timestamp filter scope: $log" }
+  $null = Invoke-Check Verify 0 $timestampManifest -Strict
+  $null = & $tool -Mode Verify -Path $root -ManifestPath $timestampManifest -Strict -IncludeText $includeIso -ExcludeText $excludeIso
+  if ($LASTEXITCODE) { throw 'Equivalent explicit timestamp-shaped filters were rejected.' }
+  [IO.File]::Delete($includeFile)
+  [IO.File]::Delete($excludedFile)
   $null = Invoke-Check Create 2
   [IO.File]::Delete($manifest)
   $nested = [IO.Directory]::CreateDirectory((Join-Path $root 'album'))

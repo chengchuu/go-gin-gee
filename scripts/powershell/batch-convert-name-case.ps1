@@ -38,13 +38,15 @@ param(
 
 . (Join-Path $PSScriptRoot 'lib/elapsed-time.ps1')
 $elapsedTimer = [Diagnostics.Stopwatch]::StartNew()
+$originalInputEncoding = [Console]::InputEncoding
+$originalOutputEncoding = [Console]::OutputEncoding
 try {
   . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
   . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
   . (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
   . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
-  $presetExtensions = @(Get-MediaExtensions -FileType $FileType)
+  $presetExtensions = Get-MediaExtensionSet $FileType
   $filenameFilter = New-FilenameTextFilter $PSBoundParameters
 
   [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
@@ -112,7 +114,7 @@ try {
     $isDirectory = $item.PSIsContainer
     if (!$isDirectory) {
       if ($SkipCommonFiles -and $commonFileNames.Contains($item.Name)) { continue }
-      if ($presetExtensions.Count -and $presetExtensions -inotcontains $item.Extension.TrimStart('.')) { continue }
+      if ($presetExtensions.Count -and !$presetExtensions.Contains($item.Extension.TrimStart('.'))) { continue }
     }
     if (!(Test-FilenameTextFilter $filenameFilter $item.Name -Directory:$isDirectory)) { continue }
     $newName = if (!$isDirectory) {
@@ -175,5 +177,7 @@ try {
 
   Write-Host ("Task Complete! Renamed {0} {1}(s) to {2}case." -f $approved.Count, $targetLabel, $Mode.ToLowerInvariant()) -ForegroundColor Green
 } finally {
+  [Console]::InputEncoding = $originalInputEncoding
+  [Console]::OutputEncoding = $originalOutputEncoding
   Write-ElapsedTime $elapsedTimer.Elapsed
 }

@@ -78,7 +78,7 @@ function Get-MonthCandidates($Root, $SameRoot, $Today, $Stats) {
       if ($SameRoot -and !$folder.Owner -and !$IncludeUnassigned) { continue }
       if (!(Test-RegularDateFile $item)) { continue }
       $reason = if ($SkipCommonFiles -and $commonFileNames.Contains($item.Name)) { 'common file' }
-        elseif ($extensions.Count -and $item.Extension.TrimStart('.') -notin $extensions) { 'file type' }
+        elseif ($extensions.Count -and !$extensions.Contains($item.Extension.TrimStart('.'))) { 'file type' }
         elseif (!(Test-FilenameTextFilter $filter $item.Name)) { 'text filter' }
       if (!$reason) {
         $month = Get-FilenameMonth $item.Name $Today

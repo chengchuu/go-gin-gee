@@ -88,6 +88,33 @@ try {
     if (!(Test-Path -LiteralPath $fileLink)) { throw 'LRC link removed' }
     Invoke-Cleanup 1 @('-Path', $directoryLink, '-Recurse')
 
+    $changingRoot = [IO.Directory]::CreateDirectory((Join-Path $root 'change-before-delete')).FullName
+    $changeTrigger = [IO.Directory]::CreateDirectory((Join-Path $changingRoot 'child')).FullName
+    $changingFile = Join-Path $changingRoot 'changed.lrc'
+    New-File $changingRoot 'changed.lrc'
+    & {
+      function Get-ChildItem([string]$LiteralPath, [switch]$Force) {
+        if ($LiteralPath -ceq $changeTrigger) {
+          [IO.File]::Delete($changingFile)
+          & mkfifo $changingFile
+          if ($LASTEXITCODE) { throw 'Could not create replacement pipe.' }
+        }
+        Microsoft.PowerShell.Management\Get-ChildItem -LiteralPath $LiteralPath -Force:$Force
+      }
+      try {
+        & $scriptPath -Path $changingRoot -Recurse
+        throw 'Expected to reject a replacement pipe.'
+      } catch {
+        if ($_.Exception.Message -notlike '*Orphan LRC file changed before deletion*') { throw }
+      }
+    }
+    if (![IO.File]::Exists($changingFile)) { throw 'Deleted the replacement pipe.' }
+
+    $literalName = [IO.Path]::Combine($outside, 'raw\lyrics.lrc')
+    [IO.File]::WriteAllText($literalName, 'fixture')
+    Invoke-Cleanup 0 @('-Path', $outside)
+    if ([IO.File]::Exists($literalName)) { throw 'Literal backslash in an LRC filename prevented cleanup.' }
+
     if ((& id -u) -ne '0') {
       $failureRoot = Join-Path $root 'scan-failure'
       $blocked = Join-Path $failureRoot 'blocked'

@@ -27,3 +27,8 @@ function Get-MediaExtensions {
   # Entries omit the leading period. All intentionally returns no filter.
   foreach ($type in $types) { $presets[$type] }
 }
+
+function Get-MediaExtensionSet([string[]]$FileType) {
+  return ,[Collections.Generic.HashSet[string]]::new(
+    [string[]]@(Get-MediaExtensions -FileType $FileType), [StringComparer]::OrdinalIgnoreCase)
+}

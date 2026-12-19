@@ -25,6 +25,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 **3. Normalize filenames**
 
 - [Image extensions: Correct mismatches](#image-extensions-correct-mismatches)
+  - [Real-world run: Correct image extensions recursively](#real-world-run-correct-image-extensions-recursively)
 - [Media filenames: Normalize recursively](#media-filenames-normalize-recursively)
 - [Sample filenames: Normalize names](#sample-filenames-normalize-names)
 - [Image filenames: Normalize dates and Unix timestamps](#image-filenames-normalize-dates-and-unix-timestamps)
@@ -818,6 +819,159 @@ kept their names. The script warned about the mislabeled MP4, ambiguous containe
 headers, and unknown signatures without renaming those files. SHA-256 hashes and
 file sizes stayed the same, strict verification passed against the original
 manifest, and a repeat run found nothing else to rename.
+
+### Real-world run: Correct image extensions recursively
+
+Recorded on December 19, 2026, using Windows PowerShell on Windows 10. The directory
+contained 1,637 files, including JPEG, PNG, WebP, HEIC, and video files. Some
+image extensions did not match their contents. The original directory manifest
+had already passed strict verification.
+
+#### Set paths
+
+Run the commands from the repository root. Use the manifest created before
+filename normalization. Do not create a new baseline.
+
+```powershell
+$path = "C:\Example\Photos"
+$manifestPath = "C:\Example\Manifests\photos-XYZ.manifest.json"
+```
+
+#### Preview extension correction
+
+```powershell
+./scripts/powershell/batch-correct-file-extensions.ps1 `
+    -Path $path `
+    -FileType All `
+    -OnCollision Stop `
+    -SkipCommonFiles `
+    -Recurse `
+    -WhatIf
+```
+
+Review the proposed corrections and warnings before applying. Stop on unexpected
+errors or unresolved collisions.
+
+#### Apply extension correction
+
+```powershell
+./scripts/powershell/batch-correct-file-extensions.ps1 `
+    -Path $path `
+    -FileType All `
+    -OnCollision Stop `
+    -SkipCommonFiles `
+    -Recurse
+```
+
+The original run corrected two PNG images that had JPEG extensions. Observed
+changes, with parent paths omitted:
+
+```text
+FA031082.jpeg -> FA031082.png
+934B1DA1.jpeg -> 934B1DA1.png
+```
+
+Actual completion output:
+
+```text
+Task Complete! Renamed 2 file(s).
+Elapsed: 11.5 s
+```
+
+The script warned about unsupported formats and conflicting identifications and
+left those files unchanged.
+
+#### Investigate format-identification warnings
+
+Read-only diagnostics with ExifTool and `Format-Hex` identified three
+representative cases:
+
+| Original extension | File signature   | ExifTool FileType | MIMEType     |
+|:-------------------|:-----------------|:------------------|:-------------|
+| `.jpeg`            | `ftypheic`       | `HEIC`            | `image/heic` |
+| `.jpg`             | `RIFF/WEBP/VP8X` | `Extended WEBP`   | `image/webp` |
+| `.webp`            | `RIFF/WEBP/VP8X` | `Extended WEBP`   | `image/webp` |
+
+The original implementation did not support HEIC and treated `Extended WEBP` as
+a disagreement even when the signature and MIME type identified WebP.
+
+Manual ExifTool diagnostics also produced filename encoding warnings. Passing
+Unicode paths directly with `-charset filename=UTF8` subsequently caused
+file-not-found errors on Windows. The script passes filenames through a UTF-8
+argument stream instead of relying on native command-line filename encoding.
+
+The updated utility recognizes `WEBP`, `WEBP (lossless)`, and `Extended WEBP`
+as WebP and supports conservative HEIC identification. It preserves valid
+extensions and their case, distinguishes unsupported formats from unknown
+signatures, ambiguous evidence, and genuine disagreements, and still requires
+agreement between the signature, ExifTool format, and MIME type. See
+[Correct file extensions](./README.md#correct-file-extensions) for the current
+rules.
+
+#### Verify file contents against the original manifest
+
+```powershell
+./scripts/powershell/directory-manifest.ps1 `
+    -Mode Verify `
+    -Path $path `
+    -ManifestPath $manifestPath `
+    -Strict
+
+$LASTEXITCODE
+```
+
+Actual verification output after the original extension correction:
+
+```text
+Summary: files=1637 missing=0 unexpected=0 skipped=0 excludedDirectories=0 excludedFiles=0
+OK: all baseline file content copies are present.
+Elapsed: 11.6 s
+0
+```
+
+#### Execution results
+
+Strict verification confirmed that all baseline content copies remained present
+and that there were no unexpected copies.
+
+| Check                          | Observed result |
+|:-------------------------------|:----------------|
+| Original manifest file count   | 1,637           |
+| Files renamed                  | 2               |
+| Extension correction elapsed   | 11.5 s          |
+| Missing content copies         | 0               |
+| Unexpected content copies      | 0               |
+| Strict verification elapsed    | 11.6 s          |
+| Verification exit code         | 0               |
+
+#### Repeat with the updated utility
+
+The updated utility passed the [fixture checks](#image-extensions-correct-mismatches),
+but no run against this real-world directory has been recorded. To check for HEIC
+and Extended WebP files the original run left unchanged, preview again:
+
+```powershell
+./scripts/powershell/batch-correct-file-extensions.ps1 `
+    -Path $path `
+    -FileType All `
+    -OnCollision Stop `
+    -SkipCommonFiles `
+    -Recurse `
+    -WhatIf
+```
+
+If there are collisions, review them before choosing `-OnCollision SuffixByNumber`,
+then preview with that policy. After reviewing the selected preview, rerun the
+command without `-WhatIf` and verify against the same original manifest with
+`-Strict`.
+
+#### Notes
+
+- Use `-FileType All` because this filter uses original extensions, not file contents.
+- An unsupported format is not necessarily damaged. Format identification does not verify the entire file structure.
+- Extension correction does not convert files or rewrite metadata.
+- Correct extensions before metadata-based date prefixing, and keep the original manifest throughout normalization.
+- The original apply and strict verification succeeded. The examples use generic paths; neither those commands nor the reusable preview examples were independently run with the substituted paths.
 
 ## Media filenames: Normalize recursively
 

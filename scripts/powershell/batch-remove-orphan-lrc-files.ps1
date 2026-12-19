@@ -30,6 +30,7 @@ try {
     $null = $audioExtensions.Add('.' + $extension)
   }
 
+  Assert-LiteralRenamePath $Path
   $root = Get-Item -LiteralPath $Path -Force
   if ($root -isnot [System.IO.DirectoryInfo]) {
     throw "Path is not a filesystem directory: $Path"
@@ -39,9 +40,15 @@ try {
   }
 
   Assert-IncludedDirectory $root $exclusions
+  $unix = [IO.Path]::DirectorySeparatorChar -eq '/'
+  function Test-PlainLyricsFile($Item) {
+    return $Item -is [IO.FileInfo] -and !($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+      (!$unix -or $Item.UnixStat.ItemType -eq 'File')
+  }
+
   $directories = [System.Collections.Generic.Queue[string]]::new()
   $directories.Enqueue($root.FullName)
-  $orphans = [System.Collections.Generic.List[string]]::new()
+  $orphans = [System.Collections.Generic.List[IO.FileInfo]]::new()
 
   # Finish every directory scan before deleting anything. Do not traverse directory links.
   while ($directories.Count -gt 0) {
@@ -50,6 +57,7 @@ try {
     foreach ($entry in $entries) {
       if ($entry.PSIsContainer) {
         if ($Recurse -and !$exclusions.Contains($entry.Name) -and !($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+          Assert-LiteralRenamePath $entry.FullName
           $directories.Enqueue($entry.FullName)
         }
       } elseif ($audioExtensions.Contains($entry.Extension)) {
@@ -57,20 +65,27 @@ try {
       }
     }
     foreach ($entry in $entries) {
-      if (!$entry.PSIsContainer -and $entry.Extension -ieq '.lrc' -and
-          !($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -and
+      if ([StringComparer]::OrdinalIgnoreCase.Equals($entry.Extension, '.lrc') -and (Test-PlainLyricsFile $entry) -and
           (Test-FilenameTextFilter $filenameFilter $entry.Name) -and
           !$audioNames.Contains($entry.BaseName)) {
-        $orphans.Add($entry.FullName)
+        $orphans.Add($entry)
       }
     }
   }
 
   $deleted = 0
-  foreach ($orphan in $orphans) {
+  foreach ($item in $orphans) {
+    $orphan = $item.FullName
     if ($WhatIfPreference) {
       Write-BatchChange -Preview -Message "Orphan LRC file: $orphan"
     } elseif ($PSCmdlet.ShouldProcess($orphan, 'Permanently delete orphan LRC file')) {
+      # Recheck the file type after preflight and any confirmation prompt.
+      $current = if ($unix -and $item.Name.Contains('\')) {
+        Get-ChildItem -LiteralPath $item.DirectoryName -File -Force | Where-Object {
+          [StringComparer]::Ordinal.Equals($_.Name, $item.Name)
+        }
+      } else { Get-Item -LiteralPath $orphan -Force }
+      if (!(Test-PlainLyricsFile $current)) { throw "Orphan LRC file changed before deletion: '$orphan'." }
       # File.Delete cannot recursively remove a directory if the path changes after scanning.
       [System.IO.File]::Delete($orphan)
       $deleted++

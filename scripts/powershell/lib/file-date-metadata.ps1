@@ -2,10 +2,10 @@
 
 function Get-FileDateMetadataKind([string]$Extension, [string]$Reader) {
   if ($Reader -eq 'Filename') { return }
-  switch ($Extension) {
-    { $_ -in '.jpg', '.jpeg', '.tif', '.tiff', '.heic', '.heif' } { return 'Image' }
-    { $_ -in '.mp4', '.mov' } { return 'Video' }
-    '.m4a' { if ($Reader -eq 'ExifTool') { return 'Audio' } }
+  switch -CaseSensitive -Regex ($Extension.ToLowerInvariant()) {
+    '\A\.(?:jpg|jpeg|tif|tiff|heic|heif)\z' { return 'Image' }
+    '\A\.(?:mp4|mov)\z' { return 'Video' }
+    '\A\.m4a\z' { if ($Reader -eq 'ExifTool') { return 'Audio' } }
   }
 }
 

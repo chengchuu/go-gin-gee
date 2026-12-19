@@ -107,6 +107,17 @@ try {
   Invoke-Padding 0 @('-Path', $separate, '-Separator', 'S', '-Length', '3', '-Recurse')
   foreach ($name in @('a', 'b')) { Assert-Names (Join-Path $separate $name) @('001S_A.mp3') }
 
+  $confirm = Join-Path $root 'confirm'
+  New-Fixture $confirm @('1S_A.mp3')
+  $confirmArgs = @('-NoProfile','-ExecutionPolicy','Bypass','-File',$scriptPath,'-Path',$confirm,'-Separator','S','-Length','3','-Confirm')
+  $declined = 'n' | & $engine @confirmArgs
+  if ($LASTEXITCODE -ne 0) { throw "Confirmation decline failed: $declined" }
+  Assert-Names $confirm @('1S_A.mp3')
+  $accepted = 'y' | & $engine @confirmArgs
+  if ($LASTEXITCODE -ne 0) { throw "A single affirmative response did not complete the rename: $accepted" }
+  Assert-Names $confirm @('001S_A.mp3')
+  if ([IO.File]::ReadAllText((Join-Path $confirm '001S_A.mp3')) -cne '1S_A.mp3') { throw 'Confirmed rename changed the contents.' }
+
   if ($IsLinux) {
     $caseDistinct = Join-Path $root 'case-distinct'
     New-Fixture $caseDistinct @('1S_a.mp3', '1S_A.mp3')

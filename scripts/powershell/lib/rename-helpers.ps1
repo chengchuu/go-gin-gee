@@ -1,4 +1,5 @@
 . (Join-Path $PSScriptRoot 'batch-output.ps1')
+. (Join-Path $PSScriptRoot 'directory-index.ps1')
 
 function Test-RenameDestinationExists([string]$Path) {
   try { $null = [IO.File]::GetAttributes($Path); return $true }
@@ -184,10 +185,14 @@ function Get-RenameCollisionGroups($Entries) {
     $parents[$entry.ParentPath].Add($entry)
   }
   foreach ($parent in $parents.GetEnumerator()) {
-    $targets = [Collections.Generic.Dictionary[string,object]]::new((Get-RenameTargetComparer $parent.Key))
+    if ($parent.Value.Count -lt 2) { continue }
+    $directory = if ($IsMacOS) { New-DateDirectoryIndex $parent.Key -CaseInsensitive }
+    $comparer = if ($directory) { $directory.Comparer } else { Get-RenameTargetComparer $parent.Key }
+    $targets = [Collections.Generic.Dictionary[string,object]]::new($comparer)
     foreach ($entry in $parent.Value) {
-      if (!$targets.ContainsKey($entry.TargetPath)) { $targets[$entry.TargetPath] = [Collections.Generic.List[object]]::new() }
-      $targets[$entry.TargetPath].Add($entry)
+      $key = if ($directory) { Get-DateTargetKey $directory $entry.NewName } else { $entry.NewName }
+      if (!$targets.ContainsKey($key)) { $targets[$key] = [Collections.Generic.List[object]]::new() }
+      $targets[$key].Add($entry)
     }
     foreach ($target in $targets.GetEnumerator()) {
       if ($target.Value.Count -gt 1) { ,$target.Value }

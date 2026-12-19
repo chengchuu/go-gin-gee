@@ -30,6 +30,7 @@ try {
   function Get-RealDirectory {
     param([string]$LiteralPath)
 
+    Assert-LiteralRenamePath $LiteralPath
     $directory = Get-Item -LiteralPath $LiteralPath -Force
     if ($directory -isnot [System.IO.DirectoryInfo] -or
         ($directory.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
@@ -43,6 +44,9 @@ try {
       throw '-IncludeEmptySubtrees requires -Recurse.'
     }
 
+    $placeholderNames = [Collections.Generic.HashSet[string]]::new(
+      [string[]]@('.gitkeep', '.DS_Store'), [StringComparer]::Ordinal)
+    $unix = [IO.Path]::DirectorySeparatorChar -eq '/'
     $root = Get-RealDirectory $Path
     Assert-IncludedDirectory $root $exclusions
     $rootNode = [pscustomobject]@{ Path = $root.FullName; Parent = $null; Eligible = $false; Blocked = $false }
@@ -72,7 +76,8 @@ try {
           }
           if (!$IncludeEmptySubtrees) { $node.Eligible = $false }
         } elseif (!$isRoot -and $IncludePlaceholderFiles -and
-                  $entry -is [System.IO.FileInfo] -and @('.gitkeep', '.DS_Store') -ccontains $entry.Name) {
+                  $entry -is [System.IO.FileInfo] -and $placeholderNames.Contains($entry.Name) -and
+                  (!$unix -or $entry.UnixStat.ItemType -eq 'File')) {
           $node.Placeholders.Add($entry.Name)
         } else {
           $node.Eligible = $false
@@ -125,6 +130,7 @@ try {
       foreach ($entry in $current) {
         if ($entry -isnot [System.IO.FileInfo] -or
             ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or
+            ($unix -and $entry.UnixStat.ItemType -ne 'File') -or
             !$node.Placeholders.Contains($entry.Name)) {
           throw "Directory contents changed before deletion at '$($node.Path)'."
         }

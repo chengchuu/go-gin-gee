@@ -73,6 +73,7 @@ try {
         })
       } finally { $raw.Dispose() }
     }
+    if (@($Names | Where-Object { $_ -isnot [string] }).Count) { throw "Manifest $Field entries must be strings." }
     return ,$Names
   }
 
@@ -98,11 +99,11 @@ try {
     }
     $includeText = [string[]]@()
     if ($doc.PSObject.Properties['includeText'] -and $null -ne $doc.includeText) {
-      $includeText = [string[]]@($doc.includeText)
+      $includeText = Read-LiteralNames $json 'includeText' $doc.includeText
     }
     $excludeText = [string[]]@()
     if ($doc.PSObject.Properties['excludeText'] -and $null -ne $doc.excludeText) {
-      $excludeText = [string[]]@($doc.excludeText)
+      $excludeText = Read-LiteralNames $json 'excludeText' $doc.excludeText
     }
     $recordedFilter = New-FilenameTextFilter @{
       IncludeText=$includeText
@@ -138,6 +139,7 @@ try {
 
   try {
     if ($Strict -and $Mode -ne 'Verify') { throw '-Strict is only valid for verification.' }
+    Assert-LiteralRenamePath $Path
     $root = Get-Item -LiteralPath $Path -Force
     if ($root -isnot [IO.DirectoryInfo] -or ($root.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
       throw "Expected a real directory: $Path"
@@ -146,6 +148,7 @@ try {
       if ($Mode -eq 'Verify' -or !$root.Parent) { throw '-ManifestPath is required for verification or a filesystem root.' }
       $ManifestPath = Join-Path $root.Parent.FullName ("{0}-{1:yyyyMMdd}.manifest.json" -f $root.Name, (Get-Date))
     }
+    Assert-LiteralRenamePath $ManifestPath
     $file = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ManifestPath)
     $parent = Get-Item -LiteralPath ([IO.Path]::GetDirectoryName($file)) -Force
     if ($parent -isnot [IO.DirectoryInfo]) { throw 'Manifest parent must be an existing directory.' }
@@ -214,9 +217,11 @@ try {
         if (Test-RegularFile $item) {
           if ($fileExclusions.Contains($item.Name)) { $excludedFiles++; continue }
           if (!(Test-FilenameTextFilter $filenameFilter $item.Name)) { $excludedFiles++; continue }
+          Assert-LiteralRenamePath $item.FullName
           $files.Add($relative, (Get-FileRecord $item $relative))
         } elseif ($item -is [IO.DirectoryInfo] -and !($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
           if ($exclusions.Contains($item.Name)) { $excludedDirectories++; continue }
+          Assert-LiteralRenamePath $item.FullName
           $pending.Push(@{ dir=$item; prefix=$relative + '/' })
         } else {
           Write-Output "Skipped (link or special file): $relative"

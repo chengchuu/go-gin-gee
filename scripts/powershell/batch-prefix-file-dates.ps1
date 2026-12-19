@@ -34,7 +34,7 @@ try {
 
   $ErrorActionPreference = 'Stop'
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
-  $presetExtensions = @(Get-MediaExtensions -FileType $FileType)
+  $presetExtensions = Get-MediaExtensionSet $FileType
   $suffixBySize = $OnCollision -eq 'SuffixBySize'
   $filenameFilter = New-FilenameTextFilter $PSBoundParameters
   $shellReader = $null
@@ -62,7 +62,7 @@ try {
     $items = @(Get-IncludedRenameItems $root.FullName $exclusions 'File' $Recurse -RequireLiteralDirectories | Where-Object {
       (!$SkipCommonFiles -or !$commonFileNames.Contains($_.Name)) -and
       (Test-FilenameTextFilter $filenameFilter $_.Name) -and
-      (Test-RegularDateFile $_) -and ($presetExtensions.Count -eq 0 -or $presetExtensions -icontains $_.Extension.TrimStart('.'))
+      (Test-RegularDateFile $_) -and ($presetExtensions.Count -eq 0 -or $presetExtensions.Contains($_.Extension.TrimStart('.')))
     })
     [string[]]$paths = @($items | ForEach-Object { $_.FullName })
     [Array]::Sort($paths, $items, [StringComparer]::Ordinal)

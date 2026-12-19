@@ -21,8 +21,7 @@ try {
   . (Join-Path $PSScriptRoot 'lib/numeric-rename-suffixes.ps1')
   . (Join-Path $PSScriptRoot 'lib/file-extension-detection.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
-  $extensions = [Collections.Generic.HashSet[string]]::new(
-    [string[]]@(Get-MediaExtensions -FileType $FileType), [StringComparer]::OrdinalIgnoreCase)
+  $extensions = Get-MediaExtensionSet $FileType
   $application = Get-Command exiftool -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if (!$application) { throw 'ExifTool is not on PATH. Install ExifTool before correcting file extensions.' }
   Assert-LiteralRenamePath $Path

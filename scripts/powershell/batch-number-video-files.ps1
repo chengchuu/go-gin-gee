@@ -20,11 +20,14 @@ try {
   $filenameFilter = New-FilenameTextFilter $PSBoundParameters
 
   $ErrorActionPreference = 'Stop'
+  Assert-LiteralRenamePath $Path
   if (!(Test-Path -LiteralPath $Path -PathType Container)) { throw "Expected directory: $Path" }
   Assert-IncludedDirectory (Get-Item -LiteralPath $Path -Force) $exclusions
-  $extensions = '.mp4','.mov','.mkv','.avi','.wmv','.flv','.webm','.m4v','.mpeg','.mpg','.3gp','.ts'
+  $extensions = [Collections.Generic.HashSet[string]]::new(
+    [string[]]@('.mp4','.mov','.mkv','.avi','.wmv','.flv','.webm','.m4v','.mpeg','.mpg','.3gp','.ts'),
+    [StringComparer]::OrdinalIgnoreCase)
   $files = @(Get-ChildItem -LiteralPath $Path -File | Where-Object {
-    (!$SkipCommonFiles -or !$commonFileNames.Contains($_.Name)) -and ($extensions -contains $_.Extension) -and
+    (!$SkipCommonFiles -or !$commonFileNames.Contains($_.Name)) -and $extensions.Contains($_.Extension) -and
     (Test-FilenameTextFilter $filenameFilter $_.Name)
   } |
     Sort-Object LastWriteTime, Name)
@@ -32,6 +35,7 @@ try {
     $file = $files[$i]
     $name = 'VID{0:D4}{1}' -f ($i + 1), $file.Extension
     if (![string]::Equals($file.Name, $name, [StringComparison]::Ordinal)) {
+      Assert-LiteralRenamePath $file.FullName
       [pscustomobject]@{ Item = $file; NewName = $name; ParentPath = $file.DirectoryName
         TargetPath = Join-Path $file.DirectoryName $name; TempPath = $null }
     }

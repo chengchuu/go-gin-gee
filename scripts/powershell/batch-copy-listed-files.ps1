@@ -22,6 +22,7 @@ try {
 
   $ErrorActionPreference = 'Stop'
   function Get-RootDirectory([string]$Path) {
+    Assert-LiteralRenamePath $Path
     $dir = Get-Item -LiteralPath $Path -Force
     if ($dir -isnot [IO.DirectoryInfo]) { throw "Expected filesystem directory: $Path" }
     for ($parent = $dir; $null -ne $parent; $parent = $parent.Parent) {
@@ -113,6 +114,7 @@ try {
   if (Test-SameFilesystemPath -Left $source -Right $destination) { throw 'Source and destination roots must be distinct.' }
   $seenComparer = Get-RenameTargetComparer $destination
   $seen = [Collections.Generic.Dictionary[string,string]]::new($seenComparer)
+  Assert-LiteralRenamePath $FileList
   $plan = @(foreach ($line in Get-Content -LiteralPath $FileList -Encoding UTF8) {
     $name = $line.Trim()
     if (!$name) { continue }

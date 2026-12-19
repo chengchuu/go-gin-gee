@@ -44,6 +44,8 @@ param(
 
 . (Join-Path $PSScriptRoot 'lib/elapsed-time.ps1')
 $elapsedTimer = [Diagnostics.Stopwatch]::StartNew()
+$originalInputEncoding = [Console]::InputEncoding
+$originalOutputEncoding = [Console]::OutputEncoding
 try {
   . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
   . (Join-Path $PSScriptRoot 'lib/common-file-names.ps1')
@@ -53,7 +55,7 @@ try {
   . (Join-Path $PSScriptRoot 'lib/name-date-policy.ps1')
   if ($OnCollision -eq 'SuffixByNumber') { . (Join-Path $PSScriptRoot 'lib/numeric-rename-suffixes.ps1') }
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
-  $presetExtensions = @(Get-MediaExtensions -FileType $FileType)
+  $presetExtensions = Get-MediaExtensionSet $FileType
   $filenameFilter = New-FilenameTextFilter $PSBoundParameters
   $utcCutoff = if ($ConvertUnixMilliseconds) { (Get-Date).ToUniversalTime().Date }
 
@@ -160,7 +162,7 @@ try {
     $isDirectory = $item.PSIsContainer
     if (!$isDirectory) {
       if ($SkipCommonFiles -and $commonFileNames.Contains($item.Name)) { continue }
-      if ($presetExtensions.Count -and $presetExtensions -inotcontains $item.Extension.TrimStart('.')) { continue }
+      if ($presetExtensions.Count -and !$presetExtensions.Contains($item.Extension.TrimStart('.'))) { continue }
     }
     if (!(Test-FilenameTextFilter $filenameFilter $item.Name -Directory:$isDirectory)) { continue }
     $extension = if ($isDirectory) { '' } else { $item.Extension }
@@ -224,5 +226,7 @@ try {
 
   Write-Host ("Task Complete! Renamed {0} {1}(s)." -f $approved.Count, $targetLabel) -ForegroundColor Green
 } finally {
+  [Console]::InputEncoding = $originalInputEncoding
+  [Console]::OutputEncoding = $originalOutputEncoding
   Write-ElapsedTime $elapsedTimer.Elapsed
 }

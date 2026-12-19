@@ -6,7 +6,7 @@ Run commands from the repository root unless noted. Replace quoted placeholders 
 
 [Go](#go) · [TypeScript](#typescript) · [PowerShell](#powershell) · [Bash](#bash)
 
-[Windows 10 tests](#run-powershell-regression-tests) · [PowerShell utilities](#convert-name-case) · [Date prefix](#prefix-files-with-their-dates) · [Exclusions](#exclude-directory-names)
+[Windows 10 tests](#run-powershell-regression-tests) · [PowerShell utilities](#correct-file-extensions) · [Date prefix](#prefix-files-with-their-dates) · [Exclusions](#exclude-directory-names)
 
 **When generating a command:** identify the shell, target path or URL, desired result, and whether changes should be recursive. If a missing detail could change which files or repositories are affected, ask for it. Quote paths and literal replacement values for the user's shell. Show the command without running it. For renames or deletion, give the documented preview first; if the tool has no preview, say so. Do not invent a dry-run flag or silently choose a destructive alternative.
 
@@ -202,7 +202,7 @@ node scripts/typescript/src/fetch-complete-branches.ts --path "<clone>"
 
 Run these commands in PowerShell. Use `pwsh` for PowerShell 7 or `powershell.exe` for Windows PowerShell. The [playground](./PLAYGROUND.read.md) includes Windows 10 command lines. From outside a PowerShell session, invoke the script with `pwsh -NoProfile -File` or, on Windows 10, `powershell.exe -NoProfile -File`, followed by the script path and its arguments.
 
-All 13 PowerShell utilities apply [default directory exclusions](#exclude-directory-names). Use `-NoDefaultExclusions` to turn off the built-in list. When copying the tools elsewhere, keep their `lib` directory alongside them.
+All 14 PowerShell utilities apply [default directory exclusions](#exclude-directory-names). Use `-NoDefaultExclusions` to turn off the built-in list. When copying the tools elsewhere, keep their `lib` directory alongside them.
 
 Batch utilities show the same paths in previews and completed operations. Yellow `[PREVIEW]` rows describe proposed changes. Green `[RENAMED]`, `[COPIED]`, `[MOVED]`, `[CREATED]`, and `[DELETED]` rows report completed changes only. Recursive renames show paths relative to the selected root at each step, before any later parent rename. Transfers between roots show full paths. Use `-Confirm` for interactive approval.
 
@@ -234,6 +234,40 @@ For these three scripts, `-TargetType All` renames both files and directories in
 In mixed mode, `-FileType`, `-SkipCommonFiles`, and extension switches affect files only. For example, `-FileType Image` still allows directory renames, even in folders without images. Files skipped by the filters keep their names, but their paths change if a parent is renamed.
 
 If a rename fails, the batch stops and attempts to restore items still at temporary names. Completed renames stay in place. If a restore fails, the script reports the temporary, original, and intended final paths. This is not a transaction and cannot recover from forced termination or power loss.
+
+### Correct file extensions
+
+Use `batch-correct-file-extensions.ps1` before filename normalization and metadata-based date prefixing. It corrects mismatched image extensions without rewriting files. [ExifTool](https://exiftool.org/) must be on your PATH, even for a preview; check with `exiftool -ver`.
+
+```powershell
+# Preview, then run without -WhatIf after reviewing the changes.
+./scripts/powershell/batch-correct-file-extensions.ps1 -Path "<directory>" -Recurse -WhatIf
+./scripts/powershell/batch-correct-file-extensions.ps1 -Path "<directory>" -Recurse
+```
+
+| Parameter              | Value           | Required / default | Description                                                               |
+| ---------------------- | --------------- | ------------------ | ------------------------------------------------------------------------- |
+| `-Path`                | Directory       | Required           | Root directory to scan; its name is not changed.                          |
+| `-FileType`            | Preset list     | `All`              | [Filter by original extension](#filter-files-by-media-type), not content. |
+| `-Recurse`             | Switch          | Off                | Include eligible subdirectories.                                         |
+| `-OnCollision`         | Collision mode  | `Stop`             | Stop before any renames, or use `SuffixByNumber` to keep every copy.       |
+| `-SkipCommonFiles`     | Switch          | On                 | Skip [common filenames](#skip-common-files).                              |
+| `-ExcludeNames`        | Directory names | None               | Add [directory exclusions](#exclude-directory-names).                    |
+| `-NoDefaultExclusions` | Switch          | Off                | Disable the built-in directory exclusions.                               |
+| `-WhatIf`              | Switch          | Off                | Show planned renames without changing files.                             |
+| `-Confirm`             | Switch          | Off                | Ask before approving each rename.                                        |
+
+The file signature, ExifTool `FileType`, and ExifTool `MIMEType` must agree. A valid extension keeps its spelling and case. A correction uses the canonical lowercase extension and leaves the stem alone unless a suffix is needed.
+
+| Detected format | Accepted extensions       | Canonical extension |
+| --------------- | ------------------------- | ------------------- |
+| JPEG            | `.jpg`, `.jpeg`, `.jpe`   | `.jpg`              |
+| PNG             | `.png`                    | `.png`              |
+| WebP            | `.webp`                   | `.webp`             |
+
+The script warns and leaves extensionless filenames and unknown, unsupported, or ambiguous formats unchanged. It skips hidden files, links, and special files. ExifTool errors, unexpected diagnostics, or incomplete results stop the batch before renaming. Identification does not validate or repair a file or its metadata.
+
+Collisions are checked without regard to case. With `-OnCollision SuffixByNumber`, a conflicting target gets the first available suffix starting at `_2`, skipping existing names and other planned destinations. The script never overwrites, merges, or deletes copies. See the [standard normalization workflow](./PLAYGROUND.read.md#new-directories-standard-normalization-workflow) for strict verification against the original manifest.
 
 ### Convert name case
 
@@ -642,7 +676,7 @@ Get-ChildItem -LiteralPath '.\scripts\powershell\test' -Filter 'test-*.ps1' -Fil
 
 Each suite runs in a separate process. `-ExecutionPolicy Bypass` applies only to that process; it does not change the machine's execution policy. If PowerShell 7 is installed on Windows, replace `powershell.exe` with `pwsh`. On macOS or Linux, use `pwsh -NoProfile -File ./scripts/powershell/test/test-directory-manifest.ps1`.
 
-The date-prefix regression suite (`test-batch-prefix-file-dates.ps1`) does not require a metadata reader.
+The date-prefix regression suite (`test-batch-prefix-file-dates.ps1`) does not require a metadata reader. The extension-correction regression suite checks dependency errors without ExifTool and runs its embedded image fixtures when ExifTool is on PATH.
 
 #### Check ExifTool with real media
 
@@ -657,11 +691,11 @@ Run the optional [real-media ExifTool check](../guides/POWERSHELL_FILE_DATE_PREF
 
 ### Filter files by media type
 
-Case conversion, text replacement, date normalization, file date prefixing, monthly organization, and numeric prefix padding accept one or more `-FileType` presets. A file matches if its original extension belongs to any selected preset. Directory mode ignores the filter.
+Extension correction, case conversion, text replacement, date normalization, file date prefixing, monthly organization, and numeric prefix padding accept one or more `-FileType` presets. A file matches if its original extension belongs to any selected preset. Directory mode ignores the filter.
 
 Use a native array (`-FileType Image,Video`) or a comma-separated string (`-FileType 'Image,Video'`). Matching is case-insensitive. Spaces around entries and duplicate selections are ignored. Empty entries, unknown presets, and combining `All` with another preset are invalid.
 
-Use `Image,Video,Audio` for supported media only, `Document` for documents, or `Document,Image` for both documents and images. Omit `-FileType` or use `All` to include other extensions and extensionless files too. Selection uses the original extension, not file contents.
+Use `Image,Video,Audio` for supported media only, `Document` for documents, or `Document,Image` for both documents and images. Omit `-FileType` or use `All` to include other extensions and extensionless files in the scan. Selection uses the original extension, not file contents. Extension correction still leaves extensionless files unchanged.
 
 - **Document:** md, markdown, txt, rtf, pdf, doc, docx, docm, xls, xlsx, xlsm, xlsb, csv, tsv, ppt, pptx, pptm, pps, ppsx, odt, ods, odp.
 - **Video:** mp4, mov, mkv, avi, wmv, flv, webm, m4v, mpeg, mpg, 3gp, ts, m2ts, mts, ogv.
@@ -698,7 +732,7 @@ The switch matches exact original filenames, case-insensitively, at every scanne
 
 ### Exclude directory names
 
-Directory exclusions are on by default for all 13 PowerShell utilities. The built-in list is `.git`, `.svn`, `.hg`, `.bzr`, `.jj`, `.sl`, `.vscode`, `.idea`, `.vs`, and `node_modules`. Pass `-NoDefaultExclusions` to disable that list. Any names you pass with `-ExcludeNames` still apply.
+Directory exclusions are on by default for all 14 PowerShell utilities. The built-in list is `.git`, `.svn`, `.hg`, `.bzr`, `.jj`, `.sl`, `.vscode`, `.idea`, `.vs`, and `node_modules`. Pass `-NoDefaultExclusions` to disable that list. Any names you pass with `-ExcludeNames` still apply.
 
 Manifest verification is the exception: it uses the baseline's saved exclusions. If you supply either exclusion option during verification, the resulting list must match the baseline.
 

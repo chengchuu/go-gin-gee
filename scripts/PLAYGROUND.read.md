@@ -4,7 +4,7 @@ Use the [CLI reference](./README.md) to build a command. Use this playground to 
 
 After a successful run, append a case under a heading that names the goal and link it in the table of contents. Include the situation, OS and shell, command you ran, and result you observed. Redact credentials and private paths. If you ran only a preview, record what it showed, not what an actual run would change.
 
-For new PowerShell runs, [directory exclusions](./README.md#exclude-directory-names) are on by default in all 13 utilities. Use `-NoDefaultExclusions` to disable the built-in directory list. File renamers and new manifests also [skip common filenames](./README.md#skip-common-files) by default. To include those files, call the script from a PowerShell session with `-SkipCommonFiles:$false`. Manifest verification uses the directory and filename exclusions saved in the baseline, even if it was created before the defaults changed.
+For new PowerShell runs, [directory exclusions](./README.md#exclude-directory-names) are on by default in all 14 utilities. Use `-NoDefaultExclusions` to disable the built-in directory list. File renamers and new manifests also [skip common filenames](./README.md#skip-common-files) by default. To include those files, call the script from a PowerShell session with `-SkipCommonFiles:$false`. Manifest verification uses the directory and filename exclusions saved in the baseline, even if it was created before the defaults changed.
 
 The current utilities print an `Elapsed:` line after previews, no-op runs, and ordinary failures or successful runs. The recorded commands and output below reflect the versions used for those runs.
 
@@ -24,6 +24,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 
 **3. Normalize filenames**
 
+- [Image extensions: Correct mismatches](#image-extensions-correct-mismatches)
 - [Media filenames: Normalize recursively](#media-filenames-normalize-recursively)
 - [Sample filenames: Normalize names](#sample-filenames-normalize-names)
 - [Image filenames: Normalize dates and Unix timestamps](#image-filenames-normalize-dates-and-unix-timestamps)
@@ -88,7 +89,29 @@ Apply:
     -Path $path -Recurse -IncludeEmptySubtrees -Delete
 ```
 
-**2. Uppercase file and directory names**
+**2. Correct file extensions**
+
+Use [extension correction](./README.md#correct-file-extensions) before any
+filename normalization or metadata-based date prefixing. `All` finds mislabeled
+images even when the original extension isn't in the `Image` preset. Unknown
+formats keep their current names. Resolve collisions before applying; keep the
+original manifest.
+
+Preview:
+
+```powershell
+./scripts/powershell/batch-correct-file-extensions.ps1 `
+    -Path $path -Recurse -FileType All -OnCollision Stop -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-correct-file-extensions.ps1 `
+    -Path $path -Recurse -FileType All -OnCollision Stop
+```
+
+**3. Uppercase file and directory names**
 
 Convert English letters in file stems and directory names. Leave file extensions unchanged.
 
@@ -106,7 +129,7 @@ Apply:
     -Path $path -Recurse -TargetType All -Mode Upper
 ```
 
-**3. Replace separators and collapse underscores**
+**4. Replace separators and collapse underscores**
 
 Replace hyphens, spaces and parentheses with underscores, then collapse pairs once.
 
@@ -146,10 +169,10 @@ Apply:
     -Replace "__=_"
 ```
 
-**4. Normalize dates and Unix milliseconds**
+**5. Normalize dates and Unix milliseconds**
 
-Normalize files and directories together, children before parents. Steps 4 through 6
-share the same minimum date: **1900-01-01, inclusive**. Steps 4 and 6 warn about earlier
+Normalize files and directories together, children before parents. Steps 5 through 7
+share the same minimum date: **1900-01-01, inclusive**. Steps 5 and 7 warn about earlier
 dates and impossible calendar dates such as `20250230`, leave those tokens
 unchanged, and continue checking other dates in the same name.
 
@@ -173,7 +196,7 @@ Apply:
     -Path $path -Recurse -TargetType All -ConvertUnixMilliseconds
 ```
 
-**5. Prefix directory names with dates**
+**6. Prefix directory names with dates**
 
 Use only the directory's own name. For example, `TRAVEL_202305` becomes
 `202305_TRAVEL`, while `202305_TRIP_20230520` stays unchanged to preserve
@@ -193,11 +216,11 @@ Apply:
 ./scripts/powershell/batch-prefix-directory-dates.ps1 -Path $path -Recurse
 ```
 
-**6. Prefix filenames with dates**
+**7. Prefix filenames with dates**
 
 Check the selected sources: `MET` indicates metadata and `NAM` a filename date.
 Invalid dates cannot supply the prefix, even from metadata. Without a valid
-metadata date, the file from step 4 becomes `19000101_NAM_1899_12_31_trip.JPG`.
+metadata date, the file from step 5 becomes `19000101_NAM_1899_12_31_trip.JPG`.
 If neither source provides a valid date, this step leaves the filename unchanged.
 
 Filesystem fallback stays off. `SuffixBySize` preserves separate copies instead
@@ -219,7 +242,7 @@ Apply:
     -MetadataSource ExifTool -DateSourceLabel -OnCollision SuffixBySize
 ```
 
-**7. Verify against the original baseline**
+**8. Verify against the original baseline**
 
 ```powershell
 ./scripts/powershell/directory-manifest.ps1 -Mode Verify -Path $path -ManifestPath $manifestPath -Strict
@@ -777,6 +800,20 @@ $LASTEXITCODE
 Summary: files=3424 missing=0 unexpected=0 changed=0 timestampOnly=0 skipped=0 excludedDirectories=2
 OK: regular file paths and contents match.
 ```
+
+## Image extensions: Correct mismatches
+
+Recorded fixture run: PowerShell 7.4.18 on macOS with ExifTool 13.66. The test
+created temporary files, previewed and applied the correction, then verified
+the original manifest in strict mode. No personal files were used.
+
+```powershell
+./scripts/powershell/test/test-batch-correct-file-extensions.ps1
+```
+
+Preview and apply agreed on the new names, including `JPEG.png` → `JPEG.jpg` and
+`Web.jpg` → `Web.webp`. SHA-256 hashes and file sizes stayed the same. The strict
+verification passed, and a repeat run found nothing else to rename.
 
 ## Media filenames: Normalize recursively
 

@@ -1,6 +1,6 @@
 . (Join-Path $PSScriptRoot 'directory-index.ps1')
 
-function Set-NumericRenameSuffixes($Entries) {
+function Set-NumericRenameSuffixes($Entries, [switch]$OrdinalSourceOrder) {
   $culture = [Globalization.CultureInfo]::InvariantCulture
   foreach ($parent in (Group-DateParents $Entries).GetEnumerator()) {
     $directory = New-DateDirectoryIndex $parent.Key -CaseInsensitive
@@ -12,7 +12,8 @@ function Set-NumericRenameSuffixes($Entries) {
       $byPriority = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
       foreach ($entry in $group) {
         # Pad to the width of Int64.MaxValue, the priority for names without a converted timestamp.
-        $key = $entry.FirstUnixMilliseconds.ToString('D19', $culture) + $entry.Item.FullName
+        $key = if ($OrdinalSourceOrder) { $entry.Item.FullName }
+          else { $entry.FirstUnixMilliseconds.ToString('D19', $culture) + $entry.Item.FullName }
         $byPriority.Add($key, $entry)
       }
       [string[]]$keys = @($byPriority.Keys)

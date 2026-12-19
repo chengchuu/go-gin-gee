@@ -811,9 +811,13 @@ the original manifest in strict mode. No personal files were used.
 ./scripts/powershell/test/test-batch-correct-file-extensions.ps1
 ```
 
-Preview and apply agreed on the new names, including `JPEG.png` → `JPEG.jpg` and
-`Web.jpg` → `Web.webp`. SHA-256 hashes and file sizes stayed the same. The strict
-verification passed, and a repeat run found nothing else to rename.
+Preview and apply agreed on the new names. For example, the Extended WebP fixture
+`Extended.jpg` became `Extended.webp`, and the HEIC fixture `天空.jpeg` became
+`天空.heic`. Correctly named `.webp`, `.WEBP`, `.heic`, and `.HEIC` fixtures
+kept their names. The script warned about the mislabeled MP4, ambiguous container
+headers, and unknown signatures without renaming those files. SHA-256 hashes and
+file sizes stayed the same, strict verification passed against the original
+manifest, and a repeat run found nothing else to rename.
 
 ## Media filenames: Normalize recursively
 

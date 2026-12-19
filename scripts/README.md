@@ -259,13 +259,17 @@ Use `batch-correct-file-extensions.ps1` before filename normalization and metada
 
 The file signature, ExifTool `FileType`, and ExifTool `MIMEType` must agree. A valid extension keeps its spelling and case. A correction uses the canonical lowercase extension and leaves the stem alone unless a suffix is needed.
 
-| Detected format | Accepted extensions       | Canonical extension |
-| --------------- | ------------------------- | ------------------- |
-| JPEG            | `.jpg`, `.jpeg`, `.jpe`   | `.jpg`              |
-| PNG             | `.png`                    | `.png`              |
-| WebP            | `.webp`                   | `.webp`             |
+| Detected format | Accepted extensions     | Canonical extension |
+|:----------------|:------------------------|:--------------------|
+| JPEG            | `.jpg`, `.jpeg`, `.jpe` | `.jpg`              |
+| PNG             | `.png`                  | `.png`              |
+| WebP            | `.webp`                 | `.webp`             |
+| HEIC            | `.heic`                 | `.heic`             |
 
-The script warns and leaves extensionless filenames and unknown, unsupported, or ambiguous formats unchanged. It skips hidden files, links, and special files. ExifTool errors, unexpected diagnostics, or incomplete results stop the batch before renaming. Identification does not validate or repair a file or its metadata.
+- **WebP:** Checks the RIFF/WEBP header and its first chunk: `VP8 `, `VP8L`, or `VP8X`. The ExifTool labels `WEBP`, `WEBP (lossless)`, and `Extended WEBP` all require `image/webp`.
+- **HEIC:** Requires a leading, bounded `ftyp` box with the `heic` major brand, an explicit compatible HEVC still-image brand (`heic` or `heix`), no unrecognized compatible brands, and a complete top-level `meta` box found within the next 32 ordinary boxes. ExifTool must report `HEIC` and `image/heic`. A generic `mif1` major brand, HEVC sequences, AVIF, MP4, and QuickTime do not qualify.
+
+The script leaves extensionless files unchanged and skips hidden files, links, and special files. Warnings distinguish unknown signatures, recognized but unsupported formats, and incomplete or ambiguous evidence. If the signature and ExifTool disagree, the warning shows both identifications and the file is left unchanged. ExifTool errors, unexpected diagnostics, or incomplete results still stop the batch before renaming. Format identification does not validate, repair, convert, or rewrite a file or its metadata.
 
 Collisions are checked without regard to case. With `-OnCollision SuffixByNumber`, a conflicting target gets the first available suffix starting at `_2`, skipping existing names and other planned destinations. The script never overwrites, merges, or deletes copies. See the [standard normalization workflow](./PLAYGROUND.read.md#new-directories-standard-normalization-workflow) for strict verification against the original manifest.
 

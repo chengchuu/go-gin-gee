@@ -8,6 +8,9 @@ $manifestTool = Join-Path $scripts 'directory-manifest.ps1'
 $png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'
 $jpeg = '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z'
 $webp = 'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA'
+# cwebp-generated image, wrapped by webpmux with an XMP chunk to produce VP8X.
+$extended = 'UklGRsgAAABXRUJQVlA4WAoAAAAEAAAAAAAAAAAAVlA4IDAAAADQAQCdASoBAAEAAgA0JaACdLoB+AADsAD+8MQL/yC5YXXI1/8gP+QH/ID/+PIAAABYTVAgcgAAADx4OnhtcG1ldGEgeG1sbnM6eD0iYWRvYmU6bnM6bWV0YS8iPjxyZGY6UkRGIHhtbG5zOnJkZj0iaHR0cDovL3d3dy53My5vcmcvMTk5OS8wMi8yMi1yZGYtc3ludGF4LW5zIyIvPjwveDp4bXBtZXRhPg=='
+$lossless = 'UklGRhwAAABXRUJQVlA4TA8AAAAvAAAAAAcQ/Y/+ByKi/wEA'
 $wave = 'UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQIAAACAgA=='
 $fixture = [IO.Directory]::CreateDirectory((Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())))
 
@@ -36,8 +39,10 @@ function Assert-SameLines([string[]]$Actual, [string[]]$Expected) {
 }
 
 try {
-  $root = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName "Album-$([char]0x00E9)")).FullName
-  $exifTool = Get-Command exiftool -CommandType Application -ErrorAction SilentlyContinue
+  # Keep this script ASCII for Windows PowerShell 5.1.
+  $chinese = "$([char]0x5929)$([char]0x7A7A)"
+  $root = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName "Album-$chinese")).FullName
+  $exifTool = Get-Command exiftool -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   $originalPath = $env:PATH
   try {
     $env:PATH = $fixture.FullName
@@ -70,6 +75,16 @@ try {
     $mock.ExitCode = 1
     Assert-Fails { Read-ExifToolFormats 'mock' @($file) } 'exit 1'
   }
+  foreach ($wrong in @(
+      @{ Signature='HEIC'; Mime='image/heic'; Type='MP4'; ReportedMime='video/mp4' },
+      @{ Signature='HEIC'; Mime='image/heic'; Type='HEIC'; ReportedMime='image/heif' },
+      @{ Signature='HEIC'; Mime='image/heic'; Type='HEIF'; ReportedMime='image/heic' },
+      @{ Signature='WEBP'; Mime='image/webp'; Type='Extended WEBP'; ReportedMime='image/png' },
+      @{ Signature='WEBP'; Mime='image/webp'; Type='Not Extended WEBP'; ReportedMime='image/webp' }
+    )) {
+    $record = @{ 'File:FileType'=$wrong.Type; 'File:MIMEType'=$wrong.ReportedMime }
+    if (Test-ExtensionIdentification $wrong.Signature $wrong.Mime $record) { throw "Accepted conflicting identification: $($wrong.Type) / $($wrong.ReportedMime)" }
+  }
   if (!$exifTool) {
     Write-Host 'PASS: missing dependency and format protocol; SKIP: real image tests (ExifTool not on PATH).'
     return
@@ -82,6 +97,31 @@ try {
   New-TestFile $root "$unicode.jpeg" $png
   New-TestFile $root 'JPEG.png' $jpeg
   New-TestFile $root 'Web.jpg' $webp
+  New-TestFile $root 'Extended.jpg' $extended
+  New-TestFile $root 'Extended-lower.webp' $extended
+  New-TestFile $root 'Extended-upper.WEBP' $extended
+  New-TestFile $root 'Lossless.jpg' $lossless
+  $heicFixture = Join-Path $PSScriptRoot 'fixtures/heic/failure_magick.HEIC'
+  foreach ($name in "$chinese.jpeg",'HEIC-lower.heic','HEIC-upper.HEIC') {
+    [IO.File]::Copy($heicFixture, (Join-Path $root $name))
+  }
+  [IO.File]::Copy((Join-Path $PSScriptRoot 'fixtures/mp4/flower.mp4'), (Join-Path $root 'Video.jpeg'))
+  # Negative ftyp fixtures isolate brand evidence from ExifTool's own parser.
+  $boxCases = [ordered]@{
+    'Generic.jpeg' = @(24, 'mif1', 'mif1heic')
+    'Conflict.jpeg' = @(24, 'heic', 'heicavif')
+    'Truncated.jpeg' = @(64, 'heic', 'mif1heic')
+    'Misaligned.jpeg' = @(23, 'heic', 'mif1heic')
+    'Missing-brand.jpeg' = @(24, 'heic', 'mif1miaf')
+    'Missing-meta.jpeg' = @(24, 'heic', 'mif1heic')
+    'AVIF.jpeg' = @(24, 'avif', 'mif1avif')
+  }
+  foreach ($name in $boxCases.Keys) {
+    $size, $major, $brands = $boxCases[$name]
+    $box = [byte[]](@(0,0,0,$size) + [Text.Encoding]::ASCII.GetBytes("ftyp$major") + @(0,0,0,0) +
+      [Text.Encoding]::ASCII.GetBytes($brands) + @(0,0,0,8,102,114,101,101))
+    [IO.File]::WriteAllBytes((Join-Path $root $name), $box)
+  }
   New-TestFile $root 'Alias.jpeg' $jpeg
   New-TestFile $root 'Alias.jpe' $jpeg
   New-TestFile $root 'Case.JPG' $jpeg
@@ -91,7 +131,7 @@ try {
   New-TestFile $root 'typeless' $png
   New-TestFile $root 'Unknown.jpg' 'dGV4dA=='
   New-TestFile $root 'Empty.jpg' ''
-  New-TestFile $root 'Ambiguous.jpg' $wave
+  New-TestFile $root 'Wave.jpg' $wave
   New-TestFile $root 'original-filter.txt' $png
   New-TestFile $root 'icon.ico' $png
   New-TestFile $nested 'child.jpeg' $png
@@ -109,7 +149,19 @@ try {
   $null = & $manifestTool -Path $root -Mode Verify -ManifestPath $baseline -Strict
   if ($LASTEXITCODE -ne 0) { throw 'Initial strict manifest verification failed.' }
 
-  $expected = [ordered]@{ "$unicode.jpeg" = "$unicode.png"; 'JPEG.png' = 'JPEG.jpg'; 'Web.jpg' = 'Web.webp' }
+  # Assert ExifTool actually emits the label that caused the false disagreement,
+  # using the shared Unicode-safe transport on the original misnamed files.
+  $extendedPath = Join-Path $root 'Extended.jpg'
+  $heicPath = Join-Path $root "$chinese.jpeg"
+  $records = Read-ExifToolFormats $exifTool.Source @($extendedPath, $heicPath)
+  if ($records[$extendedPath].'File:FileType' -cne 'Extended WEBP' -or
+      $records[$heicPath].'File:FileType' -cne 'HEIC' -or $records[$heicPath].'File:MIMEType' -cne 'image/heic') {
+    throw 'Real fixtures did not produce the expected ExifTool format reports.'
+  }
+  $expected = [ordered]@{
+    "$unicode.jpeg"="$unicode.png"; 'JPEG.png'='JPEG.jpg'; 'Web.jpg'='Web.webp'
+    'Extended.jpg'='Extended.webp'; 'Lossless.jpg'='Lossless.webp'; "$chinese.jpeg"="$chinese.heic"
+  }
   $before = @{}
   foreach ($name in $expected.Keys) { $before[$name] = Get-Fingerprint $root $name }
   $names = @(Get-ChildItem -LiteralPath $root -Force -Name | Sort-Object)
@@ -119,8 +171,18 @@ try {
   Assert-SameLines $previewChanges $expectedChanges
   if (@($preview -clike 'Elapsed: *').Count -ne 1) { throw 'Expected one preview elapsed-time line.' }
   Assert-SameLines @(Get-ChildItem -LiteralPath $root -Force -Name | Sort-Object) $names
-  if (($preview -join ' ') -notlike '*Ambiguous.jpg*unknown, unsupported, or ambiguous*') { throw 'Missing ambiguous-format warning.' }
-  if (($preview -join ' ') -notlike '*Unknown.jpg*unknown, unsupported, or ambiguous*') { throw 'Missing unknown-format warning.' }
+  $expectedWarnings = @{
+    'Unknown.jpg'='unknown file signature'; 'Wave.jpg'='recognized but unsupported format: WAVE'
+    'Video.jpeg'='recognized but unsupported format: MP4'; 'AVIF.jpeg'='recognized but unsupported format: AVIF'
+    'Generic.jpeg'='ambiguous or unsupported ISO BMFF brand'; 'Conflict.jpeg'='ambiguous HEIC file type box'
+    'Truncated.jpeg'='ambiguous or incomplete ISO BMFF file type box'
+    'Misaligned.jpeg'='ambiguous or incomplete ISO BMFF file type box'
+    'Missing-brand.jpeg'='insufficient HEIC evidence'
+    'Missing-meta.jpeg'='insufficient HEIC evidence'
+  }
+  foreach ($name in $expectedWarnings.Keys) {
+    if (!($preview -like "*$name*unchanged: $($expectedWarnings[$name])*")) { throw "Missing format warning for '$name'." }
+  }
   foreach ($name in $expected.Keys) {
     if ((Get-Fingerprint $root $name) -cne $before[$name]) { throw "Preview modified '$name'." }
   }
@@ -137,7 +199,9 @@ try {
   $again = @(& $tool -Path $root -Recurse -ExcludeNames Protected -WarningAction SilentlyContinue *>&1)
   if (($again -join ' ') -notlike '*No file extensions need changes.*') { throw 'Repeated run was not a no-op.' }
   $currentFiles = @(Get-ChildItem -LiteralPath $root -Force -File -Name)
-  foreach ($name in 'Alias.jpeg','Alias.jpe','Case.JPG','Case.PNG','typeless','Unknown.jpg','Empty.jpg','Ambiguous.jpg','icon.ico','original-filter.png','NonAlias.jpg') {
+  $unchanged = 'Alias.jpeg','Alias.jpe','Case.JPG','Case.PNG','typeless','Empty.jpg','icon.ico','original-filter.png','NonAlias.jpg',
+    'Extended-lower.webp','Extended-upper.WEBP','HEIC-lower.heic','HEIC-upper.HEIC'
+  foreach ($name in ($unchanged + @($expectedWarnings.Keys))) {
     if ([Array]::IndexOf($currentFiles, $name) -lt 0) {
       throw "Expected '$name' with exact spelling."
     }
@@ -183,6 +247,18 @@ try {
   $again = @(& $tool -Path $collision -OnCollision SuffixByNumber *>&1) -join ' '
   if ($again -notlike '*No file extensions need changes.*') { throw 'Collision rerun was not a no-op.' }
 
+  $confirm = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName 'Confirm')).FullName
+  New-TestFile $confirm 'Extended.jpg' $extended
+  $engine = (Get-Process -Id $PID).Path
+  $arguments = @('-NoProfile','-File',$tool,'-Path',$confirm,'-Confirm')
+  $before = Get-Fingerprint $confirm 'Extended.jpg'
+  $declined = @('n' | & $engine @arguments)
+  if ($LASTEXITCODE -ne 0 -or ($declined -join ' ') -notlike '*Renamed 0 file(s).*' -or
+      (Get-Fingerprint $confirm 'Extended.jpg') -cne $before) { throw "Unexpected declined rename: $declined" }
+  $accepted = @('y' | & $engine @arguments)
+  if ($LASTEXITCODE -ne 0 -or ($accepted -join ' ') -notlike '*Renamed 1 file(s).*' -or
+      (Get-Fingerprint $confirm 'Extended.webp') -cne $before) { throw "Unexpected approved rename: $accepted" }
+
   # A JPEG header followed by a truncated APP1 segment is identifiable but
   # produces an actual ExifTool diagnostic. One bad read invalidates the plan.
   $diagnostic = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName 'Diagnostics')).FullName
@@ -195,7 +271,7 @@ try {
   if ((Get-Fingerprint $diagnostic 'bad.png') -cne $badBefore -or (Get-Fingerprint $diagnostic 'ready.jpeg') -cne $readyBefore) {
     throw 'Unexpected diagnostics modified a source file.'
   }
-  Write-Host 'PASS: batch extension correction with real JPEG, PNG, WebP, and RIFF/WAVE fixtures.'
+  Write-Host 'PASS: batch extension correction with real JPEG, PNG, WebP, HEIC, MP4, and RIFF/WAVE fixtures.'
 } finally {
   Remove-Item -LiteralPath $fixture.FullName -Recurse -Force
 }

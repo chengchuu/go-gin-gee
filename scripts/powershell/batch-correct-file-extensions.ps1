@@ -35,6 +35,7 @@ try {
     JPEG = @{ Extension='.jpg'; Aliases=@('.jpg', '.jpeg', '.jpe'); MimeType='image/jpeg' }
     PNG = @{ Extension='.png'; Aliases=@('.png'); MimeType='image/png' }
     WEBP = @{ Extension='.webp'; Aliases=@('.webp'); MimeType='image/webp' }
+    HEIC = @{ Extension='.heic'; Aliases=@('.heic'); MimeType='image/heic' }
   }
   $candidates = @(foreach ($item in (Get-IncludedRenameItems $root.FullName $exclusions File $Recurse -RequireLiteralDirectories)) {
     if (!(Test-RegularDateFile $item) -or ($SkipCommonFiles -and $commonFileNames.Contains($item.Name)) -or
@@ -45,11 +46,11 @@ try {
     }
     Assert-LiteralRenamePath $item.FullName
     $signature = Get-ExtensionSignature $item.FullName
-    if (!$signature) {
-      Write-Warning "Leaving '$($item.FullName)' unchanged: unknown, unsupported, or ambiguous file signature."
+    if (!$signature.Format) {
+      Write-Warning "Leaving '$($item.FullName)' unchanged: $($signature.Reason)."
       continue
     }
-    [pscustomobject]@{ Item = $item; Signature = $signature }
+    [pscustomobject]@{ Item = $item; Signature = $signature.Format }
   })
 
   $entries = @(
@@ -59,9 +60,8 @@ try {
         $item = $candidate.Item
         $record = $records[$item.FullName]
         $format = $formats[$candidate.Signature]
-        if (![string]::Equals($record.'File:FileType', $candidate.Signature, [StringComparison]::Ordinal) -or
-            ![string]::Equals($record.'File:MIMEType', $format.MimeType, [StringComparison]::Ordinal)) {
-          Write-Warning "Leaving '$($item.FullName)' unchanged: file signature and ExifTool format disagree."
+        if (!(Test-ExtensionIdentification $candidate.Signature $format.MimeType $record)) {
+          Write-Warning "Leaving '$($item.FullName)' unchanged: $($candidate.Signature) signature expects $($format.MimeType); ExifTool reported $($record.'File:FileType') ($($record.'File:MIMEType'))."
           continue
         }
         if ([Array]::IndexOf([string[]]$format.Aliases, $item.Extension.ToLowerInvariant()) -ge 0) { continue }

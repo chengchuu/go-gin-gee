@@ -1,21 +1,116 @@
 . (Join-Path $PSScriptRoot 'exiftool-read.ps1')
 
+function Get-IsoBoxSize([byte[]]$Header) {
+  return ([long]$Header[0] -shl 24) + ([long]$Header[1] -shl 16) + ([long]$Header[2] -shl 8) + $Header[3]
+}
+
+function Test-IsoImageMetadataBox([IO.BinaryReader]$Reader) {
+  $stream = $Reader.BaseStream
+  # Skip ordinary top-level boxes by size, without reading their payloads.
+  for ($i = 0; $i -lt 32; $i++) {
+    $offset = $stream.Position
+    $header = $Reader.ReadBytes(8)
+    if ($header.Length -ne 8) { return $false }
+    $size = Get-IsoBoxSize $header
+    if ($size -lt 8 -or $size -gt ($stream.Length - $offset)) { return $false }
+    # A full-box header and at least one child header must fit.
+    if ([Text.Encoding]::ASCII.GetString($header, 4, 4) -ceq 'meta') { return $size -ge 20 }
+    $stream.Position = $offset + $size
+  }
+  return $false
+}
+
+function Get-IsoImageSignature([IO.BinaryReader]$Reader, [byte[]]$Header) {
+  $size = Get-IsoBoxSize $Header
+  # Only examine an ordinary, bounded first ftyp box with a complete brand
+  # list and space for a subsequent box header. Do not scan for stray brands.
+  if ($size -lt 16 -or $size -gt 4096 -or ($size % 4) -ne 0 -or $size -gt ($Reader.BaseStream.Length - 8)) {
+    return @{ Reason = 'ambiguous or incomplete ISO BMFF file type box (ftyp)' }
+  }
+  $Reader.BaseStream.Position = 0
+  $box = $Reader.ReadBytes([int]$size)
+  if ($box.Length -ne $size) { return @{ Reason = 'incomplete ISO BMFF file type box (ftyp)' } }
+  $ascii = [Text.Encoding]::ASCII
+  $major = $ascii.GetString($box, 8, 4)
+  $compatible = @(for ($offset = 16; $offset -lt $size; $offset += 4) {
+    $ascii.GetString($box, $offset, 4)
+  })
+  if ([string]::Equals($major, 'heic', [StringComparison]::Ordinal)) {
+    # Accept HEVC still-image and structural brands, not sequence or other
+    # codec brands. Require an explicit compatible HEVC still-image brand.
+    $allowed = @('heic','heix','mif1','mif2','miaf','MiHB','MiHA','MiHE','tmap')
+    $hasStillBrand = $false
+    foreach ($brand in $compatible) {
+      if ([Array]::IndexOf($allowed, $brand) -lt 0) {
+        if ($brand -cnotmatch '\A[\x20-\x7e]{4}\z') { return @{ Reason = 'malformed HEIC compatible brand' } }
+        return @{ Reason = "ambiguous HEIC file type box (unexpected compatible brand '$brand')" }
+      }
+      if ($brand -cmatch '\Ahei[cx]\z') { $hasStillBrand = $true }
+    }
+    if (!$hasStillBrand) { return @{ Reason = 'insufficient HEIC evidence (no compatible HEVC still-image brand)' } }
+    if (!(Test-IsoImageMetadataBox $Reader)) { return @{ Reason = 'insufficient HEIC evidence (no complete top-level meta box found)' } }
+    return @{ Format = 'HEIC' }
+  }
+  switch -CaseSensitive ($major) {
+    { $_ -cin 'avif','avis' } { return @{ Reason = 'recognized but unsupported format: AVIF' } }
+    { $_ -cin 'mp41','mp42' } { return @{ Reason = 'recognized but unsupported format: MP4' } }
+    'qt  ' { return @{ Reason = 'recognized but unsupported format: QuickTime' } }
+    { $_ -cin 'hevc','hevx' } { return @{ Reason = 'recognized but unsupported format: HEVC image sequence' } }
+    'heix' { return @{ Reason = 'recognized but unsupported format: HEIF (heix major brand)' } }
+    default {
+      if ($major -cnotmatch '\A[\x20-\x7e]{4}\z') { return @{ Reason = 'malformed ISO BMFF major brand' } }
+      return @{ Reason = "ambiguous or unsupported ISO BMFF brand '$major'" }
+    }
+  }
+}
+
 # Do not infer a subtype from a generic container signature or from the filename.
 function Get-ExtensionSignature([string]$Path) {
   $stream = [IO.File]::OpenRead($Path)
+  $reader = [IO.BinaryReader]::new($stream)
   try {
-    $header = [byte[]]::new(20)
-    $count = 0
-    while ($count -lt $header.Length) {
-      $read = $stream.Read($header, $count, $header.Length - $count)
-      if (!$read) { break }
-      $count += $read
+    $header = $reader.ReadBytes(20)
+    $hex = [BitConverter]::ToString($header)
+    if ($hex -cmatch '\AFF-D8-FF(?:-|\z)') {
+      if ($header.Length -ge 12) { return @{ Format = 'JPEG' } }
+      return @{ Reason = 'incomplete JPEG signature' }
     }
-    $hex = [BitConverter]::ToString($header, 0, $count)
-    if ($count -ge 12 -and $hex.StartsWith('FF-D8-FF-', [StringComparison]::Ordinal)) { return 'JPEG' }
-    if ($stream.Length -ge 33 -and $hex.StartsWith('89-50-4E-47-0D-0A-1A-0A-00-00-00-0D-49-48-44-52-', [StringComparison]::Ordinal)) { return 'PNG' }
-    if ($count -eq 20 -and $hex -cmatch '\A52-49-46-46-(?:[0-9A-F]{2}-){4}57-45-42-50-56-50-38-(?:20|4C|58)-') { return 'WEBP' }
-  } finally { $stream.Dispose() }
+    if ($hex -cmatch '\A89-50-4E-47-0D-0A-1A-0A(?:-|\z)') {
+      if ($stream.Length -ge 33 -and $hex.StartsWith('89-50-4E-47-0D-0A-1A-0A-00-00-00-0D-49-48-44-52-', [StringComparison]::Ordinal)) {
+        return @{ Format = 'PNG' }
+      }
+      return @{ Reason = 'ambiguous or incomplete PNG header' }
+    }
+    if ($header.Length -ge 8 -and [Text.Encoding]::ASCII.GetString($header, 4, 4) -ceq 'ftyp') {
+      return Get-IsoImageSignature $reader $header
+    }
+    if ($hex -cmatch '\A52-49-46-46(?:-|\z)') {
+      if ($header.Length -ge 12) {
+        $form = [Text.Encoding]::ASCII.GetString($header, 8, 4)
+        if ($form -ceq 'WAVE') { return @{ Reason = 'recognized but unsupported format: WAVE' } }
+        if ($form -ceq 'AVI ') { return @{ Reason = 'recognized but unsupported format: AVI' } }
+        if ($form -ceq 'WEBP' -and $header.Length -eq 20) {
+          $chunk = [Text.Encoding]::ASCII.GetString($header, 12, 4)
+          $stream.Position = 4
+          $riffSize = [long]$reader.ReadUInt32()
+          $stream.Position = 16
+          $chunkSize = [long]$reader.ReadUInt32()
+          if ($chunk -cin 'VP8 ','VP8L','VP8X' -and $chunkSize -gt 0 -and
+              (12 + $chunkSize + ($chunkSize % 2)) -le $riffSize -and ($riffSize + 8) -le $stream.Length -and
+              ($chunk -cne 'VP8X' -or $chunkSize -eq 10)) { return @{ Format = 'WEBP' } }
+        }
+      }
+      return @{ Reason = 'ambiguous or incomplete RIFF signature' }
+    }
+    return @{ Reason = 'unknown file signature' }
+  } finally { $reader.Dispose() }
+}
+
+function Test-ExtensionIdentification([string]$Signature, [string]$MimeType, $Record) {
+  $reported = $Record.'File:FileType'
+  if ($reported -cmatch '\A(?:Extended WEBP|WEBP \(lossless\))\z') { $reported = 'WEBP' }
+  return [string]::Equals($reported, $Signature, [StringComparison]::Ordinal) -and
+    [string]::Equals($Record.'File:MIMEType', $MimeType, [StringComparison]::Ordinal)
 }
 
 function Read-ExifToolFormats([string]$Application, [string[]]$Paths) {

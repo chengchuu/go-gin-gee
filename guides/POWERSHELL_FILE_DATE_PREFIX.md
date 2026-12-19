@@ -8,10 +8,10 @@ The command renames files only. It does not rename directories or rewrite metada
 
 ## Date selection
 
-The earliest supported date is **1900-01-01**, inclusive. Ignore earlier
+The earliest supported date is **2005-01-01**, inclusive. Ignore earlier
 metadata dates and continue to the next eligible source. Invalid filename
 tokens produce a warning and stay in place relative to the remaining text:
-`18991231_trip_19000101.JPG` becomes `19000101_18991231_trip.JPG` in filename
+`20041231_trip_20050101.JPG` becomes `20050101_20041231_trip.JPG` in filename
 mode. This does not attempt to repair previously generated names.
 
 1. **Use a valid priority date first.** Image Date Taken always wins: EXIF `DateTimeOriginal` in ExifTool or `System.Photo.DateTaken` in Windows Shell. In ExifTool mode, the first valid QuickTime date for a supported video or M4A file also wins, even if the filename has an earlier date. See [Metadata source](#metadata-source) for the tag order.
@@ -39,7 +39,7 @@ Any existing winner takes precedence, even a date without a time.
   forms handled by the date normalizer. This check does not add those formats
   to the date parser.
 - The script compares creation and last-write times in UTC at full precision.
-  Both the UTC and local calendar date must be on or after 1900-01-01.
+  Both the UTC and local calendar date must be on or after January 1, 2005.
   It ignores unavailable values, times after the command started, and exact
   UTC midnight on January 1 of 0001, 1601, or 1970. If neither time is usable,
   it warns and skips the file. A filesystem read error stops preflight.

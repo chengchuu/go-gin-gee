@@ -60,7 +60,7 @@ or collision suffix options. A period in a directory name is not an extension.
 ### Recognize and validate
 
 Use ASCII digits and the [shared date policy](../scripts/powershell/lib/name-date-policy.ps1).
-The minimum is **1900-01-01 inclusive**, or **190001** for a month. Do not
+The minimum is **2005-01-01 inclusive**, or **200501** for a month. Do not
 impose a new upper cutoff. Preserve invalid tokens and continue checking
 other candidates. Include the original path and token in each warning.
 
@@ -93,8 +93,8 @@ and short dates; it does not restrict which valid months can win.
 | Token | Interpretation | Warning |
 | --- | --- | --- |
 | `013711`, `123456`, `179912` | Invalid, outside the warning range | No |
-| `180001`, `189912` | Before the minimum month | Yes |
-| `190001`, `202305` | Valid months | No |
+| `180001`, `200412` | Before the minimum month | Yes |
+| `200501`, `202305` | Valid months | No |
 | `202400`, `202413`, `219913` | Invalid month number | Yes |
 | `220013`, `230515` | Invalid, outside the warning range | No |
 | `230512` | Valid December 2305, even if intended as a short date | No |
@@ -155,9 +155,9 @@ For names not protected by the month-led guard:
 | `TRAVEL_20230507_20230501` | `20230501_TRAVEL_20230507` |
 | `TRAVEL_202304_20230515` | `20230515_TRAVEL_202304` |
 | `TRAVEL_20230515_20230515_123456` | `20230515_123456_TRAVEL_20230515` |
-| `HISTORY_18991231_19000101` | `19000101_HISTORY_18991231`, with a warning |
-| `ARCHIVE_190001` | `190001_ARCHIVE` |
-| `ARCHIVE_189912`, `BAD_19000229`, `BAD_20250230` | Unchanged, with warnings |
+| `HISTORY_20041231_20050101` | `20050101_HISTORY_20041231`, with a warning |
+| `ARCHIVE_200501` | `200501_ARCHIVE` |
+| `ARCHIVE_200412`, `BAD_20050229`, `BAD_20250230` | Unchanged, with warnings |
 | `PROJECT202305`, `ID_123202305456`, `TRAVEL_2023` | Unchanged |
 | `202305`, `20230515`, `202305_TRAVEL`, `MUSIC` | Unchanged |
 

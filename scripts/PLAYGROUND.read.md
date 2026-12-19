@@ -172,14 +172,14 @@ Apply:
 **5. Normalize dates and Unix milliseconds**
 
 Normalize files and directories together, children before parents. Steps 5 through 7
-share the same minimum date: **1900-01-01, inclusive**. Steps 5 and 7 warn about earlier
+share the same minimum date: **2005-01-01, inclusive**. Steps 5 and 7 warn about earlier
 dates and impossible calendar dates such as `20250230`, leave those tokens
 unchanged, and continue checking other dates in the same name.
 
-For example, `1899_12_31_trip_1900_01_01.JPG` becomes `1899_12_31_trip_19000101.JPG`.
+For example, `2004_12_31_trip_2005_01_01.JPG` becomes `2004_12_31_trip_20050101.JPG`.
 
 Check 13-digit numbers carefully: an ID can
-look like a Unix timestamp. Only timestamps before today in UTC are converted
+look like a Unix timestamp. Only timestamps from January 1, 2005, through yesterday in UTC are converted
 to `YYYYMMDD_HHMMSS`. Milliseconds are dropped, so check for collisions.
 
 Preview:
@@ -220,7 +220,7 @@ Apply:
 
 Check the selected sources: `MET` indicates metadata and `NAM` a filename date.
 Invalid dates cannot supply the prefix, even from metadata. Without a valid
-metadata date, the file from step 5 becomes `19000101_NAM_1899_12_31_trip.JPG`.
+metadata date, the file from step 5 becomes `20050101_NAM_2004_12_31_trip.JPG`.
 If neither source provides a valid date, this step leaves the filename unchanged.
 
 Filesystem fallback stays off. `SuffixBySize` preserves separate copies instead

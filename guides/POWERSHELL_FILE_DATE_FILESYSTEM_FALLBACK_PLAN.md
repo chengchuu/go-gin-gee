@@ -59,7 +59,7 @@ preflight before any rename. Do not retry with a different reader.
   midnight on `0001-01-01`, `1601-01-01`, or `1970-01-01`, and timestamps
   later than a single UTC cutoff captured at startup. Treat the exact Unix
   epoch as a possible placeholder, not the entire day. Reject a candidate
-  before 1900-01-01 in UTC or local time before choosing the earlier timestamp.
+  before 2005-01-01 in UTC or local time before choosing the earlier timestamp.
   Some filesystems do not record birth time; the
   runtime may report a substitute. Neither timestamp proves when a photo
   was taken.

@@ -173,10 +173,10 @@ try {
   $chineseYear = [char]0x5E74
   $chineseMonth = [char]0x6708
   $calendarCases = [ordered]@{
-    '1899_12_31_to_1900_01_01.JPG' = '1899_12_31_to_19000101.JPG'
+    '2004_12_31_to_2005_01_01.JPG' = '2004_12_31_to_20050101.JPG'
     '0137_1108_014311_02_1010_11_05.md' = '0137_1108_014311_02_1010_11_05.md'
-    '18991231.md' = '18991231.md'
-    ("1899${chineseYear}12${chineseMonth}_1900${chineseYear}1${chineseMonth}.md") = "1899${chineseYear}12${chineseMonth}_190001.md"
+    '20041231.md' = '20041231.md'
+    ("2004${chineseYear}12${chineseMonth}_2005${chineseYear}1${chineseMonth}.md") = "2004${chineseYear}12${chineseMonth}_200501.md"
     '2025_07_14.md' = '20250714.md'
     'A_2025_07_14_B.md' = 'A_20250714_B.md'
     'A2025_07_14_B.MD' = 'A20250714_B.MD'
@@ -197,8 +197,8 @@ try {
   $calendarWarnings = & $scriptPath -Path $calendar.FullName 3>&1
   $invalidThirteen = "2025${chineseYear}13${chineseMonth}"
   $invalidZero = "2025${chineseYear}0${chineseMonth}"
-  if ("$calendarWarnings" -notlike "*Invalid date '18991231'*1900-01-01*" -or
-      "$calendarWarnings" -notlike "*Invalid Chinese year/month '1899*" -or
+  if ("$calendarWarnings" -notlike "*Invalid date '20041231'*2005-01-01*" -or
+      "$calendarWarnings" -notlike "*Invalid Chinese year/month '2004*" -or
       "$calendarWarnings" -notlike '*Invalid date*2025_02_29*' -or
       "$calendarWarnings" -notlike "*Invalid Chinese year/month*$invalidThirteen*" -or
       "$calendarWarnings" -notlike "*Invalid Chinese year/month*$invalidZero*") { throw 'Missing invalid calendar or Chinese month warning' }
@@ -206,23 +206,24 @@ try {
     if ([IO.File]::ReadAllText((Join-Path $calendar.FullName $calendarCases[$name])) -cne $name) { throw "Wrong result for $name" }
   }
   $boundary = Join-Path $testRoot 'boundary'
-  $null = [IO.Directory]::CreateDirectory((Join-Path $boundary '1899_12_31'))
-  $null = [IO.Directory]::CreateDirectory((Join-Path $boundary '1900_01_01'))
-  [IO.File]::WriteAllText((Join-Path $boundary '99-1231.txt'), 'old')
-  [IO.File]::WriteAllText((Join-Path $boundary '00_0101.txt'), 'boundary')
-  $params = @{Path=$boundary; TargetType='All'; Century=1800}
+  $null = [IO.Directory]::CreateDirectory((Join-Path $boundary '2004_12_31'))
+  $null = [IO.Directory]::CreateDirectory((Join-Path $boundary '2005_01_01'))
+  [IO.File]::WriteAllText((Join-Path $boundary '04-1231.txt'), 'old')
+  [IO.File]::WriteAllText((Join-Path $boundary '05_0101.txt'), 'boundary')
+  $params = @{Path=$boundary; TargetType='All'; Century=1900}
   $log = (& $scriptPath @params -WhatIf 6>&1 3>&1) -join ' '
-  if ($log -notmatch 'Would rename 1 item' -or $log -notmatch '18991231') { throw $log }
-  Assert-DirectoryHasName $boundary '1900_01_01'
+  if ($log -notmatch 'Would rename 1 item' -or $log -notmatch '19050101') { throw $log }
+  Assert-DirectoryHasName $boundary '2005_01_01'
   & $scriptPath @params
-  Assert-DirectoryHasName $boundary '19000101'
-  Assert-DirectoryHasName $boundary '1899_12_31'
-  Assert-DirectoryHasName $boundary '99-1231.txt'
+  Assert-DirectoryHasName $boundary '20050101'
+  Assert-DirectoryHasName $boundary '2004_12_31'
+  Assert-DirectoryHasName $boundary '04-1231.txt'
   $warnings = & $scriptPath -Path $boundary -Century ([int]::MaxValue) 3>&1
-  if ("$warnings" -notmatch 'Invalid date.*99-1231') { throw "Missing expanded year warning: $warnings" }
-  Assert-DirectoryHasName $boundary '99-1231.txt'
-  & $scriptPath -Path $boundary -Century 1900 -ExcludeText '99-1231'
-  Assert-DirectoryHasName $boundary '19000101.txt'
+  if ("$warnings" -notmatch 'Invalid date.*04-1231') { throw "Missing expanded year warning: $warnings" }
+  Assert-DirectoryHasName $boundary '04-1231.txt'
+  & $scriptPath -Path $boundary -Century 2000
+  Assert-DirectoryHasName $boundary '20050101.txt'
+  Assert-DirectoryHasName $boundary '04-1231.txt'
 
   $chineseCases = [ordered]@{
     ("2025${chineseYear}07${chineseMonth}_topic") = '202507_topic'
@@ -284,6 +285,10 @@ try {
     'A.1796630061100' = 'A.1796630061100'
   }
   $midnight = [DateTimeOffset]::new(2026, 12, 8, 0, 0, 0, [TimeSpan]::Zero)
+  $minimum = [DateTimeOffset]::new(2005, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+  $tooEarly = "Early_$($minimum.AddMilliseconds(-1).ToUnixTimeMilliseconds()).md"
+  $timestampCases[$tooEarly] = $tooEarly
+  $timestampCases["First_$($minimum.ToUnixTimeMilliseconds()).md"] = 'First_20050101_000000.md'
   $timestampCases["Last_$($midnight.AddMilliseconds(-1).ToUnixTimeMilliseconds()).md"] = 'Last_20261207_235959.md'
   foreach ($candidate in $midnight, $midnight.AddHours(1), $midnight.AddDays(1)) {
     $name = "Skip_$($candidate.ToUnixTimeMilliseconds()).md"
@@ -300,6 +305,7 @@ try {
     if (@($timestampWarnings | Where-Object { "$_" -like '*not before today in UTC*' }).Count -ne 3) {
       throw 'Expected warnings for midnight, earlier today, and a future date'
     }
+    if ("$timestampWarnings" -notlike '*predates the supported range*') { throw 'Missing pre-2005 timestamp warning' }
     # Converted timestamp names must stay unchanged on a subsequent run.
     & $scriptPath -Path $timestamps.FullName -ConvertUnixMilliseconds
   }

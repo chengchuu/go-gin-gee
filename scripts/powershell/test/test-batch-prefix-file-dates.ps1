@@ -75,25 +75,25 @@ function Test-RenameRecovery([string]$Scenario) {
 }
 
 try {
-  $historical = [pscustomobject]@{SourceFile='trip.jpg'; 'ExifIFD:DateTimeOriginal'='1899:12:31 23:59:59'; 'IPTC:DateCreated'='1900:01:01'}
+  $historical = [pscustomobject]@{SourceFile='trip.jpg'; 'ExifIFD:DateTimeOriginal'='2004:12:31 23:59:59'; 'IPTC:DateCreated'='2005:01:01'}
   $messages = @(Convert-ExifToolFileMetadata $historical 'Image' 3>&1)
-  if ("$messages" -notmatch 'EXIF:DateTimeOriginal.*1899.*trip.jpg.*1900-01-01') { throw "Missing date warning: $messages" }
-  Assert-Winner 'trip_20230515.jpg' $messages[-1] '19000101_trip.jpg' 'IPTC:DateCreated'
-  $historical.'ExifIFD:DateTimeOriginal' = '1900:01:01 00:00:00'
-  Assert-Winner 'trip_20230515.jpg' (Convert-ExifToolFileMetadata $historical 'Image') '19000101_000000_trip.jpg' 'EXIF:DateTimeOriginal'
-  $oldIptc = [pscustomobject]@{SourceFile='trip.jpg'; 'IPTC:DateCreated'='1899:12:31'; 'IPTC:TimeCreated'='10:00:00'}
+  if ("$messages" -notmatch 'EXIF:DateTimeOriginal.*2004.*trip.jpg.*2005-01-01') { throw "Missing date warning: $messages" }
+  Assert-Winner 'trip_20230515.jpg' $messages[-1] '20050101_trip.jpg' 'IPTC:DateCreated'
+  $historical.'ExifIFD:DateTimeOriginal' = '2005:01:01 00:00:00'
+  Assert-Winner 'trip_20230515.jpg' (Convert-ExifToolFileMetadata $historical 'Image') '20050101_000000_trip.jpg' 'EXIF:DateTimeOriginal'
+  $oldIptc = [pscustomobject]@{SourceFile='trip.jpg'; 'IPTC:DateCreated'='2004:12:31'; 'IPTC:TimeCreated'='10:00:00'}
   $messages = @(
     Test-RecoverableExifToolWarning 'Malformed APP1 EXIF segment' $oldIptc 3>&1
     Convert-ExifToolFileMetadata $oldIptc 'Image' 3>&1
   )
   Assert-Equal $messages.Count 3
   Assert-Equal $messages[0] $true
-  if ("$($messages[1])" -notmatch 'IPTC:DateCreated.*1899.*trip.jpg') { throw "Missing IPTC warning: $messages" }
+  if ("$($messages[1])" -notmatch 'IPTC:DateCreated.*2004.*trip.jpg') { throw "Missing IPTC warning: $messages" }
   Assert-Winner 'trip_20230515.jpg' $messages[-1] '20230515_trip.jpg' 'filename'
-  $video = [pscustomobject]@{SourceFile='trip.mov'; 'Keys:CreationDate'='1900:02:29 12:00:00'; 'QuickTime:CreateDate'='1900:01:01 00:00:00'}
-  Assert-Winner 'trip_20230515.mov' (Convert-ExifToolFileMetadata $video 'Video') '19000101_000000_trip.mov' 'QuickTime:CreateDate'
-  Assert-Winner 'trip_20230515.jpg' (Convert-WindowsShellFileDate ([datetime]'1899-12-31') 'System.Photo.DateTaken' 'trip.jpg') '20230515_trip.jpg' 'filename'
-  Assert-Winner 'trip_20230515.jpg' (Convert-WindowsShellFileDate ([datetime]'1900-01-01') 'System.Photo.DateTaken' 'trip.jpg') '19000101_000000_trip.jpg' 'System.Photo.DateTaken'
+  $video = [pscustomobject]@{SourceFile='trip.mov'; 'Keys:CreationDate'='2005:02:29 12:00:00'; 'QuickTime:CreateDate'='2005:01:01 00:00:00'}
+  Assert-Winner 'trip_20230515.mov' (Convert-ExifToolFileMetadata $video 'Video') '20050101_000000_trip.mov' 'QuickTime:CreateDate'
+  Assert-Winner 'trip_20230515.jpg' (Convert-WindowsShellFileDate ([datetime]'2004-12-31') 'System.Photo.DateTaken' 'trip.jpg') '20230515_trip.jpg' 'filename'
+  Assert-Winner 'trip_20230515.jpg' (Convert-WindowsShellFileDate ([datetime]'2005-01-01') 'System.Photo.DateTaken' 'trip.jpg') '20050101_000000_trip.jpg' 'System.Photo.DateTaken'
 
   $capture = [pscustomobject]@{'ExifIFD:DateTimeOriginal'='2026:08:01 01:02:03.456+09:00'; 'IPTC:DateCreated'='2026:07:01'}
   Assert-Winner 'trip_20260601.jpg' (Convert-ExifToolFileMetadata $capture 'Image') '20260801_010203_trip.jpg' 'EXIF:DateTimeOriginal'
@@ -401,13 +401,11 @@ try {
       Assert-Equal $warning.Count 1
       if ("$warning" -notmatch 'No usable filesystem timestamp') { throw "Unexpected output: $warning" }
     }
-    $sample.CreationTimeUtc = $epoch.AddTicks(1)
-    Assert-Equal (Get-FileSystemDate $sample $cutoff).Source 'CreationTimeUtc'
-    $sample.CreationTimeUtc = [datetime]::new(1899,12,31,0,0,0,[DateTimeKind]::Utc)
-    $sample.LastWriteTimeUtc = [datetime]::new(1900,1,1,12,0,0,[DateTimeKind]::Utc)
+    $sample.CreationTimeUtc = [datetime]::new(2005,1,1,0,0,0,[DateTimeKind]::Utc).AddTicks(-1)
+    $sample.LastWriteTimeUtc = [datetime]::new(2005,1,1,12,0,0,[DateTimeKind]::Utc)
     $messages = @(Get-FileSystemDate $sample $cutoff 3>&1)
     Assert-Equal $messages[-1].Source 'LastWriteTimeUtc'
-    if ("$messages" -notmatch 'CreationTimeUtc.*1900-01-01') { throw "Missing filesystem warning: $messages" }
+    if ("$messages" -notmatch 'CreationTimeUtc.*2005-01-01') { throw "Missing filesystem warning: $messages" }
     $meta = New-FileDate $cutoff $false 'IPTC:DateCreated'
     $chinese = '2020{0}01{1}15{2}' -f [char]0x5e74,[char]0x6708,[char]0x65e5
     foreach ($pattern in '2020-01-15','2020_01_15','2020.01.15','2020_0115','202001_15',
@@ -458,7 +456,7 @@ try {
 
   $inputFiles = @{
     '01371108_01431102_10101105_18991231.jpg'='old'
-    '18991231_235959_trip_19000101.JPG'='mixed'
+    '20041231_235959_trip_20050101.JPG'='mixed'
     'project_20260702_topic_20260802.MD'='one'; '20240229_220101_a_20240229_b_20240229_010101.txt'='two'
     '20260101.txt'='date-only'; 'bad_20250229_20260801_250000.md'='invalid'
     'ref_1202608021.md'='id'; 'word+20260101!name.md'='punctuation'; 'a20260102b.md'='joined'
@@ -468,7 +466,7 @@ try {
   $engine = (Get-Process -Id $PID).Path
   $preview = (& $engine -NoProfile -File $subject -Path $folder -MetadataSource Filename -WhatIf) -join "`n"
   if ($LASTEXITCODE -ne 0 -or $preview -notmatch 'Would rename 6 file' -or
-      $preview -notmatch '19000101_18991231_235959_trip.JPG' -or
+      $preview -notmatch '20050101_20041231_235959_trip.JPG' -or
       $preview -notmatch "-> 20260702_project_topic.MD \[filename\]" -or $preview -notmatch 'Invalid date') {
     throw "Unexpected preview: $preview"
   }
@@ -476,7 +474,7 @@ try {
   & $subject -Path $folder -MetadataSource Filename
   Assert-Contents $folder @{
     '01371108_01431102_10101105_18991231.jpg'='old'
-    '19000101_18991231_235959_trip.JPG'='mixed'
+    '20050101_20041231_235959_trip.JPG'='mixed'
     '20260702_project_topic.MD'='one'; '20240229_010101_a_b.txt'='two'; '20260101.txt'='date-only'
     'bad_20250229_20260801_250000.md'='invalid'; 'ref_1202608021.md'='id'; '20260101_word+!name.md'='punctuation'
     '20260102_a_b.md'='joined'; '20240229_q_20240229_240000.md'='invalid-clock-left'

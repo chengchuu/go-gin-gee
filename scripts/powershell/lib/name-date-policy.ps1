@@ -1,5 +1,5 @@
 # Compare calendar fields as supplied, without changing the reader's timezone.
-$minimumNameDate = [datetime]::new(1900, 1, 1)
+$minimumNameDate = [datetime]::new(2005, 1, 1)
 $minimumNameDateText = $minimumNameDate.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture)
 
 function Test-SupportedNameDate([datetime]$Date) {

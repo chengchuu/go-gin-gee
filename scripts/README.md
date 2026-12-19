@@ -321,7 +321,7 @@ Preview extension-preserving normalization: `./scripts/powershell/batch-replace-
 
 ### Normalize dates in names
 
-**Shared date rule:** Date normalization, file and directory date prefixes, and monthly organization accept valid calendar dates from `1900-01-01` inclusive. Earlier tokens stay in names and warn (except for the [six-digit heuristic](#prefix-directories-with-their-dates)); other valid dates can still be used. For example, `1899年12月` stays unchanged and `1900年1月` becomes `190001`. The minimum applies after expanding two-digit years with `-Century`. It does not repair old names or change manifest timestamps.
+**Shared date rule:** Date normalization, file and directory date prefixes, and monthly organization accept valid calendar dates from `2005-01-01` inclusive. Earlier tokens stay in names and warn (except for the [six-digit heuristic](#prefix-directories-with-their-dates)); other valid dates can still be used. For example, `2004年12月` stays unchanged and `2005年1月` becomes `200501`. The minimum applies after expanding two-digit years with `-Century`. It does not repair old names or change manifest timestamps.
 
 By default, only immediate files are selected. The example uses `-WhatIf` to preview changes such as `25_0714.md` to `20250714.md`. Use `-TargetType All -Recurse` to normalize files and directories together throughout the tree.
 
@@ -350,7 +350,7 @@ Leading `YY-MMDD` and `YY_MMDD` are supported.
 
 Chinese `YYYY年M月` and `YYYY年MM月` year/month forms normalize anywhere in a filename stem or directory name to `YYYYMM`, padding a one-digit month to two digits. Remaining text is preserved. For example, `2025年07月_主题` becomes `202507_主题`, and `A2025年7月Topic.md` becomes `A202507Topic.md`. Invalid month values are left unchanged with a warning. File extensions are preserved.
 
-Add `-ConvertUnixMilliseconds` to convert runs of exactly 13 ASCII digits to UTC `YYYYMMDD_HHMMSS`, dropping milliseconds. Only timestamps strictly before the start of the current UTC day qualify; today's and future timestamps are left unchanged with a warning. For example, `A_1796630061100_B.md` becomes `A_20261207_075421_B.md` when run after December 7, 2026 UTC. Preview first: a 13-digit ID can look like a timestamp, and timestamps in the same second can produce the same destination name.
+Add `-ConvertUnixMilliseconds` to convert runs of exactly 13 ASCII digits to UTC `YYYYMMDD_HHMMSS`, dropping milliseconds. Only timestamps from `2005-01-01` through yesterday in UTC qualify. Out-of-range timestamps stay unchanged and produce a warning. For example, `A_1796630061100_B.md` becomes `A_20261207_075421_B.md` when run after December 7, 2026 UTC. Preview first: a 13-digit ID can look like a timestamp, and timestamps in the same second can produce the same destination name.
 
 If a collision occurs, `-OnCollision Stop` stops the entire batch before applying any renames. Use `-OnCollision SuffixByNumber` to resolve collisions during planning. The first item gets the normalized name if it is free; other items take the next available `_2`, `_3`, and so on. The suffix goes before a file's final extension or at the end of a directory name. It does not preserve milliseconds. Within each group, items with converted Unix timestamps sort by their first converted timestamp, earliest first; the original path in ordinal order breaks ties and orders items without converted timestamps.
 
@@ -534,7 +534,7 @@ first for separated dates, Chinese months, or Unix milliseconds.
 
 ### Prefix files with their dates
 
-`batch-prefix-file-dates.ps1` renames files without changing their contents or metadata. It keeps the final extension, prefixes the winning date, and removes every valid `YYYYMMDD` or `YYYYMMDD_HHMMSS` token from the original stem. Dates before `1900-01-01` cannot win from names, metadata, or filesystem fallback. Invalid date tokens stay in the name and produce a warning. Preview first: an eight-digit identifier can look like a date.
+`batch-prefix-file-dates.ps1` renames files without changing their contents or metadata. It keeps the final extension, prefixes the winning date, and removes every valid `YYYYMMDD` or `YYYYMMDD_HHMMSS` token from the original stem. Dates before `2005-01-01` cannot win from names, metadata, or filesystem fallback. Invalid date tokens stay in the name and produce a warning. Preview first: an eight-digit identifier can look like a date.
 
 ```powershell
 ./scripts/powershell/batch-prefix-file-dates.ps1 -Path "./Photos" -FileType Image -Recurse -WhatIf
@@ -591,7 +591,7 @@ Preview a copy into an existing archive, a copy retry, or a correction within on
 ./scripts/powershell/batch-organize-files-by-month.ps1 -SourcePath './Photos' -DestinationPath './Photos' -Mode Move -Recurse -WhatIf
 ```
 
-Remove `-WhatIf` only after reviewing the plan. A valid leading `YYYYMMDD` followed by `_`, `-`, `.`, or the end of the name determines the month. For example, `20220301_photo.JPG` goes into `202203_TRAVEL` if that is the only March 2022 directory, otherwise into a new `202203` if no match exists. Invalid dates are skipped. Dates before `1900-01-01` are invalid. Months before `190001` cannot own files or serve as destinations. Future dates warn but stay eligible. Review eight-digit identifiers carefully.
+Remove `-WhatIf` only after reviewing the plan. A valid leading `YYYYMMDD` followed by `_`, `-`, `.`, or the end of the name determines the month. For example, `20220301_photo.JPG` goes into `202203_TRAVEL` if that is the only March 2022 directory, otherwise into a new `202203` if no match exists. Invalid dates are skipped. Dates before `2005-01-01` are invalid. Months before `200501` cannot own files or serve as destinations. Future dates warn but stay eligible. Review eight-digit identifiers carefully.
 
 | Parameter | Values | Default | Behavior |
 |---|---|---|---|

@@ -49,6 +49,7 @@ try {
     Assert-Fails { & $tool -Path $root -WhatIf } 'ExifTool is not on PATH'
   } finally { $env:PATH = $originalPath }
 
+  $digestWarning = 'IPTCDigest is not current. XMP may be out of sync'
   # Exercise the diagnostic boundary without depending on native error wording.
   & {
     $file = Join-Path $root 'input.png'
@@ -74,6 +75,30 @@ try {
     $mock.ErrorText = ''
     $mock.ExitCode = 1
     Assert-Fails { Read-ExifToolFormats 'mock' @($file) } 'exit 1'
+
+    $record = @{SourceFile=$file; 'File:FileType'='JPEG'; 'File:MIMEType'='image/jpeg'; 'ExifTool:Copy1:Warning'="$digestWarning [x2]"}
+    $mock.Json = ConvertTo-Json -InputObject @($record) -Compress
+    Assert-Fails { Read-ExifToolFormats 'mock' @($file) } 'exit 1'
+    $mock.ExitCode = 0
+    $messages = @(Read-ExifToolFormats 'mock' @($file) 3>&1)
+    Assert-SameLines @($messages[0]) @("ExifTool warning for '${file}': $digestWarning [x2]")
+    if (Test-ExtensionIdentification 'PNG' 'image/png' $messages[1][$file]) { throw 'Warning bypassed agreement check.' }
+    foreach ($field in 'File:FileType','File:MIMEType') {
+      $incomplete = $record.Clone()
+      $incomplete.Remove($field)
+      $mock.Json = ConvertTo-Json -InputObject @($incomplete) -Compress
+      Assert-Fails { Read-ExifToolFormats 'mock' @($file) } 'missing format fields'
+    }
+    foreach ($other in @(
+      @{'ExifTool:Warning'='unexpected'},
+      @{'ExifTool:Warning'="$digestWarning [x0]"},
+      @{'ExifTool:Warning'="$digestWarning and more"},
+      @{'ExifTool:Error'=$digestWarning},
+      @{'ExifTool:Copy2:Error'='File format error'}
+    )) {
+      $mock.Json = ConvertTo-Json -InputObject @(($record + $other)) -Compress
+      Assert-Fails { Read-ExifToolFormats 'mock' @($file) } 'ExifTool format read failed for'
+    }
   }
   foreach ($wrong in @(
       @{ Signature='HEIC'; Mime='image/heic'; Type='MP4'; ReportedMime='video/mp4' },
@@ -96,6 +121,17 @@ try {
   $defaultExcluded = [IO.Directory]::CreateDirectory((Join-Path $root 'node_modules')).FullName
   New-TestFile $root "$unicode.jpeg" $png
   New-TestFile $root 'JPEG.png' $jpeg
+  # Build an APP13 segment with an IPTC ObjectName and a deliberately stale
+  # Photoshop IPTCDigest. Both temporary copies use the same JPEG bytes.
+  $ascii = [Text.Encoding]::ASCII
+  $app13 = $ascii.GetBytes("Photoshop 3.0" + [char]0) +
+    $ascii.GetBytes('8BIM') + [byte[]](4,4,0,0,0,0,0,6,28,2,5,0,1,65) +
+    $ascii.GetBytes('8BIM') + [byte[]](4,37,0,0,0,0,0,16) + [byte[]]::new(16)
+  $bytes = [Convert]::FromBase64String($jpeg)
+  $stale = [byte[]](255,216,255,237,0,($app13.Length + 2)) + $app13 + $bytes[2..($bytes.Length - 1)]
+  foreach ($name in 'Digest.JPG','Mismatch.png') {
+    [IO.File]::WriteAllBytes((Join-Path $root $name), $stale)
+  }
   New-TestFile $root 'Web.jpg' $webp
   New-TestFile $root 'Extended.jpg' $extended
   New-TestFile $root 'Extended-lower.webp' $extended
@@ -159,6 +195,7 @@ try {
     throw 'Real fixtures did not produce the expected ExifTool format reports.'
   }
   $expected = [ordered]@{
+    'Mismatch.png'='Mismatch.jpg'
     "$unicode.jpeg"="$unicode.png"; 'JPEG.png'='JPEG.jpg'; 'Web.jpg'='Web.webp'
     'Extended.jpg'='Extended.webp'; 'Lossless.jpg'='Lossless.webp'; "$chinese.jpeg"="$chinese.heic"
   }
@@ -189,6 +226,10 @@ try {
   $apply = @(& $tool -Path $root -FileType Image *>&1 | ForEach-Object { "$_" })
   $appliedChanges = @($apply -clike '[[]RENAMED[]]*' | ForEach-Object { $_.Substring(10) } | Sort-Object)
   Assert-SameLines $appliedChanges $previewChanges
+  foreach ($name in 'Digest.JPG','Mismatch.png') {
+    $message = "ExifTool warning for '$(Join-Path $root $name)': $digestWarning"
+    if ($preview -cnotcontains $message -or $apply -cnotcontains $message) { throw "Missing diagnostic: $message" }
+  }
   if (@($apply -clike 'Elapsed: *').Count -ne 1) { throw 'Expected one apply elapsed-time line.' }
   foreach ($name in $expected.Keys) {
     if ([IO.File]::Exists((Join-Path $root $name)) -or (Get-Fingerprint $root $expected[$name]) -cne $before[$name]) {
@@ -199,7 +240,7 @@ try {
   $again = @(& $tool -Path $root -Recurse -ExcludeNames Protected -WarningAction SilentlyContinue *>&1)
   if (($again -join ' ') -notlike '*No file extensions need changes.*') { throw 'Repeated run was not a no-op.' }
   $currentFiles = @(Get-ChildItem -LiteralPath $root -Force -File -Name)
-  $unchanged = 'Alias.jpeg','Alias.jpe','Case.JPG','Case.PNG','typeless','Empty.jpg','icon.ico','original-filter.png','NonAlias.jpg',
+  $unchanged = 'Digest.JPG','Alias.jpeg','Alias.jpe','Case.JPG','Case.PNG','typeless','Empty.jpg','icon.ico','original-filter.png','NonAlias.jpg',
     'Extended-lower.webp','Extended-upper.WEBP','HEIC-lower.heic','HEIC-upper.HEIC'
   foreach ($name in ($unchanged + @($expectedWarnings.Keys))) {
     if ([Array]::IndexOf($currentFiles, $name) -lt 0) {

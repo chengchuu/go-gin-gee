@@ -25,6 +25,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 **3. Normalize filenames**
 
 - [Image extensions: Correct mismatches](#image-extensions-correct-mismatches)
+  - [IPTCDigest warnings: JPEG regression](#iptcdigest-warnings-jpeg-regression)
   - [Real-world run: Correct image extensions recursively](#real-world-run-correct-image-extensions-recursively)
 - [Media filenames: Normalize recursively](#media-filenames-normalize-recursively)
 - [Sample filenames: Normalize names](#sample-filenames-normalize-names)
@@ -819,6 +820,24 @@ kept their names. The script warned about the mislabeled MP4, ambiguous containe
 headers, and unknown signatures without renaming those files. SHA-256 hashes and
 file sizes stayed the same, strict verification passed against the original
 manifest, and a repeat run found nothing else to rename.
+
+### IPTCDigest warnings: JPEG regression
+
+On macOS 26.6.2 with PowerShell 7.6.4 and ExifTool 13.55, the regression
+suite tested whether a stale IPTC digest blocked an otherwise valid JPEG
+identification. It used two identical temporary JPEGs, not archive files.
+
+```powershell
+pwsh -NoProfile -File ./scripts/powershell/test/test-batch-correct-file-extensions.ps1
+```
+
+The suite exited with code `0`. ExifTool reported `IPTCDigest is not current. XMP may be out of sync`
+for both copies during preview and execution. Preview left both names intact.
+Execution kept `Digest.JPG` and renamed `Mismatch.png` to `Mismatch.jpg`
+as previewed. Strict verification against the original manifest passed,
+including hashes, sizes, and copy counts. Mocked responses also confirmed
+that `[x2]` was accepted and an accompanying error or unknown warning still
+stopped the read.
 
 ### Real-world run: Correct image extensions recursively
 

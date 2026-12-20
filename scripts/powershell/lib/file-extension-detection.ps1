@@ -129,14 +129,20 @@ function Read-ExifToolFormats([string]$Application, [string[]]$Paths) {
     if (!$requested.Contains($path) -or $records.ContainsKey($path)) {
       throw "ExifTool format read failed: unexpected or duplicate result for '$path'."
     }
-    foreach ($property in $record.PSObject.Properties) {
-      if ($property.Name -match '\AExifTool:(?:Copy[0-9]+:)?(?:Warning|Error)\z') {
+    $warnings = foreach ($property in $record.PSObject.Properties) {
+      if ($property.Name -match '\AExifTool:(?:Copy[0-9]+:)?(Warning|Error)\z') {
+        if ($Matches[1] -eq 'Warning' -and
+            $property.Value -cmatch '\AIPTCDigest is not current[.] XMP may be out of sync(?: \[x[1-9][0-9]*\])?\z') {
+          $property.Value
+          continue
+        }
         throw "ExifTool format read failed for '${path}': $($property.Value)"
       }
     }
-    if (!$record.'File:FileType' -or !$record.'File:MIMEType') {
+    if ([string]::IsNullOrWhiteSpace($record.'File:FileType') -or [string]::IsNullOrWhiteSpace($record.'File:MIMEType')) {
       throw "ExifTool format read failed: missing format fields for '$path'."
     }
+    foreach ($warning in $warnings) { Write-Warning "ExifTool warning for '${path}': $warning" }
     $records.Add($path, $record)
   }
   foreach ($path in $Paths) {

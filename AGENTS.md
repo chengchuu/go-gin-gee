@@ -53,7 +53,9 @@ or use an existing application database for validation.
     Default initialization copies it to `data/config.json`, also used for local
     development. Set `Server.Mode` in the local copy when debug mode is needed.
 - `docs/`
-  - Contains both generated Swagger artifacts and hand-maintained API and dependency guides. For documented endpoint changes, update the controller annotations and regenerate Swagger using the command in the [project README](./README.md); do not hand-edit generated output.
+  - Contains generated Swagger artifacts. For documented endpoint changes, update the controller annotations and regenerate Swagger using the command in the [project README](./README.md); do not hand-edit generated output.
+- `guides/`
+  - Contains hand-maintained API and dependency guides, implementation plans, and validation records.
 - `Dockerfile`
   - Multi-stage build for packaging the API.
 
@@ -123,7 +125,7 @@ Flow:
 - `set` uses upsert semantics.
 - `increment` uses atomic database arithmetic and a dedicated counter table.
 - The key-value endpoints follow the project API response convention.
-- Writes require `X-API-Key` from `Data.KVAPIKeys` (401 if missing, 403 if invalid). Public entries allow anonymous reads; unauthorized reads of private entries return the same 404 as missing keys. See the [KV contract](./docs/KEY_VALUE.md).
+- Writes require `X-API-Key` from `Data.KVAPIKeys` (401 if missing, 403 if invalid). Public entries allow anonymous reads; unauthorized reads of private entries return the same 404 as missing keys. See the [KV contract](./guides/KEY_VALUE.md).
 
 ### Short links
 
@@ -317,7 +319,7 @@ This convention applies to the key-value API and future newly added JSON APIs. E
 ### Validation
 
 - The root [Go module](./go.mod) requires Go 1.25.0 and suggests toolchain 1.25.13. The [Go and Docker workflow](./.github/workflows/docker-publish.yml) runs tests, builds, race tests, vet, module consistency, and whitespace checks with CGO enabled and automatic toolchain switching disabled.
-- Database-backed regressions use [isolated fixtures](./internal/testutil/database.go): temporary SQLite by default, or a randomly named database on a dedicated loopback MySQL/PostgreSQL instance. See [dependency maintenance](./docs/DEPENDENCY_MAINTENANCE.md) for test-only settings. CI covers MySQL 8.4.6 and PostgreSQL 17.6; it does not establish MySQL 5.5 compatibility.
+- Database-backed regressions use [isolated fixtures](./internal/testutil/database.go): temporary SQLite by default, or a randomly named database on a dedicated loopback MySQL/PostgreSQL instance. See [dependency maintenance](./guides/DEPENDENCY_MAINTENANCE.md) for test-only settings. CI covers MySQL 8.4.6 and PostgreSQL 17.6; it does not establish MySQL 5.5 compatibility.
 - PRs targeting `main` build AMD64 and ARM64 images without pushing. The publishing workflow pushes on `release/v1` branch pushes. The separate [native ARM64 smoke workflow](./.github/workflows/arm64-smoke.yml) loads a local image and tests startup and persistence across restart without publishing.
 - Go tests do not exercise the other script runtimes. For TypeScript, use the [package scripts](./scripts/typescript/package.json) for tests, type checking, and linting. For PowerShell or Bash, run the matching regression script under `scripts/powershell/test/` or `scripts/bash/test/`. Report which shell/platform was actually tested.
 

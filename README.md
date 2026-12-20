@@ -501,7 +501,7 @@ Run and visit: <http://localhost:3000/docs/index.html>
 
 Use Go 1.25 or later and a C compiler for SQLite's CGO driver. The selected
 Go 1.25 validation toolchain is 1.25.13. See the
-[dependency maintenance guide](docs/DEPENDENCY_MAINTENANCE.md) for upgrade and
+[dependency maintenance guide](guides/DEPENDENCY_MAINTENANCE.md) for upgrade and
 validation requirements.
 
 ```bash

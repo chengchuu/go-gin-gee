@@ -50,6 +50,7 @@ try {
   } finally { $env:PATH = $originalPath }
 
   $digestWarning = 'IPTCDigest is not current. XMP may be out of sync'
+  $commentWarning = 'Invalid EXIF text encoding for UserComment'
   # Exercise the diagnostic boundary without depending on native error wording.
   & {
     $file = Join-Path $root 'input.png'
@@ -82,7 +83,20 @@ try {
     $mock.ExitCode = 0
     $messages = @(Read-ExifToolFormats 'mock' @($file) 3>&1)
     Assert-SameLines @($messages[0]) @("ExifTool warning for '${file}': $digestWarning [x2]")
-    if (Test-ExtensionIdentification 'PNG' 'image/png' $messages[1][$file]) { throw 'Warning bypassed agreement check.' }
+    $record['ExifTool:Copy2:Warning'] = "$commentWarning [x2]"
+    $mock.Json = ConvertTo-Json -InputObject @($record) -Compress
+    $messages = @(Read-ExifToolFormats 'mock' @($file) 3>&1)
+    Assert-SameLines @($messages[0..1] | ForEach-Object { "$_" } | Sort-Object) @(
+      "ExifTool warning for '$file': $commentWarning [x2]"
+      "ExifTool warning for '$file': $digestWarning [x2]"
+    )
+    if (Test-ExtensionIdentification 'PNG' 'image/png' $messages[2][$file]) { throw 'Warning bypassed agreement check.' }
+    $mock.ExitCode = 1
+    Assert-Fails { Read-ExifToolFormats 'mock' @($file) } 'exit 1'
+    $mock.ExitCode = 0
+    $mock.ErrorText = 'unexpected stderr'
+    Assert-Fails { Read-ExifToolFormats 'mock' @($file) } 'unexpected stderr'
+    $mock.ErrorText = ''
     foreach ($field in 'File:FileType','File:MIMEType') {
       $incomplete = $record.Clone()
       $incomplete.Remove($field)
@@ -91,6 +105,10 @@ try {
     }
     foreach ($other in @(
       @{'ExifTool:Warning'='unexpected'},
+      @{'ExifTool:Warning'='Invalid EXIF text encoding for GPSProcessingMethod'},
+      @{'ExifTool:Warning'="$commentWarning [x0]"},
+      @{'ExifTool:Warning'="$commentWarning and more"},
+      @{'ExifTool:Error'=$commentWarning},
       @{'ExifTool:Warning'="$digestWarning [x0]"},
       @{'ExifTool:Warning'="$digestWarning and more"},
       @{'ExifTool:Error'=$digestWarning},
@@ -128,6 +146,9 @@ try {
     $ascii.GetBytes('8BIM') + [byte[]](4,4,0,0,0,0,0,6,28,2,5,0,1,65) +
     $ascii.GetBytes('8BIM') + [byte[]](4,37,0,0,0,0,0,16) + [byte[]]::new(16)
   $bytes = [Convert]::FromBase64String($jpeg)
+  # APP1 with an invalid eight-byte encoding marker in EXIF UserComment.
+  $app1 = [Convert]::FromBase64String('/+EAQEV4aWYAAElJKgAIAAAAAQBphwQAAQAAABoAAAAAAAAAAQCGkgcADAAAACwAAAAAAAAASU5WQUxJRCF0ZXN0')
+  [IO.File]::WriteAllBytes((Join-Path $root 'Comment.png'), ($bytes[0..1] + $app1 + $bytes[2..($bytes.Length - 1)]))
   $stale = [byte[]](255,216,255,237,0,($app13.Length + 2)) + $app13 + $bytes[2..($bytes.Length - 1)]
   foreach ($name in 'Digest.JPG','Mismatch.png') {
     [IO.File]::WriteAllBytes((Join-Path $root $name), $stale)
@@ -196,6 +217,7 @@ try {
   }
   $expected = [ordered]@{
     'Mismatch.png'='Mismatch.jpg'
+    'Comment.png'='Comment.jpg'
     "$unicode.jpeg"="$unicode.png"; 'JPEG.png'='JPEG.jpg'; 'Web.jpg'='Web.webp'
     'Extended.jpg'='Extended.webp'; 'Lossless.jpg'='Lossless.webp'; "$chinese.jpeg"="$chinese.heic"
   }
@@ -226,8 +248,9 @@ try {
   $apply = @(& $tool -Path $root -FileType Image *>&1 | ForEach-Object { "$_" })
   $appliedChanges = @($apply -clike '[[]RENAMED[]]*' | ForEach-Object { $_.Substring(10) } | Sort-Object)
   Assert-SameLines $appliedChanges $previewChanges
-  foreach ($name in 'Digest.JPG','Mismatch.png') {
-    $message = "ExifTool warning for '$(Join-Path $root $name)': $digestWarning"
+  $diagnostics = @{'Digest.JPG'=$digestWarning; 'Mismatch.png'=$digestWarning; 'Comment.png'=$commentWarning}
+  foreach ($name in $diagnostics.Keys) {
+    $message = "ExifTool warning for '$(Join-Path $root $name)': $($diagnostics[$name])"
     if ($preview -cnotcontains $message -or $apply -cnotcontains $message) { throw "Missing diagnostic: $message" }
   }
   if (@($apply -clike 'Elapsed: *').Count -ne 1) { throw 'Expected one apply elapsed-time line.' }

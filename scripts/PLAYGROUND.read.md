@@ -26,6 +26,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 
 - [Image extensions: Correct mismatches](#image-extensions-correct-mismatches)
   - [IPTCDigest warnings: JPEG regression](#iptcdigest-warnings-jpeg-regression)
+  - [UserComment warnings: JPEG regression](#usercomment-warnings-jpeg-regression)
   - [Real-world run: Correct image extensions recursively](#real-world-run-correct-image-extensions-recursively)
 - [Media filenames: Normalize recursively](#media-filenames-normalize-recursively)
 - [Sample filenames: Normalize names](#sample-filenames-normalize-names)
@@ -838,6 +839,23 @@ as previewed. Strict verification against the original manifest passed,
 including hashes, sizes, and copy counts. Mocked responses also confirmed
 that `[x2]` was accepted and an accompanying error or unknown warning still
 stopped the read.
+
+### UserComment warnings: JPEG regression
+
+On macOS 26.6.2 with PowerShell 7.6.4 and ExifTool 13.55, this test checked
+whether an invalid EXIF comment encoding blocked a JPEG extension correction:
+
+```powershell
+pwsh -NoProfile -File ./scripts/powershell/test/test-batch-correct-file-extensions.ps1
+```
+
+The suite exited with code `0`. Preview and execution both reported
+`Invalid EXIF text encoding for UserComment` on a temporary JPEG. ExifTool
+succeeded and its file type and MIME type agreed with the signature. Preview
+left `Comment.png` intact; execution renamed it to `Comment.jpg`. SHA-256,
+size, and strict manifest checks passed. Mocked reads accepted both allowlisted
+warnings together with `[x2]` but rejected other encoding warnings, errors,
+stderr, nonzero exits, and incomplete format fields.
 
 ### Real-world run: Correct image extensions recursively
 

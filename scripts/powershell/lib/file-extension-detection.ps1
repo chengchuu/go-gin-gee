@@ -132,7 +132,7 @@ function Read-ExifToolFormats([string]$Application, [string[]]$Paths) {
     $warnings = foreach ($property in $record.PSObject.Properties) {
       if ($property.Name -match '\AExifTool:(?:Copy[0-9]+:)?(Warning|Error)\z') {
         if ($Matches[1] -eq 'Warning' -and
-            $property.Value -cmatch '\AIPTCDigest is not current[.] XMP may be out of sync(?: \[x[1-9][0-9]*\])?\z') {
+            $property.Value -cmatch '\A(?:IPTCDigest is not current[.] XMP may be out of sync|Invalid EXIF text encoding for UserComment)(?: \[x[1-9][0-9]*\])?\z') {
           $property.Value
           continue
         }

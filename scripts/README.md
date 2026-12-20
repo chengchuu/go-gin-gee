@@ -71,10 +71,14 @@ Use `batch-correct-file-extensions.ps1` before filename normalization and metada
 
 The file signature, ExifTool `FileType`, and ExifTool `MIMEType` must agree. A valid extension keeps its spelling and case. A correction uses the canonical lowercase extension and leaves the stem alone unless a suffix is needed.
 
-Extension correction reports `IPTCDigest is not current. XMP may be out of sync`
-as a warning, including repetition counts such as `[x2]`. This exception applies
-only to structured ExifTool warnings on a successful read with complete format
-fields. It neither overrides conflicting evidence nor repairs IPTC/XMP metadata.
+Extension correction reports these exact structured ExifTool warnings without
+stopping a successful read with complete format fields. Either can have a
+repetition count such as `[x2]`:
+
+- `IPTCDigest is not current. XMP may be out of sync`
+- `Invalid EXIF text encoding for UserComment`
+
+Neither warning overrides conflicting format evidence. The utility does not repair metadata.
 Other warnings, explicit errors, nonempty stderr, nonzero exits, and incomplete
 results still stop the batch before any rename.
 

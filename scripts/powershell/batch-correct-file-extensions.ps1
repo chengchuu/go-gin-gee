@@ -1,4 +1,4 @@
-# Correct confidently identified image extensions without changing file contents.
+# Correct confidently identified image and document extensions without changing file contents.
 [CmdletBinding(SupportsShouldProcess = $true)]
 param(
   [Parameter(Mandatory = $true)][string]$Path,
@@ -35,7 +35,8 @@ try {
     PNG = @{ Extension='.png'; Aliases=@('.png'); MimeType='image/png' }
     WEBP = @{ Extension='.webp'; Aliases=@('.webp'); MimeType='image/webp' }
     HEIC = @{ Extension='.heic'; Aliases=@('.heic'); MimeType='image/heic' }
-  }
+    PDF = @{ Extension='.pdf'; Aliases=@('.pdf'); MimeType='application/pdf' }
+  } + $officeFormats
   $candidates = @(foreach ($item in (Get-IncludedRenameItems $root.FullName $exclusions File $Recurse -RequireLiteralDirectories)) {
     if (!(Test-RegularDateFile $item) -or ($SkipCommonFiles -and $commonFileNames.Contains($item.Name)) -or
         ($extensions.Count -and !$extensions.Contains($item.Extension.TrimStart('.')))) { continue }

@@ -24,6 +24,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 
 **3. Normalize filenames**
 
+- [Document extensions: Correct mismatches](#document-extensions-correct-mismatches)
 - [Image extensions: Correct mismatches](#image-extensions-correct-mismatches)
   - [IPTCDigest warnings: JPEG regression](#iptcdigest-warnings-jpeg-regression)
   - [UserComment warnings: JPEG regression](#usercomment-warnings-jpeg-regression)
@@ -102,9 +103,9 @@ Apply:
 
 Use [extension correction](./README.md#correct-file-extensions) before any
 filename normalization or metadata-based date prefixing. `All` finds mislabeled
-images even when the original extension isn't in the `Image` preset. Unknown
-formats keep their current names. Resolve collisions before applying; keep the
-original manifest.
+images and supported documents even when their extensions fall outside the
+`Image` and `Document` presets. Unknown formats keep their current names.
+Resolve collisions before applying and keep the original manifest.
 
 Preview:
 
@@ -811,6 +812,66 @@ $LASTEXITCODE
 ```text
 Summary: files=3424 missing=0 unexpected=0 changed=0 timestampOnly=0 skipped=0 excludedDirectories=2
 OK: regular file paths and contents match.
+```
+
+## Document extensions: Correct mismatches
+
+The [extension correction](./README.md#correct-file-extensions) regression ran
+on temporary files with PowerShell 7.4.18, ExifTool 13.66, and macOS 12.7.6.
+Run it from the repository root in Zsh:
+
+```zsh
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File ./scripts/powershell/test/test-batch-correct-file-extensions.ps1
+```
+
+The document preview left the files untouched. Applying the plan made the
+same four changes in a Unicode directory:
+
+```text
+Report.doc -> Report.pdf
+Letter-天空.pdf -> Letter-天空.docx
+Data.xls -> Data.xlsx
+Slides.ppt -> Slides.pptx
+```
+
+Correct extensions kept their case. SHA-256 hashes and file sizes stayed
+the same. Strict verification against the original manifest returned exit
+code 0:
+
+```text
+Summary: files=14 missing=0 unexpected=0 skipped=0 excludedDirectories=1 excludedFiles=1
+OK: all baseline file content copies are present.
+```
+
+The `Document` preset skipped `Scan.jpg`. A separate `Image` run identified it
+as a PDF and renamed it to `Scan.pdf`. Ordinary ZIPs, unsupported variants,
+and conflicting packages kept their names. In a separate collision test,
+`Stop` blocked all renames and `SuffixByNumber` preserved three identical
+copies as `Copy.pdf`, `Copy_2.pdf`, and `Copy_3.pdf`.
+
+To repeat the document workflow, replace the paths below. Use a manifest
+created **before** renaming and stored outside the directory. The example
+excludes a subdirectory named `Protected`, as in the fixture.
+
+```powershell
+$path = "<directory>"
+$manifestPath = "<original-manifest-path>"
+./scripts/powershell/batch-correct-file-extensions.ps1 `
+    -Path $path -FileType Document -Recurse -SkipCommonFiles `
+    -ExcludeNames Protected -OnCollision Stop -WhatIf
+```
+
+Review warnings and resolve collisions before applying. Verify against the
+same baseline afterward:
+
+```powershell
+./scripts/powershell/batch-correct-file-extensions.ps1 `
+    -Path $path -FileType Document -Recurse -SkipCommonFiles `
+    -ExcludeNames Protected -OnCollision Stop
+
+./scripts/powershell/directory-manifest.ps1 `
+    -Mode Verify -Path $path -ManifestPath $manifestPath -Strict
+$LASTEXITCODE
 ```
 
 ## Image extensions: Correct mismatches

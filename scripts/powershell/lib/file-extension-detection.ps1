@@ -1,5 +1,6 @@
 . (Join-Path $PSScriptRoot 'exiftool-read.ps1')
 . (Join-Path $PSScriptRoot 'exiftool-warnings.ps1')
+. (Join-Path $PSScriptRoot 'document-extension-detection.ps1')
 
 function Get-IsoBoxSize([byte[]]$Header) {
   return ([long]$Header[0] -shl 24) + ([long]$Header[1] -shl 16) + ([long]$Header[2] -shl 8) + $Header[3]
@@ -72,6 +73,10 @@ function Get-ExtensionSignature([string]$Path) {
   try {
     $header = $reader.ReadBytes(20)
     $hex = [BitConverter]::ToString($header)
+    if ($hex.StartsWith('25-50-44-46-2D')) { return Get-PdfSignature $reader $header }
+    if ($hex.StartsWith('50-4B-03-04')) { return Get-OfficeSignature $reader }
+    if ($hex.StartsWith('50-4B-05-06')) { return @{ Reason = 'recognized but unsupported format: empty ZIP' } }
+    if ($hex.StartsWith('D0-CF-11-E0-A1-B1-1A-E1')) { return @{ Reason = 'recognized but unsupported format: compound document' } }
     if ($hex -cmatch '\AFF-D8-FF(?:-|\z)') {
       if ($header.Length -ge 12) { return @{ Format = 'JPEG' } }
       return @{ Reason = 'incomplete JPEG signature' }

@@ -49,7 +49,7 @@ If a rename fails, the batch stops and attempts to restore items still at tempor
 
 ### Correct file extensions
 
-Use `batch-correct-file-extensions.ps1` before filename normalization and metadata-based date prefixing. It corrects mismatched image extensions without rewriting files. [ExifTool](https://exiftool.org/) must be on your PATH, even for a preview; check with `exiftool -ver`.
+Use `batch-correct-file-extensions.ps1` before filename normalization and metadata-based date prefixing. It corrects mismatched image and document extensions without rewriting files. [ExifTool](https://exiftool.org/) must be on your PATH, even for a preview; check with `exiftool -ver`.
 
 ```powershell
 # Preview, then run without -WhatIf after reviewing the changes.
@@ -70,6 +70,8 @@ Use `batch-correct-file-extensions.ps1` before filename normalization and metada
 | `-Confirm`             | Switch          | Off                | Ask before approving each rename.                                        |
 
 The file signature, ExifTool `FileType`, and ExifTool `MIMEType` must agree. A valid extension keeps its spelling and case. A correction uses the canonical lowercase extension and leaves the stem alone unless a suffix is needed.
+
+`-FileType Document` selects files by their **current extensions**, not by what the detector might find. For example, it selects a PDF named `Report.doc` but skips the same PDF named `Scan.jpg`. Use `Image` or `All` for the latter. See the [document preview, apply, and strict verification example](./PLAYGROUND.read.md#document-extensions-correct-mismatches).
 
 Extension correction and file date prefixing share a [warning classifier](./powershell/lib/exiftool-warnings.ps1),
 but each reader decides when to continue. Both match warning text case-sensitively.
@@ -98,11 +100,23 @@ results still stop the batch before any rename.
 | PNG             | `.png`                  | `.png`              |
 | WebP            | `.webp`                 | `.webp`             |
 | HEIC            | `.heic`                 | `.heic`             |
+| PDF             | `.pdf`                  | `.pdf`              |
+| Word            | `.docx`                 | `.docx`             |
+| Excel           | `.xlsx`                 | `.xlsx`             |
+| PowerPoint      | `.pptx`                 | `.pptx`             |
 
+- **PDF:** Requires a PDF 1.0–1.7 or 2.0 header, an indirect object, and a final `startxref` pointing to a cross-reference table or stream. The trailer must include a plausible root reference and size, and the file must end with `%%EOF`. ExifTool must report `PDF` and `application/pdf`.
+- **Office Open XML:** Requires exactly one supported main part: `word/document.xml`, `xl/workbook.xml`, or `ppt/presentation.xml`. The root must contain a direct child in the expected namespace: `body` for Word, `sheets` for Excel, or `notesSz` for PowerPoint. Content type overrides in `[Content_Types].xml` must reference existing parts. The main part's root, namespace, content type, and internal target in `_rels/.rels` must agree. ExifTool must report the matching `DOCX`, `XLSX`, or `PPTX` label and document MIME type.
 - **WebP:** Checks the RIFF/WEBP header and its first chunk: `VP8 `, `VP8L`, or `VP8X`. The ExifTool labels `WEBP`, `WEBP (lossless)`, and `Extended WEBP` all require `image/webp`.
 - **HEIC:** Requires a leading, bounded `ftyp` box with the `heic` major brand, an explicit compatible HEVC still-image brand (`heic` or `heix`), no unrecognized compatible brands, and a complete top-level `meta` box found within the next 32 ordinary boxes. ExifTool must report `HEIC` and `image/heic`. A generic `mif1` major brand, HEVC sequences, AVIF, MP4, and QuickTime do not qualify.
 
-The script leaves extensionless files unchanged and skips hidden files, links, and special files. Warnings distinguish unknown signatures, recognized but unsupported formats, and incomplete or ambiguous evidence. If the signature and ExifTool disagree, the warning shows both identifications and the file is left unchanged. ExifTool errors, unexpected diagnostics, or incomplete results still stop the batch before renaming. Format identification does not validate, repair, convert, or rewrite a file or its metadata.
+Office inspection is read-only. The script reads selected ZIP entries in memory, prohibits XML document type declarations, and never extracts files to disk, runs embedded code, or follows external relationships. ExifTool must also be able to read Office packages. If it reports `Install Archive::Zip to decode compressed ZIP information`, the batch stops before renaming.
+
+The script accepts ordinary single-disk ZIPs without archive comments, with at most 4,096 entries and a 4 MiB central directory. Each package declaration is limited to 512 KiB, the main part to 16 MiB, and inspected document properties and thumbnails to 1 MiB each (4 MiB total). Valid files outside these limits or with unfamiliar layouts may be skipped.
+
+Ordinary archives, encrypted packages, legacy Office files, macro-enabled documents, templates, slideshows, binary workbooks, OpenDocument files, RTF, and plain text (including Markdown, CSV, and TSV) are not correction targets. Selecting a file by one of these extensions does not imply support for its contents.
+
+The script leaves extensionless files unchanged and skips hidden files, links, and special files. Warnings distinguish unknown signatures, recognized but unsupported formats, and incomplete or ambiguous evidence. If the signature and ExifTool disagree, the warning shows both identifications and the file is left unchanged. File access failures, ExifTool errors, unexpected diagnostics, or incomplete results stop the batch before renaming. Format identification does not validate, repair, convert, or rewrite a file or its metadata.
 
 Collisions are checked without regard to case. With `-OnCollision SuffixByNumber`, a conflicting target gets the first available suffix starting at `_2`, skipping existing names and other planned destinations. The script never overwrites, merges, or deletes copies. See the [standard normalization workflow](./PLAYGROUND.read.md#new-directories-standard-normalization-workflow) for strict verification against the original manifest.
 

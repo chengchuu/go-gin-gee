@@ -3,6 +3,7 @@ $scripts = Split-Path -Parent $PSScriptRoot
 $tool = Join-Path $scripts 'batch-correct-file-extensions.ps1'
 $manifestTool = Join-Path $scripts 'directory-manifest.ps1'
 . (Join-Path $scripts 'lib/file-extension-detection.ps1')
+. (Join-Path $PSScriptRoot 'document-extension-fixtures.ps1')
 
 # Small real images, embedded so the test needs no encoders or downloads.
 $png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC'
@@ -146,6 +147,9 @@ try {
     }
   }
   foreach ($wrong in @(
+      @{ Signature='PDF'; Mime='application/pdf'; Type='PDF'; ReportedMime='application/zip' },
+      @{ Signature='DOCX'; Mime=$officeFormats.DOCX.MimeType; Type='ZIP'; ReportedMime=$officeFormats.DOCX.MimeType },
+      @{ Signature='PPTX'; Mime=$officeFormats.PPTX.MimeType; Type='PPTX'; ReportedMime=$officeFormats.XLSX.MimeType },
       @{ Signature='HEIC'; Mime='image/heic'; Type='MP4'; ReportedMime='video/mp4' },
       @{ Signature='HEIC'; Mime='image/heic'; Type='HEIC'; ReportedMime='image/heif' },
       @{ Signature='HEIC'; Mime='image/heic'; Type='HEIF'; ReportedMime='image/heic' },
@@ -155,9 +159,174 @@ try {
     $record = @{ 'File:FileType'=$wrong.Type; 'File:MIMEType'=$wrong.ReportedMime }
     if (Test-ExtensionIdentification $wrong.Signature $wrong.Mime $record) { throw "Accepted conflicting identification: $($wrong.Type) / $($wrong.ReportedMime)" }
   }
+  # Mislabeled containers must fail local inspection, even if ExifTool might
+  # infer a supported format using the filename.
+  $negative = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName 'Unsupported')).FullName
+  New-TestZip "$negative/archive.docx" @{ 'notes.txt'='text' }
+  New-TestZip "$negative/opendocument.pdf" @{ 'mimetype'='application/vnd.oasis.opendocument.text' }
+  New-TestZip "$negative/misleading.pdf" @{ 'word/document.xml'='<document/>' }
+  New-TestFile $negative 'legacy.pdf' '0M8R4KGxGuEAAAAAAAAAAA=='
+  New-TestFile $negative 'unknown.pdf' 'AAAA'
+  New-TestFile $negative 'truncated.docx' 'UEsDBA=='
+  New-TestFile $negative 'partial.doc' 'JVBERi0xLjQKJSVFT0YK'
+  New-TestPdf "$negative/bad-offset.doc"
+  $badPdf = [IO.File]::ReadAllText("$negative/bad-offset.doc") -replace 'startxref\s+\d+', 'startxref 1'
+  [IO.File]::WriteAllText("$negative/bad-offset.doc", $badPdf)
+  New-TestPdf "$negative/invalid-root.xls"
+  $badPdf = [IO.File]::ReadAllText("$negative/invalid-root.xls").Replace('/Root 1', '/Root 9')
+  [IO.File]::WriteAllText("$negative/invalid-root.xls", $badPdf)
+  $types = '[Content_Types].xml'
+  $rels = '_rels/.rels'
+  foreach ($case in @(
+    'wrong-type','macro','template','vba','conflicting-types','two-mains','binary','absent','slideshow','properties',
+    'missing-part','escaped-part','mixed-text','masked-namespace','invalid-id','wrong-body','empty-workbook',
+    'wrong-target','wrong-rels-type','external','two-targets','wrong-root','broken','dtd','large','duplicate','encrypted'
+  )) {
+    $parts = Get-TestOfficeParts DOCX
+    $path = "$negative/$case.xls"
+    switch ($case) {
+      'wrong-type' { $parts[$types] = $parts[$types].Replace('wordprocessingml.document','spreadsheetml.sheet') }
+      'macro' { $parts[$types] = $parts[$types].Replace('openxmlformats-officedocument.wordprocessingml.document','ms-word.document.macroEnabled') }
+      'template' { $parts[$types] = $parts[$types].Replace('document.main','template.main') }
+      'slideshow' {
+        $parts = Get-TestOfficeParts PPTX
+        $parts[$types] = $parts[$types].Replace('presentation.main','slideshow.main')
+      }
+      'properties' { $parts['docProps/core.xml'] = '<info/>' + (' ' * 1MB) }
+      'vba' { $parts['word/vbaProject.bin'] = 'test' }
+      'binary' { $parts['xl/workbook.bin'] = 'test' }
+      'conflicting-types' {
+        $parts[$types] = $parts[$types].Replace('</Types>', '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>')
+      }
+      'two-mains' { $parts['xl/workbook.xml'] = (Get-TestOfficeParts XLSX)['xl/workbook.xml'] }
+      'absent' { $parts.Remove($rels) }
+      'missing-part' {
+        $parts[$types] = $parts[$types].Replace('</Types>', '<Override PartName="/xl/workbook.xml" ContentType="application/xml"/></Types>')
+      }
+      'escaped-part' {
+        $parts[$types] = $parts[$types].Replace('</Types>', '<Override PartName="/word/%64ocument.xml" ContentType="application/xml"/></Types>')
+      }
+      'mixed-text' { $parts[$rels] = $parts[$rels].Replace('</Relationships>', 'unexpected</Relationships>') }
+      'masked-namespace' {
+        $parts[$rels] = $parts[$rels].Replace('<Relationship ', '<Relationship xmlns="urn:wrong" NamespaceURI="http://schemas.openxmlformats.org/package/2006/relationships" ')
+      }
+      'invalid-id' { $parts[$rels] = $parts[$rels].Replace("Id='rId1'", "Id=' '") }
+      'wrong-target' { $parts[$rels] = $parts[$rels].Replace('word/document.xml','xl/workbook.xml') }
+      'wrong-rels-type' { $parts[$types] = $parts[$types].Replace('openxmlformats-package.relationships','other') }
+      'external' { $parts[$rels] = $parts[$rels].Replace('Target=',"TargetMode='External' Target=") }
+      'two-targets' {
+        $parts[$rels] = $parts[$rels].Replace('</Relationships>', "<Relationship Id='rId2' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument' Target='word/document.xml'/></Relationships>")
+      }
+      'wrong-root' { $parts['word/document.xml'] = (Get-TestOfficeParts XLSX)['xl/workbook.xml'] }
+      'wrong-body' {
+        $parts['word/document.xml'] = '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/></w:document>'
+      }
+      'empty-workbook' {
+        $parts = Get-TestOfficeParts XLSX
+        $parts['xl/workbook.xml'] = '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"/>'
+      }
+      'broken' { $parts['word/document.xml'] += '<broken>' }
+      'dtd' { $parts[$rels] = '<!DOCTYPE Relationships SYSTEM "file:///not-read">' + $parts[$rels] }
+      'large' { $parts[$types] += (' ' * 512KB) }
+      'duplicate' { $parts = @($parts.GetEnumerator()) + @{Key=$rels; Value=$parts[$rels]} }
+    }
+    New-TestZip $path $parts
+    if ($case -eq 'encrypted') {
+      # Set the local and central encryption flags without relying on a ZIP utility.
+      $bytes = [IO.File]::ReadAllBytes($path)
+      $central = [BitConverter]::ToUInt32($bytes, $bytes.Length - 6)
+      $bytes[6] = $bytes[6] -bor 1
+      $bytes[$central + 8] = $bytes[$central + 8] -bor 1
+      [IO.File]::WriteAllBytes($path, $bytes)
+    }
+  }
+  foreach ($file in (Get-ChildItem -LiteralPath $negative)) {
+    $signature = Get-ExtensionSignature $file.FullName
+    if ($signature.Format -or !$signature.Reason) { throw "Unexpected format evidence for '$($file.Name)'." }
+  }
   if (!$exifTool) {
-    Write-Host 'PASS: missing dependency and format protocol; SKIP: real image tests (ExifTool not on PATH).'
+    Write-Host 'PASS: missing dependency and format protocol; SKIP: real image and document tests (ExifTool not on PATH).'
     return
+  }
+
+  & {
+    $unchanged = @(Get-ChildItem -LiteralPath $negative -Name | Sort-Object)
+    $warnings = @(& $tool -Path $negative -FileType Document *>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
+    if ($warnings.Count -ne $unchanged.Count) { throw 'Expected one warning per unsupported document.' }
+    Assert-SameLines @(Get-ChildItem -LiteralPath $negative -Name | Sort-Object) $unchanged
+
+    $docs = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName 'Documents')).FullName
+    $folder = [IO.Directory]::CreateDirectory((Join-Path $docs $chinese)).FullName
+    $expected = @{
+      'Report.doc'='Report.pdf'; "Letter-$chinese.pdf"="Letter-$chinese.docx"
+      'Data.xls'='Data.xlsx'; 'Slides.ppt'='Slides.pptx'
+    }
+    New-TestPdf "$folder/Report.doc"
+    New-TestZip "$folder/Letter-$chinese.pdf" (Get-TestOfficeParts DOCX)
+    New-TestZip "$folder/Data.xls" (Get-TestOfficeParts XLSX)
+    New-TestZip "$folder/Slides.ppt" (Get-TestOfficeParts PPTX)
+    foreach ($format in 'PDF','DOCX','XLSX','PPTX') {
+      foreach ($name in "Upper.$format", "lower.$($format.ToLowerInvariant())") {
+        if ($format -eq 'PDF') { New-TestPdf "$folder/$name" }
+        else { New-TestZip "$folder/$name" (Get-TestOfficeParts $format) }
+      }
+    }
+    New-TestPdf "$folder/Scan.jpg" -XrefStream
+    New-TestPdf "$folder/icon.ico"
+    foreach ($dir in 'Protected','node_modules') {
+      $subdir = [IO.Directory]::CreateDirectory((Join-Path $docs $dir))
+      New-TestPdf (Join-Path $subdir.FullName 'Keep.doc')
+    }
+    $baseline = Join-Path $fixture.FullName 'documents.manifest.json'
+    & $manifestTool -Path $docs -Mode Create -ManifestPath $baseline
+    if ($LASTEXITCODE -ne 0) { throw 'Document manifest creation failed.' }
+    $options = @{ Path=$docs; FileType='Document'; Recurse=$true; OnCollision='Stop'; SkipCommonFiles=$true; ExcludeNames='Protected' }
+    $before = @{}
+    foreach ($name in (Get-ChildItem -LiteralPath $folder -Name)) { $before[$name] = Get-Fingerprint $folder $name }
+    $lock = [IO.File]::Open("$folder/Data.xls", 'Open', 'Read', 'None')
+    try {
+      $blocked = $false
+      try { & $tool @options } catch [IO.IOException] { $blocked = $true }
+      if (!$blocked) { throw 'An unreadable Office package did not stop preflight.' }
+    } finally { $lock.Dispose() }
+    Assert-SameLines @(Get-ChildItem -LiteralPath $folder -Name | Sort-Object) @($before.Keys | Sort-Object)
+    $changes = @($expected.GetEnumerator() | ForEach-Object {
+      "$([IO.Path]::Combine($chinese, $_.Key)) -> $([IO.Path]::Combine($chinese, $_.Value))"
+    } | Sort-Object)
+    $preview = @(& $tool @options -WhatIf *>&1 | ForEach-Object { "$_" })
+    Assert-SameLines @($preview -clike '[[]PREVIEW[]]*' | ForEach-Object { $_.Substring(10) } | Sort-Object) $changes
+    Assert-SameLines @(Get-ChildItem -LiteralPath $folder -Name | Sort-Object) @($before.Keys | Sort-Object)
+    foreach ($name in $before.Keys) {
+      if ((Get-Fingerprint $folder $name) -cne $before[$name]) { throw "Preview changed '$name'." }
+    }
+    $apply = @(& $tool @options *>&1 | ForEach-Object { "$_" })
+    Assert-SameLines @($apply -clike '[[]RENAMED[]]*' | ForEach-Object { $_.Substring(10) } | Sort-Object) $changes
+    & $manifestTool -Path $docs -Mode Verify -ManifestPath $baseline -Strict
+    if ($LASTEXITCODE -ne 0) { throw 'Document verification failed.' }
+    & $tool -Path $folder -FileType Image
+    if (![IO.File]::Exists("$folder/Scan.pdf")) { throw 'Image filter missed the mislabeled PDF with an xref stream.' }
+    $expected['Scan.jpg'] = 'Scan.pdf'
+    & $tool -Path $docs -Recurse -ExcludeNames Protected
+    $finalNames = @(foreach ($name in $before.Keys) {
+      $target = if ($expected.ContainsKey($name)) { $expected[$name] } else { $name }
+      if ((Get-Fingerprint $folder $target) -cne $before[$name]) { throw "Lost or modified '$target'." }
+      $target
+    })
+    Assert-SameLines @(Get-ChildItem -LiteralPath $folder -Name | Sort-Object) @($finalNames | Sort-Object)
+    foreach ($dir in 'Protected','node_modules') {
+      Assert-SameLines @(Get-ChildItem -LiteralPath (Join-Path $docs $dir) -Name) @('Keep.doc')
+    }
+
+    $copies = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName 'Copies')).FullName
+    foreach ($name in 'Copy.pdf','Copy.doc','Copy.xls') { New-TestPdf "$copies/$name" }
+    Assert-Fails { & $tool -Path $copies -FileType Document } 'Rename collision detected'
+    Assert-SameLines @(Get-ChildItem -LiteralPath $copies -Name | Sort-Object) @('Copy.doc','Copy.pdf','Copy.xls')
+    & $tool -Path $copies -FileType Document -OnCollision SuffixByNumber
+    if (@(Get-ChildItem -LiteralPath $copies -Name).Count -ne 3) { throw 'Document copy count changed.' }
+    foreach ($name in 'Copy.pdf','Copy_2.pdf','Copy_3.pdf') {
+      if ((Get-Fingerprint $copies $name) -cne $before['Report.doc']) { throw "Lost or modified '$name'." }
+    }
+    Write-Host 'PASS: PDF, DOCX, XLSX and PPTX extension correction and strict content verification.'
   }
 
   $unicode = "Caf$([char]0x00E9) [1]"

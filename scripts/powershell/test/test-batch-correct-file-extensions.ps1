@@ -114,6 +114,14 @@ try {
     }
     foreach ($other in @(
       @{'ExifTool:Warning'='unexpected'},
+      @{'ExifTool:Warning'="$iccWarning [x0]"},
+      @{'ExifTool:Warning'="$iccWarning [x01]"},
+      @{'ExifTool:Warning'="$app1Warning [x0]"},
+      @{'ExifTool:Warning'="$app1Warning [x01]"},
+      @{'ExifTool:Warning'='[minor] Unrecognized MakerNotes'},
+      @{'ExifTool:Warning'='[minor] Error reading MotionPhoto video/mp4 from trailer [x2]'},
+      @{'ExifTool:Warning'='[Minor] Extracted only 1000 photoshop:DocumentAncestors items. Ignore minor errors to extract all'},
+      @{'ExifTool:Warning'='[minor] Text/EXIF chunk(s) found after PNG IDAT (may be ignored by some readers)'},
       @{'ExifTool:Warning'='Malformed APP1 XMP segment'},
       @{'ExifTool:Warning'="$app1Warning [x2] extra"},
       @{'ExifTool:Error'=$app1Warning},

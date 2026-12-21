@@ -369,6 +369,8 @@ try {
     Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>$null } '*no metadata result*'
     foreach ($fatal in @(
       @{Key='ExifTool:Copy2:Error'; Value=$icc}
+      @{Key='ExifTool:Copy2:Warning'; Value="$icc [x0]"}
+      @{Key='ExifTool:Copy2:Warning'; Value="$icc [x01]"}
       @{Key='ExifTool:Copy2:Warning'; Value='Bad ICC_Profile table (0 entries)'}
       @{Key='ExifTool:Copy2:Warning'; Value='Bad length ICC_Profile (length unknown)'}
       @{Key='ExifTool:Copy2:Warning'; Value="$icc and another problem"}

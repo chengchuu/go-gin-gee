@@ -102,7 +102,11 @@ On successful reads, the ExifTool reader reports these exact recoverable warning
 - `[minor] Error reading MotionPhoto video/mp4 from trailer`
 - `Bad length ICC_Profile (length N)`, where `N` is one or more ASCII digits. Reading the capture date does not validate the profile.
 
-Each may include a repetition suffix such as `[x4]`. These warnings do not discard valid dates or modify metadata. If no eligible metadata date is available, filename fallback still applies. The PNG IDAT warning does not add `.png` to the extensions read for metadata dates. Other warnings, explicit errors, unexpected stderr, nonzero exit codes, and incomplete or malformed responses stop the batch before renaming.
+The date and extension readers share exact warning recognition, not recovery rules.
+For example, the MotionPhoto warning above still blocks extension correction.
+Repetition suffixes such as `[x4]` require positive ASCII integers without leading zeros.
+
+These warnings do not discard valid dates or modify metadata. If no eligible metadata date is available, filename fallback still applies. The PNG IDAT warning does not add `.png` to the extensions read for metadata dates. Other warnings, explicit errors, unexpected stderr, nonzero exit codes, and incomplete or malformed responses stop the batch before renaming.
 
 `Malformed APP1 EXIF segment` (also with a repetition suffix) is recoverable only when the record has no usable embedded date under the existing date rules. In that case, the reader reports the warning and normal fallback applies: a winning filename date gets `NAM` when labels are enabled. If a usable embedded date is returned alongside this warning, including in an ExifTool `CopyN` tag, preflight still stops. This avoids trusting or silently discarding a date from a potentially incomplete read. The PNG IEND trailer warning remains fatal.
 

@@ -1,4 +1,5 @@
 . (Join-Path $PSScriptRoot 'exiftool-read.ps1')
+. (Join-Path $PSScriptRoot 'exiftool-warnings.ps1')
 
 function Get-FileDateMetadataKind([string]$Extension, [string]$Reader) {
   if ($Reader -eq 'Filename') { return }
@@ -70,10 +71,14 @@ function Read-ExifToolFileDates([string]$Application, $Items) {
 }
 
 function Test-RecoverableExifToolWarning([string]$Message, $Record) {
-  if ($Message -cmatch '\A(?:Bad length ICC_Profile \(length [0-9]+\)|Invalid EXIF text encoding for (?:UserComment|GPSProcessingMethod)|IPTCDigest is not current[.] XMP may be out of sync|\[minor\] (?:Unrecognized MakerNotes|Error reading MotionPhoto video/mp4 from trailer)|\[Minor\] Extracted only 1000 photoshop:DocumentAncestors items[.] Ignore minor errors to extract all|\[minor\] Text/EXIF chunk\(s\) found after PNG IDAT \(may be ignored by some readers\))(?: \[x[1-9][0-9]*\])?\z') {
+  $warningKind = Get-ExifToolWarningKind $Message
+  if ($warningKind -cin @(
+    'IPTCDigestMismatch', 'UserCommentEncoding', 'GPSProcessingMethodEncoding', 'ICCProfileLength',
+    'UnrecognizedMakerNotes', 'MotionPhotoTrailer', 'DocumentAncestorsLimit', 'PNGMetadataAfterIDAT'
+  )) {
     return $true
   }
-  if ($Message -cmatch '\AMalformed APP1 EXIF segment(?: \[x[1-9][0-9]*\])?\z') {
+  if ($warningKind -ceq 'MalformedAPP1EXIF') {
     # Keep the existing date policy: allow fallback, but don't pick a date from an ambiguous read.
     $kind = Get-FileDateMetadataKind ([IO.Path]::GetExtension($Record.SourceFile)) 'ExifTool'
     if ($kind) {

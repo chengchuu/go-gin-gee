@@ -1,4 +1,5 @@
 . (Join-Path $PSScriptRoot 'exiftool-read.ps1')
+. (Join-Path $PSScriptRoot 'exiftool-warnings.ps1')
 
 function Get-IsoBoxSize([byte[]]$Header) {
   return ([long]$Header[0] -shl 24) + ([long]$Header[1] -shl 16) + ([long]$Header[2] -shl 8) + $Header[3]
@@ -131,9 +132,10 @@ function Read-ExifToolFormats([string]$Application, [string[]]$Paths) {
     }
     $warnings = foreach ($property in $record.PSObject.Properties) {
       if ($property.Name -match '\AExifTool:(?:Copy[0-9]+:)?(Warning|Error)\z') {
-        if ($Matches[1] -eq 'Warning' -and
-            ($property.Value -cmatch '\A(?:Malformed APP1 EXIF segment|Bad length ICC_Profile \(length [0-9]+\))(?: \[x[0-9]+\])?\z' -or
-             $property.Value -cmatch '\A(?:IPTCDigest is not current[.] XMP may be out of sync|Invalid EXIF text encoding for (?:UserComment|GPSProcessingMethod))(?: \[x[1-9][0-9]*\])?\z')) {
+        if ($Matches[1] -eq 'Warning' -and (Get-ExifToolWarningKind $property.Value) -cin @(
+          'IPTCDigestMismatch', 'UserCommentEncoding', 'GPSProcessingMethodEncoding',
+          'ICCProfileLength', 'MalformedAPP1EXIF'
+        )) {
           $property.Value
           continue
         }

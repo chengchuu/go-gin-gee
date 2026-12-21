@@ -71,9 +71,13 @@ Use `batch-correct-file-extensions.ps1` before filename normalization and metada
 
 The file signature, ExifTool `FileType`, and ExifTool `MIMEType` must agree. A valid extension keeps its spelling and case. A correction uses the canonical lowercase extension and leaves the stem alone unless a suffix is needed.
 
-Extension correction reports these exact structured ExifTool warnings without
-stopping a successful read with complete format fields. Each can have a
-repetition count such as `[x2]`:
+Extension correction and file date prefixing share a [warning classifier](./powershell/lib/exiftool-warnings.ps1),
+but each reader decides when to continue. Both match warning text case-sensitively.
+An optional repetition suffix such as `[x2]` requires a positive ASCII integer
+without leading zeros. Counts such as `[x0]` and `[x01]` stop preflight.
+
+Extension correction reports only the following warnings without stopping an
+otherwise successful read with complete format fields:
 
 - `IPTCDigest is not current. XMP may be out of sync`
 - `Invalid EXIF text encoding for UserComment`
@@ -403,7 +407,7 @@ Hidden files, links, and special files are not rename candidates. On macOS and L
 
 Where metadata and filenames compete, the earliest date wins; on the same day, the earliest timestamp wins over a date without a time. The command preserves the clock fields the reader reports and does not convert them to UTC or infer a time zone.
 
-ExifTool receives paths through a UTF-8 argument stream. On successful reads, the reader reports [exact allowlisted warnings](../guides/POWERSHELL_FILE_DATE_PREFIX.md#metadata-source), including the Photoshop DocumentAncestors list-limit warning and the warning about text or EXIF chunks after PNG IDAT. Repetition suffixes such as `[x4]` are allowed. Normal date selection and filename fallback still apply; `.png` files do not gain metadata-date support.
+ExifTool receives paths through a UTF-8 argument stream. On successful reads, the reader reports [exact allowlisted warnings](../guides/POWERSHELL_FILE_DATE_PREFIX.md#metadata-source), including the Photoshop DocumentAncestors list-limit warning and the warning about text or EXIF chunks after PNG IDAT. Repetition suffixes such as `[x4]` require positive ASCII integers without leading zeros. Normal date selection and filename fallback still apply; `.png` files do not gain metadata-date support.
 
 The exact warning `[minor] Error reading MotionPhoto video/mp4 from trailer` does not disqualify a valid image `DateTimeOriginal`. Reading the capture date does not establish that the embedded video is intact. The script renames files without changing their contents.
 

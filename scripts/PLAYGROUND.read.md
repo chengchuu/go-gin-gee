@@ -27,6 +27,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 - [Image extensions: Correct mismatches](#image-extensions-correct-mismatches)
   - [IPTCDigest warnings: JPEG regression](#iptcdigest-warnings-jpeg-regression)
   - [UserComment warnings: JPEG regression](#usercomment-warnings-jpeg-regression)
+  - [GPSProcessingMethod warnings: JPEG regression](#gpsprocessingmethod-warnings-jpeg-regression)
   - [Real-world run: Correct image extensions recursively](#real-world-run-correct-image-extensions-recursively)
 - [Media filenames: Normalize recursively](#media-filenames-normalize-recursively)
 - [Sample filenames: Normalize names](#sample-filenames-normalize-names)
@@ -860,6 +861,25 @@ left `Comment.png` intact; execution renamed it to `Comment.jpg`. SHA-256,
 size, and strict manifest checks passed. Mocked reads accepted both allowlisted
 warnings together with `[x2]` but rejected other encoding warnings, errors,
 stderr, nonzero exits, and incomplete format fields.
+
+### GPSProcessingMethod warnings: JPEG regression
+
+On macOS 26.6.2 with PowerShell 7.6.4 and ExifTool 13.55, this regression
+checked whether a GPS text encoding warning blocked a valid extension correction:
+
+```powershell
+pwsh -NoProfile -File ./scripts/powershell/test/test-batch-correct-file-extensions.ps1
+```
+
+The suite exited with code `0`. ExifTool reported `Invalid EXIF text encoding for GPSProcessingMethod`
+but returned `JPEG` and `image/jpeg`, matching the temporary file's signature.
+Preview kept `GPS.png` intact. Execution reported the same warning and renamed
+it to `GPS.jpg` as previewed. SHA-256, size, and strict manifest checks passed.
+
+Mocked reads reported all three approved warnings together with `[x2]`.
+Conflicting format evidence still prevented correction. An unapproved field
+(`GPSAreaInformation`), explicit errors, stderr, nonzero exits, and missing
+format fields still stopped the read.
 
 ### Real-world run: Correct image extensions recursively
 

@@ -70,7 +70,7 @@ function Read-ExifToolFileDates([string]$Application, $Items) {
 }
 
 function Test-RecoverableExifToolWarning([string]$Message, $Record) {
-  if ($Message -cmatch '\A(?:Invalid EXIF text encoding for (?:UserComment|GPSProcessingMethod)|IPTCDigest is not current[.] XMP may be out of sync|\[minor\] Unrecognized MakerNotes|\[Minor\] Extracted only 1000 photoshop:DocumentAncestors items[.] Ignore minor errors to extract all|\[minor\] Text/EXIF chunk\(s\) found after PNG IDAT \(may be ignored by some readers\))(?: \[x[1-9][0-9]*\])?\z') {
+  if ($Message -cmatch '\A(?:Invalid EXIF text encoding for (?:UserComment|GPSProcessingMethod)|IPTCDigest is not current[.] XMP may be out of sync|\[minor\] (?:Unrecognized MakerNotes|Error reading MotionPhoto video/mp4 from trailer)|\[Minor\] Extracted only 1000 photoshop:DocumentAncestors items[.] Ignore minor errors to extract all|\[minor\] Text/EXIF chunk\(s\) found after PNG IDAT \(may be ignored by some readers\))(?: \[x[1-9][0-9]*\])?\z') {
     return $true
   }
   if ($Message -cmatch '\AMalformed APP1 EXIF segment(?: \[x[1-9][0-9]*\])?\z') {

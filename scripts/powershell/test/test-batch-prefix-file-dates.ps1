@@ -341,7 +341,8 @@ try {
     }
     $pngWarning = '[minor] Text/EXIF chunk(s) found after PNG IDAT (may be ignored by some readers)'
     Assert-Equal (Get-FileDateMetadataKind '.png' 'ExifTool') ''
-    foreach ($diagnostic in $pngWarning, "$pngWarning [x4]") {
+    $motion = '[minor] Error reading MotionPhoto video/mp4 from trailer'
+    foreach ($diagnostic in $pngWarning, "$pngWarning [x4]", $motion, "$motion [x2]") {
       $captureRecord['ExifTool:Warning'] = $diagnostic
       $fallbackRecord['ExifTool:Warning'] = $diagnostic
       $processResult.Json = ConvertTo-Json -InputObject @($captureRecord, $fallbackRecord) -Compress
@@ -358,11 +359,14 @@ try {
       $name = Get-DatePrefixedName $fallbackFile (Convert-ExifToolFileMetadata $result[$fallbackFile.FullName] 'Image') '_' -DateSourceLabel
       Assert-Equal $name.Name "20230416_NAM_${unicode}.JPG"
       Assert-Equal $name.Source 'filename'
+      $processResult.ExitCode = 1
+      Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) } '*exit 1*recoverable JSON warning record(s)*'
+      $processResult.ExitCode = 0
     }
-    $processResult.ExitCode = 1
-    Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) } '*exit 1*recoverable JSON warning record(s)*after PNG IDAT*'
-    $processResult.ExitCode = 0
     foreach ($fatal in @(
+      @{Key='ExifTool:Copy2:Error'; Value=$motion}
+      @{Key='ExifTool:Copy2:Warning'; Value="$motion and another problem"}
+      @{Key='ExifTool:Copy2:Warning'; Value=$motion.Replace('video/mp4', 'video/mov')}
       @{Key='ExifTool:Copy2:Error'; Value='File format error'}
       @{Key='ExifTool:Copy2:Warning'; Value='[minor] Trailer data after PNG IEND chunk'}
       @{Key='ExifTool:Copy2:Warning'; Value="$pngWarning and another problem"}
@@ -378,6 +382,41 @@ try {
     Assert-Equal ([IO.File]::ReadAllText($captureFile.FullName)) 'capture'
     Assert-Equal ([IO.File]::ReadAllText($fallbackFile.FullName)) 'fallback'
   }
+
+  if (Get-Command exiftool -CommandType Application -ErrorAction SilentlyContinue) {
+    $folder = New-Case 'motion-photo' @{}
+    $source = Join-Path $folder 'photo_20230101.jpg'
+    $target = Join-Path $folder '20240724_235122_MET_photo.jpg'
+    # One-pixel JPEG, EXIF DateTimeOriginal, and XMP declaring a 64-byte video with only 32 bytes present.
+    $jpeg = [Convert]::FromBase64String('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAAP/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AP//Z')
+    $exif = [Convert]::FromBase64String('/+EASEV4aWYAAElJKgAIAAAAAQBphwQAAQAAABoAAAAAAAAAAQADkAIAFAAAACwAAAAAAAAAMjAyNDowNzoyNCAyMzo1MToyMgA=')
+    $xml = @'
+<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/">
+<Container:Directory><rdf:Seq>
+<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary"/></rdf:li>
+<rdf:li rdf:parseType="Resource"><Container:Item Item:Mime="video/mp4" Item:Semantic="MotionPhoto" Item:Length="64"/></rdf:li>
+</rdf:Seq></Container:Directory></rdf:Description></rdf:RDF></x:xmpmeta>
+'@
+    $xmp = [Text.Encoding]::ASCII.GetBytes('http://ns.adobe.com/xap/1.0/' + [char]0 + $xml)
+    $length = $xmp.Length + 2
+    $app1 = [byte[]](255,225,($length -shr 8),($length -band 255)) + $xmp
+    [IO.File]::WriteAllBytes($source, ($jpeg[0..1] + $exif + $app1 + $jpeg[2..($jpeg.Length - 1)] + [byte[]]::new(32)))
+    $manifest = Join-Path $base 'directory-manifest.ps1'
+    $baseline = Join-Path $root.FullName 'motion.manifest.json'
+    $null = & $manifest -Mode Create -Path $folder -ManifestPath $baseline
+    Assert-Equal $LASTEXITCODE 0
+    $options = @{Path=$folder; MetadataSource='ExifTool'; DateSourceLabel=$true; OnCollision='SuffixBySize'; Recurse=$true}
+    foreach ($preview in $true, $false) {
+      $output = (& $subject @options -WhatIf:$preview 3>&1 6>&1) -join ' '
+      if (!$output.Contains('[minor] Error reading MotionPhoto video/mp4 from trailer') -or
+          !$output.Contains('20240724_235122_MET_photo.jpg')) { throw "Unexpected MotionPhoto result: $output" }
+      Assert-Equal ([IO.File]::Exists($source)) $preview
+      Assert-Equal ([IO.File]::Exists($target)) (!$preview)
+      $null = & $manifest -Mode Verify -Path $folder -ManifestPath $baseline -Strict
+      Assert-Equal $LASTEXITCODE 0
+    }
+  } else { Write-Host 'SKIP: MotionPhoto JPEG integration requires ExifTool.' }
 
   & {
     $cutoff = [datetime]::new(2025,1,1,0,0,0,[DateTimeKind]::Utc)

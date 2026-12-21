@@ -37,6 +37,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 - [Files and directories: Normalize dotted dates](#files-and-directories-normalize-dotted-dates)
 - [Image filenames: Resolve same-second timestamp collisions](#image-filenames-resolve-same-second-timestamp-collisions)
 - [Image filenames: Prefix with metadata dates](#image-filenames-prefix-with-metadata-dates)
+- [MotionPhoto JPEGs: Preserve capture dates](#motionphoto-jpegs-preserve-capture-dates)
 - [Track numbers: Add leading zeros](#track-numbers-add-leading-zeros)
 
 **4. Review cleanup candidates**
@@ -1623,6 +1624,26 @@ verification output are preserved from the actual executions.
 
 The final rename count, successful date-prefix execution elapsed time,
 and post-operation strict manifest verification remain unrecorded.
+
+## MotionPhoto JPEGs: Preserve capture dates
+
+On macOS 26.6.2 with PowerShell 7.6.4 and ExifTool 13.55, this regression
+checked whether a trailer warning blocked a valid image capture date:
+
+```powershell
+pwsh -NoProfile -File ./scripts/powershell/test/test-batch-prefix-file-dates.ps1
+```
+
+The suite exited with code `0`. A synthetic JPEG declared a longer video than
+its trailer contained. ExifTool reported `[minor] Error reading MotionPhoto video/mp4 from trailer`
+and returned `DateTimeOriginal` of `2024:07:24 23:51:22`. Preview left
+`photo_20230101.jpg` unchanged. Execution renamed it to
+`20240724_235122_MET_photo.jpg`. Strict manifest checks passed after both runs,
+confirming unchanged hashes, sizes, and copy counts, not video integrity.
+
+Mocked reads also confirmed filename fallback (`NAM`) without an eligible
+metadata date. The exact warning, including `[x2]`, was recoverable only on
+successful reads without a blocking diagnostic.
 
 ## Image filenames: Normalize dates and Unix timestamps
 

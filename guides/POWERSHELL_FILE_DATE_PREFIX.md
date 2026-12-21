@@ -100,6 +100,7 @@ On successful reads, the ExifTool reader reports these exact recoverable warning
 - `[Minor] Extracted only 1000 photoshop:DocumentAncestors items. Ignore minor errors to extract all`
 - `[minor] Text/EXIF chunk(s) found after PNG IDAT (may be ignored by some readers)`
 - `[minor] Error reading MotionPhoto video/mp4 from trailer`
+- `Bad length ICC_Profile (length N)`, where `N` is one or more ASCII digits. Reading the capture date does not validate the profile.
 
 Each may include a repetition suffix such as `[x4]`. These warnings do not discard valid dates or modify metadata. If no eligible metadata date is available, filename fallback still applies. The PNG IDAT warning does not add `.png` to the extensions read for metadata dates. Other warnings, explicit errors, unexpected stderr, nonzero exit codes, and incomplete or malformed responses stop the batch before renaming.
 

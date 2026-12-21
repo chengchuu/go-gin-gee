@@ -407,6 +407,8 @@ ExifTool receives paths through a UTF-8 argument stream. On successful reads, th
 
 The exact warning `[minor] Error reading MotionPhoto video/mp4 from trailer` does not disqualify a valid image `DateTimeOriginal`. Reading the capture date does not establish that the embedded video is intact. The script renames files without changing their contents.
 
+On an otherwise successful read, `Bad length ICC_Profile (length N)` (one or more ASCII digits, optionally followed after the closing parenthesis by ` [x2]` or another positive repetition count) is also reported without discarding a valid capture date. This applies even alongside the approved `UserComment` warning. Reading a date does not validate or repair the ICC profile. Other ICC warnings, such as `Bad ICC_Profile table (0 entries)`, still stop preflight.
+
 A malformed APP1 EXIF segment allows fallback only if no usable embedded date is returned; otherwise it stops preflight. Other warnings and diagnostics, read failures, and nonzero exits remain fatal. See [read-only file format checks](../guides/POWERSHELL_FILE_DATE_PREFIX.md#inspect-a-file-format-error) to investigate a reported file. The command never repairs or rewrites metadata.
 
 For example, the second command previews `trip_20260702.md` as `20260702-NAM-trip.md`. When the date prefix is unchanged, an existing `MET` stays even on a filename-only run, and `NAM` upgrades to `MET` when metadata wins. A changed prefix gets a label from the new winner. Preview and confirmation still show the exact winning source.

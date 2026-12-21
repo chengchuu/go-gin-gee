@@ -342,7 +342,8 @@ try {
     $pngWarning = '[minor] Text/EXIF chunk(s) found after PNG IDAT (may be ignored by some readers)'
     Assert-Equal (Get-FileDateMetadataKind '.png' 'ExifTool') ''
     $motion = '[minor] Error reading MotionPhoto video/mp4 from trailer'
-    foreach ($diagnostic in $pngWarning, "$pngWarning [x4]", $motion, "$motion [x2]") {
+    $icc = 'Bad length ICC_Profile (length 548)'
+    foreach ($diagnostic in $icc, 'Bad length ICC_Profile (length 132)', "$icc [x2]", $pngWarning, "$pngWarning [x4]", $motion, "$motion [x2]") {
       $captureRecord['ExifTool:Warning'] = $diagnostic
       $fallbackRecord['ExifTool:Warning'] = $diagnostic
       $processResult.Json = ConvertTo-Json -InputObject @($captureRecord, $fallbackRecord) -Compress
@@ -363,7 +364,14 @@ try {
       Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) } '*exit 1*recoverable JSON warning record(s)*'
       $processResult.ExitCode = 0
     }
+    $captureRecord['ExifTool:Copy4:Warning'] = $icc
+    $processResult.Json = ConvertTo-Json -InputObject @($captureRecord) -Compress
+    Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>$null } '*no metadata result*'
     foreach ($fatal in @(
+      @{Key='ExifTool:Copy2:Error'; Value=$icc}
+      @{Key='ExifTool:Copy2:Warning'; Value='Bad ICC_Profile table (0 entries)'}
+      @{Key='ExifTool:Copy2:Warning'; Value='Bad length ICC_Profile (length unknown)'}
+      @{Key='ExifTool:Copy2:Warning'; Value="$icc and another problem"}
       @{Key='ExifTool:Copy2:Error'; Value=$motion}
       @{Key='ExifTool:Copy2:Warning'; Value="$motion and another problem"}
       @{Key='ExifTool:Copy2:Warning'; Value=$motion.Replace('video/mp4', 'video/mov')}
@@ -402,6 +410,16 @@ try {
     $length = $xmp.Length + 2
     $app1 = [byte[]](255,225,($length -shr 8),($length -band 255)) + $xmp
     [IO.File]::WriteAllBytes($source, ($jpeg[0..1] + $exif + $app1 + $jpeg[2..($jpeg.Length - 1)] + [byte[]]::new(32)))
+    # DateTimeOriginal plus an invalid UserComment marker and a 132-byte profile declaring 548 bytes.
+    $iccSource = Join-Path $folder 'portrait_20200101.jpg'
+    $iccTarget = Join-Path $folder '20210709_121541_MET_portrait.jpg'
+    $portraitExif = [Convert]::FromBase64String('/+EAYEV4aWYAAElJKgAIAAAAAQBphwQAAQAAABoAAAAAAAAAAgADkAIAFAAAADgAAACGkgcADAAAAEwAAAAAAAAAMjAyMTowNzowOSAxMjoxNTo0MQBJTlZBTElEIXRlc3Q=')
+    $profile = [byte[]]::new(132)
+    $profile[2] = 2
+    $profile[3] = 0x24
+    [Text.Encoding]::ASCII.GetBytes('acsp').CopyTo($profile, 36)
+    $app2 = [byte[]](255,226,0,148) + [Text.Encoding]::ASCII.GetBytes('ICC_PROFILE') + [byte[]](0,1,1) + $profile
+    [IO.File]::WriteAllBytes($iccSource, ($jpeg[0..1] + $portraitExif + $app2 + $jpeg[2..($jpeg.Length - 1)]))
     $manifest = Join-Path $base 'directory-manifest.ps1'
     $baseline = Join-Path $root.FullName 'motion.manifest.json'
     $null = & $manifest -Mode Create -Path $folder -ManifestPath $baseline
@@ -413,10 +431,16 @@ try {
           !$output.Contains('20240724_235122_MET_photo.jpg')) { throw "Unexpected MotionPhoto result: $output" }
       Assert-Equal ([IO.File]::Exists($source)) $preview
       Assert-Equal ([IO.File]::Exists($target)) (!$preview)
+      foreach ($warning in 'Invalid EXIF text encoding for UserComment', 'Bad length ICC_Profile (length 548)') {
+        if (!$output.Contains("ExifTool warning for '$iccSource': $warning")) { throw "Missing ICC fixture diagnostic: $output" }
+      }
+      if (!$output.Contains('20210709_121541_MET_portrait.jpg')) { throw "Unexpected ICC result: $output" }
+      Assert-Equal ([IO.File]::Exists($iccSource)) $preview
+      Assert-Equal ([IO.File]::Exists($iccTarget)) (!$preview)
       $null = & $manifest -Mode Verify -Path $folder -ManifestPath $baseline -Strict
       Assert-Equal $LASTEXITCODE 0
     }
-  } else { Write-Host 'SKIP: MotionPhoto JPEG integration requires ExifTool.' }
+  } else { Write-Host 'SKIP: MotionPhoto and ICC JPEG integration requires ExifTool.' }
 
   & {
     $cutoff = [datetime]::new(2025,1,1,0,0,0,[DateTimeKind]::Utc)

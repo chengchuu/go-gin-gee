@@ -38,6 +38,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 - [Image filenames: Resolve same-second timestamp collisions](#image-filenames-resolve-same-second-timestamp-collisions)
 - [Image filenames: Prefix with metadata dates](#image-filenames-prefix-with-metadata-dates)
 - [MotionPhoto JPEGs: Preserve capture dates](#motionphoto-jpegs-preserve-capture-dates)
+- [JPEG capture dates: ICC length and UserComment warnings](#jpeg-capture-dates-icc-length-and-usercomment-warnings)
 - [Track numbers: Add leading zeros](#track-numbers-add-leading-zeros)
 
 **4. Review cleanup candidates**
@@ -1644,6 +1645,30 @@ confirming unchanged hashes, sizes, and copy counts, not video integrity.
 Mocked reads also confirmed filename fallback (`NAM`) without an eligible
 metadata date. The exact warning, including `[x2]`, was recoverable only on
 successful reads without a blocking diagnostic.
+
+## JPEG capture dates: ICC length and UserComment warnings
+
+On macOS 26.6.2 with PowerShell 7.6.4 and ExifTool 13.55, this regression
+checked whether two warnings prevented use of a valid capture date:
+
+```powershell
+pwsh -NoProfile -File ./scripts/powershell/test/test-batch-prefix-file-dates.ps1
+```
+
+The suite exited with code `0`. For a temporary JPEG, ExifTool returned
+`DateTimeOriginal` of `2021:07:09 12:15:41` alongside both warnings:
+
+- `Invalid EXIF text encoding for UserComment`
+- `Bad length ICC_Profile (length 548)`
+
+Preview reported both warnings and kept `portrait_20200101.jpg` intact.
+Execution reported both again and renamed it to `20210709_121541_MET_portrait.jpg`.
+Strict manifest verification passed after each run: SHA-256 hashes, byte sizes,
+and copy counts were unchanged. The rename neither validated nor repaired the profile.
+
+Mocked reads covered a different length, the `[x2]` suffix, and filename fallback
+(`NAM`) without an eligible date. An additional `Bad ICC_Profile table (0 entries)`
+warning still blocked the read.
 
 ## Image filenames: Normalize dates and Unix timestamps
 

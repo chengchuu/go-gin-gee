@@ -173,6 +173,15 @@ try {
   $chineseYear = [char]0x5E74
   $chineseMonth = [char]0x6708
   $calendarCases = [ordered]@{
+    'PHOTO_2023.1.2.jpg' = 'PHOTO_20230102.jpg'
+    '2023.12.2-clip.MOV' = '20231202-clip.MOV'
+    'A2023.1.22B_2024.2.29.jpg' = 'A20230122B_20240229.jpg'
+    'PHOTO_2023.12.02.ORIGINAL.jpg' = 'PHOTO_20231202.ORIGINAL.jpg'
+    '2005.1.1.jpg' = '20050101.jpg'
+    '2004.12.31_2023.2.29_2024_02_29.jpg' = '2004.12.31_2023.2.29_20240229.jpg'
+    '2023.13.1_2023.4.31.jpg' = '2023.13.1_2023.4.31.jpg'
+    '12023.1.2_2023.001.2_2023.1.222.jpg' = '12023.1.2_2023.001.2_2023.1.222.jpg'
+    'v1.2.3.notes.2023.1.2' = 'v1.2.3.notes.2023.1.2'
     '2004_12_31_to_2005_01_01.JPG' = '2004_12_31_to_20050101.JPG'
     '0137_1108_014311_02_1010_11_05.md' = '0137_1108_014311_02_1010_11_05.md'
     '20041231.md' = '20041231.md'
@@ -195,6 +204,9 @@ try {
   }
   foreach ($name in $calendarCases.Keys) { [IO.File]::WriteAllText((Join-Path $calendar.FullName $name), $name) }
   $calendarWarnings = & $scriptPath -Path $calendar.FullName 3>&1
+  foreach ($invalid in '2004.12.31','2023.2.29','2023.13.1','2023.4.31') {
+    if (!"$calendarWarnings".Contains("Invalid date '$invalid'")) { throw "Missing warning for $invalid" }
+  }
   $invalidThirteen = "2025${chineseYear}13${chineseMonth}"
   $invalidZero = "2025${chineseYear}0${chineseMonth}"
   if ("$calendarWarnings" -notlike "*Invalid date '20041231'*2005-01-01*" -or
@@ -248,6 +260,36 @@ try {
   & $scriptPath -Path $calendar.FullName -TargetType Directory
   Assert-DirectoryHasName $calendar.FullName '202507_directory'
   Assert-DirectoryHasName $calendar.FullName $invalidChineseDirName
+
+  $dotted = Join-Path $testRoot 'dotted'
+  $topic = "$([char]0x5A5A)$([char]0x793C)"
+  $album = [IO.Directory]::CreateDirectory((Join-Path $dotted "2023.12.2_$topic"))
+  $photo = Join-Path $album.FullName 'party.2023.1.2.JPG'
+  [IO.File]::WriteAllText($photo, 'original bytes')
+  [IO.File]::WriteAllText((Join-Path $album.FullName '2023.1.2.txt'), 'notes')
+  $hash = (Get-FileHash -LiteralPath $photo -Algorithm SHA256).Hash
+  $size = (Get-Item -LiteralPath $photo).Length
+  $options = @{Path=$dotted; TargetType='All'; Recurse=$true; FileType='Image'}
+  $preview = @(& $scriptPath @options -WhatIf 6>&1 | ForEach-Object { "$_" })
+  Assert-DirectoryHasName $album.FullName 'party.2023.1.2.JPG'
+  $applied = @(& $scriptPath @options 6>&1 | ForEach-Object { "$_" })
+  $plan = @($preview -clike '[[]PREVIEW[]]*' | ForEach-Object { $_.Substring(10) })
+  $actual = @($applied -clike '[[]RENAMED[]]*' | ForEach-Object { $_.Substring(10) })
+  if ($plan.Count -ne 2 -or ($plan -join '|') -cne ($actual -join '|')) { throw "Unexpected dotted plan: $preview / $applied" }
+  $finalAlbum = Join-Path $dotted "20231202_$topic"
+  Assert-DirectoryHasName $finalAlbum '2023.1.2.txt'
+  Assert-DirectoryHasName $finalAlbum 'party.20230102.JPG'
+  $finalPhoto = Join-Path $finalAlbum 'party.20230102.JPG'
+  if ((Get-Item -LiteralPath $finalPhoto).Length -ne $size -or
+      (Get-FileHash -LiteralPath $finalPhoto -Algorithm SHA256).Hash -cne $hash) { throw 'Dotted rename changed file contents.' }
+  Assert-NoDateRename $options 'item'
+
+  $dots = Join-Path $testRoot 'dotted-collision'
+  foreach ($dir in '2023.1.2','2023.01.02') { $null = [IO.Directory]::CreateDirectory((Join-Path $dots $dir)) }
+  Assert-Collision @('-Path', $dots, '-TargetType', 'Directory')
+  foreach ($dir in '2023.1.2','2023.01.02') { Assert-DirectoryHasName $dots $dir }
+  & $scriptPath -Path $dots -TargetType Directory -OnCollision SuffixByNumber
+  foreach ($dir in '20230102','20230102_2') { Assert-DirectoryHasName $dots $dir }
 
   $mixed = Join-Path $testRoot 'mixed'
   $nested = [IO.Directory]::CreateDirectory((Join-Path $mixed '25-0101/25_0102'))

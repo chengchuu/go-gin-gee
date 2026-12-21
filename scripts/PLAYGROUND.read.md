@@ -31,6 +31,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 - [Media filenames: Normalize recursively](#media-filenames-normalize-recursively)
 - [Sample filenames: Normalize names](#sample-filenames-normalize-names)
 - [Image filenames: Normalize dates and Unix timestamps](#image-filenames-normalize-dates-and-unix-timestamps)
+- [Files and directories: Normalize dotted dates](#files-and-directories-normalize-dotted-dates)
 - [Image filenames: Resolve same-second timestamp collisions](#image-filenames-resolve-same-second-timestamp-collisions)
 - [Image filenames: Prefix with metadata dates](#image-filenames-prefix-with-metadata-dates)
 - [Track numbers: Add leading zeros](#track-numbers-add-leading-zeros)
@@ -180,6 +181,9 @@ dates and impossible calendar dates such as `20250230`, leave those tokens
 unchanged, and continue checking other dates in the same name.
 
 For example, `2004_12_31_trip_2005_01_01.JPG` becomes `2004_12_31_trip_20050101.JPG`.
+
+[Dotted dates](#files-and-directories-normalize-dotted-dates) normalize by default.
+Check the preview for version numbers that look like dates.
 
 Check 13-digit numbers carefully: an ID can
 look like a Unix timestamp. Only timestamps from January 1, 2005, through yesterday in UTC are converted
@@ -1726,6 +1730,24 @@ No new manifest was required.
 The original preview, normalization, and strict verification commands were confirmed successful. Private paths, filename prefixes, and selected example filenames have been replaced with generic examples.
 
 The execution counts, elapsed times, verification output, and verification exit code are preserved from the actual run. Synthetic examples illustrate supported transformations but were not independently executed.
+
+## Files and directories: Normalize dotted dates
+
+The normalizer accepts `YYYY.M.D`, `YYYY.MM.D`, `YYYY.M.DD`, and `YYYY.MM.DD`
+without a switch. Only the date changes. Invalid dates and dates before
+`2005-01-01` stay in place with a warning.
+
+On macOS 26.6.2 with PowerShell 7.6.4, I ran the regression suite on temporary
+fixtures to compare preview and execution:
+
+```powershell
+pwsh -NoProfile -File ./scripts/powershell/test/test-batch-normalize-dates-in-names.ps1
+```
+
+The suite exited with code `0`. With `-TargetType All -FileType Image -Recurse`,
+preview and execution agreed: `party.2023.1.2.JPG` became `party.20230102.JPG`
+and its parent `2023.12.2_婚礼` became `20231202_婚礼`. The text file kept its
+name, the image fixture kept its size and SHA-256 hash, and a rerun found no changes.
 
 ## Image filenames: Resolve same-second timestamp collisions
 

@@ -7,6 +7,7 @@
 # 25-0714 -> 20250714
 # 25_0714.md -> 20250714.md
 # A2025_07_14_B.md -> A20250714_B.md
+# PHOTO_2023.1.2.jpg -> PHOTO_20230102.jpg
 # With -ConvertUnixMilliseconds, 1796630061100 -> 20261207_075421 (after Dec 7 UTC).
 #
 # Windows GitBash
@@ -110,17 +111,21 @@ try {
     $stem = $chineseResult.Append($stem, $chineseEnd, $stem.Length - $chineseEnd).ToString()
 
     # An invalid candidate must not consume the start of an overlapping valid date.
-    $calendar = [regex]'(?<![0-9])(?:[0-9]{4}_[0-9]{2}_?[0-9]{2}|[0-9]{6}_?[0-9]{2})(?![0-9])'
+    $calendar = [regex]'(?<![0-9])(?:[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}|[0-9]{4}_[0-9]{2}_?[0-9]{2}|[0-9]{6}_?[0-9]{2})(?![0-9])'
     $result = [Text.StringBuilder]::new()
     $end = 0
     for ($candidate = $calendar.Match($stem); $candidate.Success; $candidate = $calendar.Match($stem, $next)) {
-      $compact = $candidate.Value.Replace('_', '')
-      if (!(ConvertTo-SupportedNameDate $compact 'yyyyMMdd')) {
+      $date = if ($candidate.Value.Contains('.')) {
+        ConvertTo-SupportedNameDate $candidate.Value 'yyyy.M.d'
+      } else {
+        ConvertTo-SupportedNameDate $candidate.Value.Replace('_', '') 'yyyyMMdd'
+      }
+      if (!$date) {
         Write-Warning "Invalid date '$($candidate.Value)' in '$Name' (minimum $minimumNameDateText), skipping."
         $next = $candidate.Index + 1
         continue
       }
-      $null = $result.Append($stem, $end, $candidate.Index - $end).Append($compact)
+      $null = $result.Append($stem, $end, $candidate.Index - $end).Append($date.ToString('yyyyMMdd', $culture))
       $end = $next = $candidate.Index + $candidate.Length
     }
     $stem = $result.Append($stem, $end, $stem.Length - $end).ToString()

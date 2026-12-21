@@ -175,6 +175,11 @@ Leading `YY-MMDD` and `YY_MMDD` are supported.
 
 `YYYY_MM_DD`, `YYYY_MMDD`, and `YYYYMM_DD` normalize to `YYYYMMDD` anywhere in a filename stem or directory name. The date can touch letters but cannot be part of a longer digit run. For example, `A2025_07_14_B.MD` becomes `A20250714_B.MD`. Invalid calendar dates are left unchanged with a warning. File extensions are preserved.
 
+Dotted dates follow the same rules by default: `YYYY.M.D`, `YYYY.MM.D`, `YYYY.M.DD`, and `YYYY.MM.DD`.
+For example, `2023.12.2_婚礼` becomes `20231202_婚礼` and `PHOTO_2023.1.2.ORIGINAL.jpg` becomes `PHOTO_20230102.ORIGINAL.jpg`.
+Dates such as `2004.12.31` and `2023.2.29` warn and stay unchanged. Preview version numbers and IDs carefully: `v2023.1.2` in a stem looks like a date.
+For a file named literally `2023.1.2`, the final `.2` is the extension, so only a directory with that exact name becomes `20230102`.
+
 Chinese `YYYY年M月` and `YYYY年MM月` year/month forms normalize anywhere in a filename stem or directory name to `YYYYMM`, padding a one-digit month to two digits. Remaining text is preserved. For example, `2025年07月_主题` becomes `202507_主题`, and `A2025年7月Topic.md` becomes `A202507Topic.md`. Invalid month values are left unchanged with a warning. File extensions are preserved.
 
 Add `-ConvertUnixMilliseconds` to convert runs of exactly 13 ASCII digits to UTC `YYYYMMDD_HHMMSS`, dropping milliseconds. Only timestamps from `2005-01-01` through yesterday in UTC qualify. Out-of-range timestamps stay unchanged and produce a warning. For example, `A_1796630061100_B.md` becomes `A_20261207_075421_B.md` when run after December 7, 2026 UTC. Preview first: a 13-digit ID can look like a timestamp, and timestamps in the same second can produce the same destination name.

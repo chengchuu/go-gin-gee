@@ -29,6 +29,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
   - [UserComment warnings: JPEG regression](#usercomment-warnings-jpeg-regression)
   - [GPSProcessingMethod warnings: JPEG regression](#gpsprocessingmethod-warnings-jpeg-regression)
   - [ICC profile length warnings: JPEG regression](#icc-profile-length-warnings-jpeg-regression)
+  - [Malformed APP1 EXIF segments: JPEG regression](#malformed-app1-exif-segments-jpeg-regression)
   - [Real-world run: Correct image extensions recursively](#real-world-run-correct-image-extensions-recursively)
 - [Media filenames: Normalize recursively](#media-filenames-normalize-recursively)
 - [Sample filenames: Normalize names](#sample-filenames-normalize-names)
@@ -900,6 +901,26 @@ SHA-256, size, and strict manifest checks passed. Neither profile was repaired.
 Mocked reads accepted `Bad length ICC_Profile (length 132) [x2]` but stopped
 on an additional `Bad ICC_Profile table (0 entries)` warning. Only the
 [listed diagnostics](./README.md#correct-file-extensions) are recoverable.
+
+### Malformed APP1 EXIF segments: JPEG regression
+
+On macOS 26.6.2 with PowerShell 7.6.4 and ExifTool 13.55, this suite checked
+extension correction on two temporary JPEGs with malformed EXIF headers:
+
+```powershell
+pwsh -NoProfile -File ./scripts/powershell/test/test-batch-correct-file-extensions.ps1
+```
+
+The suite exited with code `0`. ExifTool reported `Malformed APP1 EXIF segment`
+but returned `JPEG` and `image/jpeg` consistent with both signatures. Preview
+reported the warnings without renaming either file. Execution kept `Segment.jpeg`
+and renamed `SegmentMismatch.png` to `SegmentMismatch.jpg` as previewed.
+SHA-256, size, and strict manifest checks passed. The malformed metadata
+remained intact. Format identification does not validate EXIF dates.
+
+Mocked reads accepted the warning with `[x2]` alongside the other approved
+warnings. An additional unknown warning or an explicit error with the same
+text still stopped preflight.
 
 ### Real-world run: Correct image extensions recursively
 

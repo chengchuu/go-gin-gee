@@ -53,6 +53,7 @@ try {
   $commentWarning = 'Invalid EXIF text encoding for UserComment'
   $gpsWarning = 'Invalid EXIF text encoding for GPSProcessingMethod'
   $iccWarning = 'Bad length ICC_Profile (length 548)'
+  $app1Warning = 'Malformed APP1 EXIF segment'
   # Exercise the diagnostic boundary without depending on native error wording.
   & {
     $file = Join-Path $root 'input.png'
@@ -88,13 +89,15 @@ try {
     $record['ExifTool:Copy2:Warning'] = "$commentWarning [x2]"
     $record['ExifTool:Copy3:Warning'] = "$gpsWarning [x2]"
     $record['ExifTool:Copy4:Warning'] = 'Bad length ICC_Profile (length 132) [x2]'
+    $record['ExifTool:Copy5:Warning'] = "$app1Warning [x2]"
     $mock.Json = ConvertTo-Json -InputObject @($record) -Compress
     $messages = @(Read-ExifToolFormats 'mock' @($file) 3>&1)
-    Assert-SameLines @($messages[0..3] | ForEach-Object { "$_" } | Sort-Object) @(
+    Assert-SameLines @($messages[0..4] | ForEach-Object { "$_" } | Sort-Object) @(
       "ExifTool warning for '$file': Bad length ICC_Profile (length 132) [x2]"
       "ExifTool warning for '$file': $gpsWarning [x2]"
       "ExifTool warning for '$file': $commentWarning [x2]"
       "ExifTool warning for '$file': $digestWarning [x2]"
+      "ExifTool warning for '$file': $app1Warning [x2]"
     )
     if (Test-ExtensionIdentification 'PNG' 'image/png' $messages[-1][$file]) { throw 'Warning bypassed agreement check.' }
     $mock.ExitCode = 1
@@ -111,6 +114,9 @@ try {
     }
     foreach ($other in @(
       @{'ExifTool:Warning'='unexpected'},
+      @{'ExifTool:Warning'='Malformed APP1 XMP segment'},
+      @{'ExifTool:Warning'="$app1Warning [x2] extra"},
+      @{'ExifTool:Error'=$app1Warning},
       @{'ExifTool:Warning'='Bad ICC_Profile table (0 entries)'},
       @{'ExifTool:Warning'='Bad length ICC_Profile (length unknown)'},
       @{'ExifTool:Warning'="$iccWarning [x2] extra"},
@@ -159,6 +165,11 @@ try {
     $ascii.GetBytes('8BIM') + [byte[]](4,4,0,0,0,0,0,6,28,2,5,0,1,65) +
     $ascii.GetBytes('8BIM') + [byte[]](4,37,0,0,0,0,0,16) + [byte[]]::new(16)
   $bytes = [Convert]::FromBase64String($jpeg)
+  # Complete APP1 segment with an EXIF identifier but no valid TIFF header.
+  $malformed = [byte[]](255,225,0,11,69,120,105,102,0,0,0,0,0)
+  foreach ($name in 'Segment.jpeg','SegmentMismatch.png') {
+    [IO.File]::WriteAllBytes((Join-Path $root $name), ($bytes[0..1] + $malformed + $bytes[2..($bytes.Length - 1)]))
+  }
   # APP1 with an invalid eight-byte encoding marker in EXIF UserComment.
   $app1 = [Convert]::FromBase64String('/+EAQEV4aWYAAElJKgAIAAAAAQBphwQAAQAAABoAAAAAAAAAAQCGkgcADAAAACwAAAAAAAAASU5WQUxJRCF0ZXN0')
   [IO.File]::WriteAllBytes((Join-Path $root 'Comment.png'), ($bytes[0..1] + $app1 + $bytes[2..($bytes.Length - 1)]))
@@ -245,6 +256,7 @@ try {
     'Comment.png'='Comment.jpg'
     'GPS.png'='GPS.jpg'
     'ProfileMismatch.png'='ProfileMismatch.jpg'
+    'SegmentMismatch.png'='SegmentMismatch.jpg'
     "$unicode.jpeg"="$unicode.png"; 'JPEG.png'='JPEG.jpg'; 'Web.jpg'='Web.webp'
     'Extended.jpg'='Extended.webp'; 'Lossless.jpg'='Lossless.webp'; "$chinese.jpeg"="$chinese.heic"
   }
@@ -277,6 +289,7 @@ try {
   Assert-SameLines $appliedChanges $previewChanges
   $diagnostics = @{'Digest.JPG'=$digestWarning; 'Mismatch.png'=$digestWarning; 'Comment.png'=$commentWarning; 'GPS.png'=$gpsWarning}
   $diagnostics['Profile.JPG'] = $diagnostics['ProfileMismatch.png'] = $iccWarning
+  $diagnostics['Segment.jpeg'] = $diagnostics['SegmentMismatch.png'] = $app1Warning
   foreach ($name in $diagnostics.Keys) {
     $message = "ExifTool warning for '$(Join-Path $root $name)': $($diagnostics[$name])"
     if ($preview -cnotcontains $message -or $apply -cnotcontains $message) { throw "Missing diagnostic: $message" }
@@ -291,7 +304,7 @@ try {
   $again = @(& $tool -Path $root -Recurse -ExcludeNames Protected -WarningAction SilentlyContinue *>&1)
   if (($again -join ' ') -notlike '*No file extensions need changes.*') { throw 'Repeated run was not a no-op.' }
   $currentFiles = @(Get-ChildItem -LiteralPath $root -Force -File -Name)
-  $unchanged = 'Digest.JPG','Profile.JPG','Alias.jpeg','Alias.jpe','Case.JPG','Case.PNG','typeless','Empty.jpg','icon.ico','original-filter.png','NonAlias.jpg',
+  $unchanged = 'Digest.JPG','Profile.JPG','Segment.jpeg','Alias.jpeg','Alias.jpe','Case.JPG','Case.PNG','typeless','Empty.jpg','icon.ico','original-filter.png','NonAlias.jpg',
     'Extended-lower.webp','Extended-upper.WEBP','HEIC-lower.heic','HEIC-upper.HEIC'
   foreach ($name in ($unchanged + @($expectedWarnings.Keys))) {
     if ([Array]::IndexOf($currentFiles, $name) -lt 0) {

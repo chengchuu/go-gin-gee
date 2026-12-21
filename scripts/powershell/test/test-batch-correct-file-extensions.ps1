@@ -52,6 +52,7 @@ try {
   $digestWarning = 'IPTCDigest is not current. XMP may be out of sync'
   $commentWarning = 'Invalid EXIF text encoding for UserComment'
   $gpsWarning = 'Invalid EXIF text encoding for GPSProcessingMethod'
+  $iccWarning = 'Bad length ICC_Profile (length 548)'
   # Exercise the diagnostic boundary without depending on native error wording.
   & {
     $file = Join-Path $root 'input.png'
@@ -86,14 +87,16 @@ try {
     Assert-SameLines @($messages[0]) @("ExifTool warning for '${file}': $digestWarning [x2]")
     $record['ExifTool:Copy2:Warning'] = "$commentWarning [x2]"
     $record['ExifTool:Copy3:Warning'] = "$gpsWarning [x2]"
+    $record['ExifTool:Copy4:Warning'] = 'Bad length ICC_Profile (length 132) [x2]'
     $mock.Json = ConvertTo-Json -InputObject @($record) -Compress
     $messages = @(Read-ExifToolFormats 'mock' @($file) 3>&1)
-    Assert-SameLines @($messages[0..2] | ForEach-Object { "$_" } | Sort-Object) @(
+    Assert-SameLines @($messages[0..3] | ForEach-Object { "$_" } | Sort-Object) @(
+      "ExifTool warning for '$file': Bad length ICC_Profile (length 132) [x2]"
       "ExifTool warning for '$file': $gpsWarning [x2]"
       "ExifTool warning for '$file': $commentWarning [x2]"
       "ExifTool warning for '$file': $digestWarning [x2]"
     )
-    if (Test-ExtensionIdentification 'PNG' 'image/png' $messages[3][$file]) { throw 'Warning bypassed agreement check.' }
+    if (Test-ExtensionIdentification 'PNG' 'image/png' $messages[-1][$file]) { throw 'Warning bypassed agreement check.' }
     $mock.ExitCode = 1
     Assert-Fails { Read-ExifToolFormats 'mock' @($file) } 'exit 1'
     $mock.ExitCode = 0
@@ -108,6 +111,10 @@ try {
     }
     foreach ($other in @(
       @{'ExifTool:Warning'='unexpected'},
+      @{'ExifTool:Warning'='Bad ICC_Profile table (0 entries)'},
+      @{'ExifTool:Warning'='Bad length ICC_Profile (length unknown)'},
+      @{'ExifTool:Warning'="$iccWarning [x2] extra"},
+      @{'ExifTool:Error'=$iccWarning},
       @{'ExifTool:Warning'='Invalid EXIF text encoding for GPSAreaInformation'},
       @{'ExifTool:Warning'="$gpsWarning [x0]"},
       @{'ExifTool:Warning'="$gpsWarning and more"},
@@ -158,6 +165,15 @@ try {
   # GPS IFD with the same invalid encoding marker in GPSProcessingMethod.
   $gpsApp1 = [Convert]::FromBase64String('/+EAQEV4aWYAAElJKgAIAAAAAQAliAQAAQAAABoAAAAAAAAAAQAbAAcADAAAACwAAAAAAAAASU5WQUxJRCF0ZXN0')
   [IO.File]::WriteAllBytes((Join-Path $root 'GPS.png'), ($bytes[0..1] + $gpsApp1 + $bytes[2..($bytes.Length - 1)]))
+  # JPEG APP2: one 132-byte ICC profile declaring 548 bytes (0x0224).
+  $profile = [byte[]]::new(132)
+  $profile[2] = 2
+  $profile[3] = 0x24
+  $ascii.GetBytes('acsp').CopyTo($profile, 36)
+  $app2 = [byte[]](255,226,0,148) + $ascii.GetBytes('ICC_PROFILE') + [byte[]](0,1,1) + $profile
+  foreach ($name in 'Profile.JPG','ProfileMismatch.png') {
+    [IO.File]::WriteAllBytes((Join-Path $root $name), ($bytes[0..1] + $app2 + $bytes[2..($bytes.Length - 1)]))
+  }
   $stale = [byte[]](255,216,255,237,0,($app13.Length + 2)) + $app13 + $bytes[2..($bytes.Length - 1)]
   foreach ($name in 'Digest.JPG','Mismatch.png') {
     [IO.File]::WriteAllBytes((Join-Path $root $name), $stale)
@@ -228,6 +244,7 @@ try {
     'Mismatch.png'='Mismatch.jpg'
     'Comment.png'='Comment.jpg'
     'GPS.png'='GPS.jpg'
+    'ProfileMismatch.png'='ProfileMismatch.jpg'
     "$unicode.jpeg"="$unicode.png"; 'JPEG.png'='JPEG.jpg'; 'Web.jpg'='Web.webp'
     'Extended.jpg'='Extended.webp'; 'Lossless.jpg'='Lossless.webp'; "$chinese.jpeg"="$chinese.heic"
   }
@@ -259,6 +276,7 @@ try {
   $appliedChanges = @($apply -clike '[[]RENAMED[]]*' | ForEach-Object { $_.Substring(10) } | Sort-Object)
   Assert-SameLines $appliedChanges $previewChanges
   $diagnostics = @{'Digest.JPG'=$digestWarning; 'Mismatch.png'=$digestWarning; 'Comment.png'=$commentWarning; 'GPS.png'=$gpsWarning}
+  $diagnostics['Profile.JPG'] = $diagnostics['ProfileMismatch.png'] = $iccWarning
   foreach ($name in $diagnostics.Keys) {
     $message = "ExifTool warning for '$(Join-Path $root $name)': $($diagnostics[$name])"
     if ($preview -cnotcontains $message -or $apply -cnotcontains $message) { throw "Missing diagnostic: $message" }
@@ -273,7 +291,7 @@ try {
   $again = @(& $tool -Path $root -Recurse -ExcludeNames Protected -WarningAction SilentlyContinue *>&1)
   if (($again -join ' ') -notlike '*No file extensions need changes.*') { throw 'Repeated run was not a no-op.' }
   $currentFiles = @(Get-ChildItem -LiteralPath $root -Force -File -Name)
-  $unchanged = 'Digest.JPG','Alias.jpeg','Alias.jpe','Case.JPG','Case.PNG','typeless','Empty.jpg','icon.ico','original-filter.png','NonAlias.jpg',
+  $unchanged = 'Digest.JPG','Profile.JPG','Alias.jpeg','Alias.jpe','Case.JPG','Case.PNG','typeless','Empty.jpg','icon.ico','original-filter.png','NonAlias.jpg',
     'Extended-lower.webp','Extended-upper.WEBP','HEIC-lower.heic','HEIC-upper.HEIC'
   foreach ($name in ($unchanged + @($expectedWarnings.Keys))) {
     if ([Array]::IndexOf($currentFiles, $name) -lt 0) {

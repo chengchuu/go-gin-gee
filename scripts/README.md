@@ -78,8 +78,11 @@ repetition count such as `[x2]`:
 - `IPTCDigest is not current. XMP may be out of sync`
 - `Invalid EXIF text encoding for UserComment`
 - `Invalid EXIF text encoding for GPSProcessingMethod`
+- `Bad length ICC_Profile (length N)`, where `N` is one or more ASCII digits
+  (for example, `Bad length ICC_Profile (length 548) [x2]`)
 
-These warnings never override conflicting format evidence. The utility does not repair metadata.
+These warnings never override conflicting format evidence. Identifying a file's
+format does not validate its ICC color profile or repair embedded metadata.
 Other warnings, explicit errors, nonempty stderr, nonzero exits, and incomplete
 results still stop the batch before any rename.
 

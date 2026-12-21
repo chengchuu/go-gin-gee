@@ -28,6 +28,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
   - [IPTCDigest warnings: JPEG regression](#iptcdigest-warnings-jpeg-regression)
   - [UserComment warnings: JPEG regression](#usercomment-warnings-jpeg-regression)
   - [GPSProcessingMethod warnings: JPEG regression](#gpsprocessingmethod-warnings-jpeg-regression)
+  - [ICC profile length warnings: JPEG regression](#icc-profile-length-warnings-jpeg-regression)
   - [Real-world run: Correct image extensions recursively](#real-world-run-correct-image-extensions-recursively)
 - [Media filenames: Normalize recursively](#media-filenames-normalize-recursively)
 - [Sample filenames: Normalize names](#sample-filenames-normalize-names)
@@ -880,6 +881,25 @@ Mocked reads reported all three approved warnings together with `[x2]`.
 Conflicting format evidence still prevented correction. An unapproved field
 (`GPSAreaInformation`), explicit errors, stderr, nonzero exits, and missing
 format fields still stopped the read.
+
+### ICC profile length warnings: JPEG regression
+
+On macOS 26.6.2 with PowerShell 7.6.4 and ExifTool 13.55, this suite checked
+two temporary JPEGs whose 132-byte ICC profiles declared a length of 548 bytes:
+
+```powershell
+pwsh -NoProfile -File ./scripts/powershell/test/test-batch-correct-file-extensions.ps1
+```
+
+The suite exited with code `0`. Preview and execution both reported
+`Bad length ICC_Profile (length 548)`. ExifTool succeeded, and `JPEG` and
+`image/jpeg` agreed with the signatures. Preview changed nothing. Execution
+kept `Profile.JPG` and renamed `ProfileMismatch.png` to `ProfileMismatch.jpg`.
+SHA-256, size, and strict manifest checks passed. Neither profile was repaired.
+
+Mocked reads accepted `Bad length ICC_Profile (length 132) [x2]` but stopped
+on an additional `Bad ICC_Profile table (0 entries)` warning. Only the
+[listed diagnostics](./README.md#correct-file-extensions) are recoverable.
 
 ### Real-world run: Correct image extensions recursively
 

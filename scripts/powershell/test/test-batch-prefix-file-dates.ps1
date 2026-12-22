@@ -327,7 +327,6 @@ try {
       @{Key='ExifTool:Copy2:Warning'; Value="$warningText and another problem"}
       @{Key='ExifTool:Copy2:Warning'; Value='Invalid EXIF text encoding for GPSAreaInformation'}
       @{Key='ExifTool:Copy2:Warning'; Value='Malformed APP1 EXIF segment'}
-      @{Key='ExifTool:Copy2:Warning'; Value='Bad Photoshop IRB resource "BIM\x04"'}
       @{Key='ExifTool:Copy2:Warning'; Value='[minor] Trailer data after PNG IEND chunk'}
       @{Key='ExifTool:Copy2:Warning'; Value=$ancestors.Replace('[Minor]', '[minor]')}
       @{Key='ExifTool:Copy2:Warning'; Value=$ancestors.Replace('DocumentAncestors', 'OtherProperty')}
@@ -344,7 +343,10 @@ try {
     Assert-Equal (Get-FileDateMetadataKind '.png' 'ExifTool') ''
     $motion = '[minor] Error reading MotionPhoto video/mp4 from trailer'
     $icc = 'Bad length ICC_Profile (length 548)'
-    foreach ($diagnostic in $icc, 'Bad length ICC_Profile (length 132)', "$icc [x2]", $pngWarning, "$pngWarning [x4]", $motion, "$motion [x2]") {
+    $irb = 'Bad Photoshop IRB resource "BIM\x04"'
+    $captureRecord['IPTC:DateCreated'] = '2018:01:02'
+    $captureRecord['XMP-photoshop:DateCreated'] = '2018:01:02 03:04:05.001'
+    foreach ($diagnostic in $icc, 'Bad length ICC_Profile (length 132)', "$icc [x2]", $pngWarning, "$pngWarning [x4]", $motion, "$motion [x2]", $irb, "$irb [x2]") {
       $captureRecord['ExifTool:Warning'] = $diagnostic
       $fallbackRecord['ExifTool:Warning'] = $diagnostic
       $processResult.Json = ConvertTo-Json -InputObject @($captureRecord, $fallbackRecord) -Compress
@@ -365,10 +367,26 @@ try {
       Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) } '*exit 1*recoverable JSON warning record(s)*'
       $processResult.ExitCode = 0
     }
+    $processResult.ErrorText = 'unexpected stderr'
+    Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) } '*unexpected stderr*'
+    $processResult.ErrorText = ''
+    foreach ($tag in 'IPTC:DateCreated','XMP-photoshop:DateCreated','IPTC:Copy1:DateCreated','XMP-photoshop:Copy2:DateCreated') {
+      $ambiguous = $fallbackRecord.Clone()
+      $ambiguous[$tag] = '2025:07:05'
+      if ($tag -eq 'IPTC:DateCreated') { $ambiguous['ExifIFD:DateTimeOriginal'] = '2004:12:31 23:59:59' }
+      $processResult.Json = ConvertTo-Json -InputObject @($captureRecord, $ambiguous) -Compress
+      Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>$null } '*metadata read failed*Bad Photoshop IRB resource*'
+    }
+    Assert-Equal (Test-RecoverableExifToolWarning $irb ([pscustomobject]@{SourceFile='clip.mp4'})) $false
     $captureRecord['ExifTool:Copy4:Warning'] = $icc
     $processResult.Json = ConvertTo-Json -InputObject @($captureRecord) -Compress
     Assert-ExclusionError { Read-ExifToolFileDates 'mock' @($captureFile, $fallbackFile) 3>$null } '*no metadata result*'
     foreach ($fatal in @(
+      @{Key='ExifTool:Copy2:Error'; Value=$irb}
+      @{Key='ExifTool:Copy2:Warning'; Value="$irb [x0]"}
+      @{Key='ExifTool:Copy2:Warning'; Value="$irb [x01]"}
+      @{Key='ExifTool:Copy2:Warning'; Value='Bad Photoshop IRB resource "BIM\x05"'}
+      @{Key='ExifTool:Copy2:Warning'; Value='Malformed APP1 EXIF segment'}
       @{Key='ExifTool:Copy2:Error'; Value=$icc}
       @{Key='ExifTool:Copy2:Warning'; Value="$icc [x0]"}
       @{Key='ExifTool:Copy2:Warning'; Value="$icc [x01]"}
@@ -423,6 +441,15 @@ try {
     [Text.Encoding]::ASCII.GetBytes('acsp').CopyTo($profile, 36)
     $app2 = [byte[]](255,226,0,148) + [Text.Encoding]::ASCII.GetBytes('ICC_PROFILE') + [byte[]](0,1,1) + $profile
     [IO.File]::WriteAllBytes($iccSource, ($jpeg[0..1] + $portraitExif + $app2 + $jpeg[2..($jpeg.Length - 1)]))
+    . (Join-Path $PSScriptRoot 'photoshop-irb-fixture.ps1')
+    $irbSource = Join-Path $folder 'P2_01.jpg'
+    $irbTarget = Join-Path $folder '20250705_155726_MET_P2_01.jpg'
+    # The EXIF fixture ends with a 19-character DateTimeOriginal and a NUL.
+    $irbExif = $exif.Clone()
+    [Text.Encoding]::ASCII.GetBytes('2025:07:05 15:57:26').CopyTo($irbExif, $irbExif.Length - 20)
+    [IO.File]::WriteAllBytes($irbSource, (New-TestIrbJpeg $jpeg $irbExif))
+    $irbHash = (Get-FileHash -LiteralPath $irbSource -Algorithm SHA256).Hash
+    $irbSize = (Get-Item -LiteralPath $irbSource).Length
     $manifest = Join-Path $base 'directory-manifest.ps1'
     $baseline = Join-Path $root.FullName 'motion.manifest.json'
     $null = & $manifest -Mode Create -Path $folder -ManifestPath $baseline
@@ -440,10 +467,17 @@ try {
       if (!$output.Contains('20210709_121541_MET_portrait.jpg')) { throw "Unexpected ICC result: $output" }
       Assert-Equal ([IO.File]::Exists($iccSource)) $preview
       Assert-Equal ([IO.File]::Exists($iccTarget)) (!$preview)
+      if (!$output.Contains("ExifTool warning for '$irbSource': " + 'Bad Photoshop IRB resource "BIM\x04"') -or
+          !$output.Contains('20250705_155726_MET_P2_01.jpg')) { throw "Unexpected IRB result: $output" }
+      Assert-Equal ([IO.File]::Exists($irbSource)) $preview
+      Assert-Equal ([IO.File]::Exists($irbTarget)) (!$preview)
+      $irbPath = if ($preview) { $irbSource } else { $irbTarget }
+      Assert-Equal (Get-Item -LiteralPath $irbPath).Length $irbSize
+      Assert-Equal (Get-FileHash -LiteralPath $irbPath -Algorithm SHA256).Hash $irbHash
       $null = & $manifest -Mode Verify -Path $folder -ManifestPath $baseline -Strict
       Assert-Equal $LASTEXITCODE 0
     }
-  } else { Write-Host 'SKIP: MotionPhoto and ICC JPEG integration requires ExifTool.' }
+  } else { Write-Host 'SKIP: MotionPhoto, ICC, and IRB JPEG integration requires ExifTool.' }
 
   & {
     $cutoff = [datetime]::new(2025,1,1,0,0,0,[DateTimeKind]::Utc)

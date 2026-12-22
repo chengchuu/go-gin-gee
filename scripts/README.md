@@ -89,8 +89,8 @@ otherwise successful read with complete format fields:
 - `Bad length ICC_Profile (length N)`, where `N` is one or more ASCII digits
   (for example, `Bad length ICC_Profile (length 548) [x2]`)
 
-The [Photoshop IRB warning](./PLAYGROUND.read.md#photoshop-irb-warning-jpeg-regression)
-is recoverable only for extension correction. It still stops file date prefixing.
+Extension correction can continue after the [Photoshop IRB warning](./PLAYGROUND.read.md#photoshop-irb-warning-jpeg-regression)
+when the format evidence agrees. [File date prefixing](./PLAYGROUND.read.md#jpeg-capture-dates-photoshop-irb-warning) checks date eligibility separately.
 These warnings never override conflicting format evidence. Identifying a JPEG
 does not establish that its EXIF dates, ICC profile, Photoshop resources, or
 other contents are valid. Extension correction changes names only and leaves
@@ -458,6 +458,8 @@ Where metadata and filenames compete, the earliest date wins; on the same day, t
 ExifTool receives paths through a UTF-8 argument stream. On successful reads, the reader reports [exact allowlisted warnings](../guides/POWERSHELL_FILE_DATE_PREFIX.md#metadata-source), including the Photoshop DocumentAncestors list-limit warning and the warning about text or EXIF chunks after PNG IDAT. Repetition suffixes such as `[x4]` require positive ASCII integers without leading zeros. Normal date selection and filename fallback still apply; `.png` files do not gain metadata-date support.
 
 The exact warning `[minor] Error reading MotionPhoto video/mp4 from trailer` does not disqualify a valid image `DateTimeOriginal`. Reading the capture date does not establish that the embedded video is intact. The script renames files without changing their contents.
+
+For images, the date reader reports `Bad Photoshop IRB resource "BIM\x04"` (literal backslash, case-sensitive) and keeps a valid EXIF `DateTimeOriginal` on an otherwise successful read. The same rule applies with a valid count such as `[x2]`. Without eligible EXIF, an eligible IPTC or XMP creation date stops preflight. If no embedded date qualifies, normal filename and optional filesystem fallback still apply. The script neither validates nor repairs the Photoshop resource. Other IRB warnings and additional fatal diagnostics still block the batch.
 
 On an otherwise successful read, `Bad length ICC_Profile (length N)` (one or more ASCII digits, optionally followed after the closing parenthesis by ` [x2]` or another positive repetition count) is also reported without discarding a valid capture date. This applies even alongside the approved `UserComment` warning. Reading a date does not validate or repair the ICC profile. Other ICC warnings, such as `Bad ICC_Profile table (0 entries)`, still stop preflight.
 

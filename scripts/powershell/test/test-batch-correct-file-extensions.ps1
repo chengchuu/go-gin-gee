@@ -349,11 +349,10 @@ try {
     $ascii.GetBytes('8BIM') + [byte[]](4,4,0,0,0,0,0,6,28,2,5,0,1,65) +
     $ascii.GetBytes('8BIM') + [byte[]](4,37,0,0,0,0,0,16) + [byte[]]::new(16)
   $bytes = [Convert]::FromBase64String($jpeg)
-  # APP13 resource signature "BIM" followed by byte 04 instead of "8BIM".
-  $irb = $ascii.GetBytes("Photoshop 3.0" + [char]0 + 'BIM') + [byte[]](4,4,0,0,0,0,0,0,0)
-  $irbSegment = [byte[]](255,237,0,($irb.Length + 2)) + $irb
+  . (Join-Path $PSScriptRoot 'photoshop-irb-fixture.ps1')
+  $irbJpeg = New-TestIrbJpeg $bytes
   foreach ($name in 'Resource.jpg','ResourceMismatch.png') {
-    [IO.File]::WriteAllBytes((Join-Path $root $name), ($bytes[0..1] + $irbSegment + $bytes[2..($bytes.Length - 1)]))
+    [IO.File]::WriteAllBytes((Join-Path $root $name), $irbJpeg)
   }
   # Complete APP1 segment with an EXIF identifier but no valid TIFF header.
   $malformed = [byte[]](255,225,0,11,69,120,105,102,0,0,0,0,0)

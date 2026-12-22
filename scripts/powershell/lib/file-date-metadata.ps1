@@ -28,7 +28,7 @@ function Convert-ExifToolFileDate([string]$Value, [string]$Source, [string]$Path
 }
 
 function Convert-ExifToolFileMetadata($Record, [string]$Kind, [switch]$Probe) {
-  # APP1 classification probes the same dates before the actual selection pass.
+  # Conditional warning policies probe dates before the actual selection pass.
   $path = if (!$Probe) { $Record.SourceFile }
   $priority = $fallback = $null
   switch ($Kind) {
@@ -78,12 +78,15 @@ function Test-RecoverableExifToolWarning([string]$Message, $Record) {
   )) {
     return $true
   }
-  if ($warningKind -ceq 'MalformedAPP1EXIF') {
-    # Keep the existing date policy: allow fallback, but don't pick a date from an ambiguous read.
+  if ($warningKind -cin 'MalformedAPP1EXIF', 'PhotoshopIRBBIM04') {
     $kind = Get-FileDateMetadataKind ([IO.Path]::GetExtension($Record.SourceFile)) 'ExifTool'
     if ($kind) {
+      $irb = $warningKind -ceq 'PhotoshopIRBBIM04'
+      if ($irb -and $kind -ne 'Image') { return $false }
       $dates = Convert-ExifToolFileMetadata $Record $kind -Probe
-      if ($dates.Priority -or $dates.Fallback) { return $false }
+      # The IRB warning permits primary EXIF, not IPTC or XMP fallback dates.
+      if ($dates.Priority) { return $irb }
+      if ($dates.Fallback) { return $false }
       # Family 4 instance tags can expose a date that the normal selector does not use.
       foreach ($property in $Record.PSObject.Properties) {
         if ($property.Name -match '\A([^:]+):Copy[0-9]+:([^:]+)\z') {

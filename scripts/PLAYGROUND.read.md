@@ -42,6 +42,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 - [Image filenames: Resolve same-second timestamp collisions](#image-filenames-resolve-same-second-timestamp-collisions)
 - [Image filenames: Prefix with metadata dates](#image-filenames-prefix-with-metadata-dates)
 - [MotionPhoto JPEGs: Preserve capture dates](#motionphoto-jpegs-preserve-capture-dates)
+- [JPEG capture dates: Photoshop IRB warning](#jpeg-capture-dates-photoshop-irb-warning)
 - [JPEG capture dates: ICC length and UserComment warnings](#jpeg-capture-dates-icc-length-and-usercomment-warnings)
 - [Track numbers: Add leading zeros](#track-numbers-add-leading-zeros)
 
@@ -1109,7 +1110,7 @@ the IRB or validate the entire JPEG.
 Mocked format reads accepted the exact warning with `[x2]` alongside other
 approved warnings. A different resource, invalid count, unknown warning,
 explicit error, or incomplete result still blocked preflight. The date
-metadata reader rejected the original warning.
+reader now applies a [separate eligibility check](#jpeg-capture-dates-photoshop-irb-warning).
 
 ### Real-world run: Correct image extensions recursively
 
@@ -1832,6 +1833,39 @@ confirming unchanged hashes, sizes, and copy counts, not video integrity.
 Mocked reads also confirmed filename fallback (`NAM`) without an eligible
 metadata date. The exact warning, including `[x2]`, was recoverable only on
 successful reads without a blocking diagnostic.
+
+## JPEG capture dates: Photoshop IRB warning
+
+On macOS 12.7.6 with PowerShell 7.4.18 and ExifTool 13.66, all three
+regressions exited with code 0. Commands run from the repository root in Zsh:
+
+```zsh
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File ./scripts/powershell/test/test-batch-prefix-file-dates.ps1
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File ./scripts/powershell/test/test-exiftool-warnings.ps1
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File ./scripts/powershell/test/test-batch-correct-file-extensions.ps1
+```
+
+The date suite used the same malformed APP13 resource as the extension
+test, with EXIF `DateTimeOriginal` set to `2025:07:05 15:57:26`. Preview
+reported `Bad Photoshop IRB resource "BIM\x04"` without renaming the file.
+Apply kept the capture date. SHA-256, size, and strict manifest checks
+passed after both runs. The resource remained unchanged, not repaired.
+
+A separate run used two temporary JPEGs, one with that EXIF timestamp
+and one without an embedded date. With `-MetadataSource ExifTool`,
+`-DateSourceLabel`, `-OnCollision SuffixBySize`, and `-Recurse`, preview
+and apply agreed:
+
+```text
+P2_01.jpg -> 20250705_155726_MET_P2_01.jpg [EXIF:DateTimeOriginal]
+album_20250706.jpg -> 20250706_NAM_album.jpg [filename]
+```
+
+Mocked reads confirmed that valid EXIF took priority over earlier IPTC
+and XMP dates. Without valid EXIF, either eligible fallback date blocked
+the batch. The exact warning with `[x2]` was accepted, but an invalid count,
+another resource identifier, or an additional fatal diagnostic still stopped
+preflight.
 
 ## JPEG capture dates: ICC length and UserComment warnings
 

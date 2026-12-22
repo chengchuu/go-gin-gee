@@ -7,6 +7,7 @@ function Get-ExifToolWarningKind([string]$Message) {
     '\AInvalid EXIF text encoding for GPSProcessingMethod\z' { return 'GPSProcessingMethodEncoding' }
     '\ABad length ICC_Profile \(length [0-9]+\)\z' { return 'ICCProfileLength' }
     '\AMalformed APP1 EXIF segment\z' { return 'MalformedAPP1EXIF' }
+    '\ABad Photoshop IRB resource "BIM\\x04"\z' { return 'PhotoshopIRBBIM04' }
     '\A\[minor\] Unrecognized MakerNotes\z' { return 'UnrecognizedMakerNotes' }
     '\A\[minor\] Error reading MotionPhoto video/mp4 from trailer\z' { return 'MotionPhotoTrailer' }
     '\A\[Minor\] Extracted only 1000 photoshop:DocumentAncestors items[.] Ignore minor errors to extract all\z' {

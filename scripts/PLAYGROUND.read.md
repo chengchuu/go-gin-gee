@@ -33,6 +33,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
   - [GPSProcessingMethod warnings: JPEG regression](#gpsprocessingmethod-warnings-jpeg-regression)
   - [ICC profile length warnings: JPEG regression](#icc-profile-length-warnings-jpeg-regression)
   - [Malformed APP1 EXIF segments: JPEG regression](#malformed-app1-exif-segments-jpeg-regression)
+  - [Photoshop IRB warning: JPEG regression](#photoshop-irb-warning-jpeg-regression)
   - [Real-world run: Correct image extensions recursively](#real-world-run-correct-image-extensions-recursively)
 - [Media filenames: Normalize recursively](#media-filenames-normalize-recursively)
 - [Sample filenames: Normalize names](#sample-filenames-normalize-names)
@@ -1083,6 +1084,32 @@ remained intact. Format identification does not validate EXIF dates.
 Mocked reads accepted the warning with `[x2]` alongside the other approved
 warnings. An additional unknown warning or an explicit error with the same
 text still stopped preflight.
+
+### Photoshop IRB warning: JPEG regression
+
+On macOS 12.7.6 with PowerShell 7.4.18 and ExifTool 13.66, all three
+regressions passed. Commands run from the repository root in Zsh:
+
+```zsh
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File ./scripts/powershell/test/test-batch-correct-file-extensions.ps1
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File ./scripts/powershell/test/test-exiftool-warnings.ps1
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File ./scripts/powershell/test/test-batch-prefix-file-dates.ps1
+```
+
+Two temporary JPEGs contained the same malformed Photoshop Image Resource
+Block (IRB) in an APP13 segment. ExifTool reported
+`Bad Photoshop IRB resource "BIM\x04"` and exited with code 0. Its `JPEG`
+and `image/jpeg` fields agreed with both file signatures.
+
+Preview reported both warnings without changing files. Apply kept
+`Resource.jpg` and renamed `ResourceMismatch.png` to `ResourceMismatch.jpg`.
+SHA-256, size, and strict manifest checks passed. The script did not repair
+the IRB or validate the entire JPEG.
+
+Mocked format reads accepted the exact warning with `[x2]` alongside other
+approved warnings. A different resource, invalid count, unknown warning,
+explicit error, or incomplete result still blocked preflight. The date
+metadata reader rejected the original warning.
 
 ### Real-world run: Correct image extensions recursively
 

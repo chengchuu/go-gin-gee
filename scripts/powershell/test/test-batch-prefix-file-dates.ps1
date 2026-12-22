@@ -327,6 +327,7 @@ try {
       @{Key='ExifTool:Copy2:Warning'; Value="$warningText and another problem"}
       @{Key='ExifTool:Copy2:Warning'; Value='Invalid EXIF text encoding for GPSAreaInformation'}
       @{Key='ExifTool:Copy2:Warning'; Value='Malformed APP1 EXIF segment'}
+      @{Key='ExifTool:Copy2:Warning'; Value='Bad Photoshop IRB resource "BIM\x04"'}
       @{Key='ExifTool:Copy2:Warning'; Value='[minor] Trailer data after PNG IEND chunk'}
       @{Key='ExifTool:Copy2:Warning'; Value=$ancestors.Replace('[Minor]', '[minor]')}
       @{Key='ExifTool:Copy2:Warning'; Value=$ancestors.Replace('DocumentAncestors', 'OtherProperty')}

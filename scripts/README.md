@@ -85,12 +85,16 @@ otherwise successful read with complete format fields:
 - `Invalid EXIF text encoding for UserComment`
 - `Invalid EXIF text encoding for GPSProcessingMethod`
 - `Malformed APP1 EXIF segment` (including `Malformed APP1 EXIF segment [x2]`)
+- `Bad Photoshop IRB resource "BIM\x04"` (literal backslash, this resource only)
 - `Bad length ICC_Profile (length N)`, where `N` is one or more ASCII digits
   (for example, `Bad length ICC_Profile (length 548) [x2]`)
 
+The [Photoshop IRB warning](./PLAYGROUND.read.md#photoshop-irb-warning-jpeg-regression)
+is recoverable only for extension correction. It still stops file date prefixing.
 These warnings never override conflicting format evidence. Identifying a JPEG
-does not establish that its EXIF dates or ICC profile are valid. Extension
-correction changes names only and leaves all embedded metadata intact.
+does not establish that its EXIF dates, ICC profile, Photoshop resources, or
+other contents are valid. Extension correction changes names only and leaves
+all embedded metadata intact.
 Other warnings, explicit errors, nonempty stderr, nonzero exits, and incomplete
 results still stop the batch before any rename.
 

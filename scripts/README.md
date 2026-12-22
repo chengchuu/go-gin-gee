@@ -85,9 +85,16 @@ otherwise successful read with complete format fields:
 - `Invalid EXIF text encoding for UserComment`
 - `Invalid EXIF text encoding for GPSProcessingMethod`
 - `Malformed APP1 EXIF segment` (including `Malformed APP1 EXIF segment [x2]`)
+- `[minor] Improper EXIF header` (extension correction only)
 - `Bad Photoshop IRB resource "BIM\x04"` (literal backslash, this resource only)
 - `Bad length ICC_Profile (length N)`, where `N` is one or more ASCII digits
   (for example, `Bad length ICC_Profile (length 548) [x2]`)
+
+For the [improper EXIF header warning](./PLAYGROUND.read.md#improper-exif-header-extended-webp-regression),
+extension correction still requires agreement between the signature, file type
+and MIME type. Identifying a WebP file does not validate or repair its EXIF
+header or prove the file is undamaged. The ExifTool date reader still stops
+on this warning.
 
 Extension correction can continue after the [Photoshop IRB warning](./PLAYGROUND.read.md#photoshop-irb-warning-jpeg-regression)
 when the format evidence agrees. [File date prefixing](./PLAYGROUND.read.md#jpeg-capture-dates-photoshop-irb-warning) checks date eligibility separately.

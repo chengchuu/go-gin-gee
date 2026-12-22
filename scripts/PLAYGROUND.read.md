@@ -34,6 +34,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
   - [ICC profile length warnings: JPEG regression](#icc-profile-length-warnings-jpeg-regression)
   - [Malformed APP1 EXIF segments: JPEG regression](#malformed-app1-exif-segments-jpeg-regression)
   - [Photoshop IRB warning: JPEG regression](#photoshop-irb-warning-jpeg-regression)
+  - [Improper EXIF header: Extended WebP regression](#improper-exif-header-extended-webp-regression)
   - [Real-world run: Correct image extensions recursively](#real-world-run-correct-image-extensions-recursively)
 - [Media filenames: Normalize recursively](#media-filenames-normalize-recursively)
 - [Sample filenames: Normalize names](#sample-filenames-normalize-names)
@@ -1136,6 +1137,32 @@ Mocked format reads accepted the exact warning with `[x2]` alongside other
 approved warnings. A different resource, invalid count, unknown warning,
 explicit error, or incomplete result still blocked preflight. The date
 reader now applies a [separate eligibility check](#jpeg-capture-dates-photoshop-irb-warning).
+
+### Improper EXIF header: Extended WebP regression
+
+All three suites passed on macOS 12.7.6 with PowerShell 7.4.18 and ExifTool
+13.66. Commands run from the repository root in Zsh:
+
+```zsh
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File scripts/powershell/test/test-batch-correct-file-extensions.ps1
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File scripts/powershell/test/test-exiftool-warnings.ps1
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File scripts/powershell/test/test-batch-prefix-file-dates.ps1
+```
+
+Three temporary copies of an Extended WebP contained a JPEG-style prefix in
+the EXIF chunk. ExifTool reported `[minor] Improper EXIF header` and exited
+with code 0. Its `Extended WEBP` and `image/webp` fields agreed with the
+RIFF/WEBP/VP8X signature.
+
+Preview reported all three warnings without changing files. Apply kept
+`Header.webp` and `Header-upper.WEBP` and renamed `HeaderMismatch.jpg` to
+`HeaderMismatch.webp`. SHA-256, size and strict manifest checks passed.
+The rename preserved the original bytes, including the improper header.
+It did not establish that the metadata or the entire file was valid.
+
+Mocked format reads accepted the warning with `[x2]` alongside other approved
+warnings. Invalid counts, additional fatal diagnostics and incomplete results
+still blocked preflight. The date reader rejected the same header warning.
 
 ### Real-world run: Correct image extensions recursively
 

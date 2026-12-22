@@ -55,6 +55,7 @@ try {
   $gpsWarning = 'Invalid EXIF text encoding for GPSProcessingMethod'
   $iccWarning = 'Bad length ICC_Profile (length 548)'
   $app1Warning = 'Malformed APP1 EXIF segment'
+  $headerWarning = '[minor] Improper EXIF header'
   $irbWarning = 'Bad Photoshop IRB resource "BIM\x04"'
   # Exercise the diagnostic boundary without depending on native error wording.
   & {
@@ -93,16 +94,18 @@ try {
     $record['ExifTool:Copy4:Warning'] = 'Bad length ICC_Profile (length 132) [x2]'
     $record['ExifTool:Copy5:Warning'] = "$app1Warning [x2]"
     $record['ExifTool:Copy6:Warning'] = "$irbWarning [x2]"
+    $record['ExifTool:Copy7:Warning'] = "$headerWarning [x2]"
     $mock.Json = ConvertTo-Json -InputObject @($record) -Compress
     $messages = @(Read-ExifToolFormats 'mock' @($file) 3>&1)
-    Assert-SameLines @($messages[0..5] | ForEach-Object { "$_" } | Sort-Object) @(
+    Assert-SameLines @($messages[0..6] | ForEach-Object { "$_" } | Sort-Object) (@(
+      "ExifTool warning for '$file': $headerWarning [x2]"
       "ExifTool warning for '$file': Bad length ICC_Profile (length 132) [x2]"
       "ExifTool warning for '$file': $irbWarning [x2]"
       "ExifTool warning for '$file': $gpsWarning [x2]"
       "ExifTool warning for '$file': $commentWarning [x2]"
       "ExifTool warning for '$file': $digestWarning [x2]"
       "ExifTool warning for '$file': $app1Warning [x2]"
-    )
+    ) | Sort-Object)
     if (Test-ExtensionIdentification 'PNG' 'image/png' $messages[-1][$file]) { throw 'Warning bypassed agreement check.' }
     $mock.ExitCode = 1
     Assert-Fails { Read-ExifToolFormats 'mock' @($file) } 'exit 1'
@@ -118,6 +121,9 @@ try {
     }
     foreach ($other in @(
       @{'ExifTool:Warning'='unexpected'},
+      @{'ExifTool:Warning'="$headerWarning [x0]"},
+      @{'ExifTool:Warning'='[minor] Invalid EXIF header'},
+      @{'ExifTool:Error'=$headerWarning},
       @{'ExifTool:Warning'="$irbWarning [x0]"},
       @{'ExifTool:Warning'="$irbWarning [x01]"},
       @{'ExifTool:Warning'='Bad Photoshop IRB resource "BIM\x05"'},
@@ -382,6 +388,16 @@ try {
   New-TestFile $root 'Extended.jpg' $extended
   New-TestFile $root 'Extended-lower.webp' $extended
   New-TestFile $root 'Extended-upper.WEBP' $extended
+  # Keep VP8X and VP8, replacing XMP with an EXIF chunk that incorrectly
+  # prefixes an empty TIFF directory with the JPEG-style Exif + two NULs.
+  $headerWebP = [byte[]]([Convert]::FromBase64String($extended)[0..85] +
+    $ascii.GetBytes('EXIF') + @(20,0,0,0) + $ascii.GetBytes('Exif') +
+    @(0,0, 73,73,42,0,8,0,0,0, 0,0, 0,0,0,0))
+  $headerWebP[4] = $headerWebP.Length - 8
+  $headerWebP[20] = 8
+  foreach ($name in 'Header.webp','Header-upper.WEBP','HeaderMismatch.jpg') {
+    [IO.File]::WriteAllBytes((Join-Path $root $name), $headerWebP)
+  }
   New-TestFile $root 'Lossless.jpg' $lossless
   $heicFixture = Join-Path $PSScriptRoot 'fixtures/heic/failure_magick.HEIC'
   foreach ($name in "$chinese.jpeg",'HEIC-lower.heic','HEIC-upper.HEIC') {
@@ -447,6 +463,7 @@ try {
     'ProfileMismatch.png'='ProfileMismatch.jpg'
     'SegmentMismatch.png'='SegmentMismatch.jpg'
     'ResourceMismatch.png'='ResourceMismatch.jpg'
+    'HeaderMismatch.jpg'='HeaderMismatch.webp'
     "$unicode.jpeg"="$unicode.png"; 'JPEG.png'='JPEG.jpg'; 'Web.jpg'='Web.webp'
     'Extended.jpg'='Extended.webp'; 'Lossless.jpg'='Lossless.webp'; "$chinese.jpeg"="$chinese.heic"
   }
@@ -481,6 +498,7 @@ try {
   $diagnostics['Profile.JPG'] = $diagnostics['ProfileMismatch.png'] = $iccWarning
   $diagnostics['Segment.jpeg'] = $diagnostics['SegmentMismatch.png'] = $app1Warning
   $diagnostics['Resource.jpg'] = $diagnostics['ResourceMismatch.png'] = $irbWarning
+  $diagnostics['Header.webp'] = $diagnostics['Header-upper.WEBP'] = $diagnostics['HeaderMismatch.jpg'] = $headerWarning
   foreach ($name in $diagnostics.Keys) {
     $message = "ExifTool warning for '$(Join-Path $root $name)': $($diagnostics[$name])"
     if ($preview -cnotcontains $message -or $apply -cnotcontains $message) { throw "Missing diagnostic: $message" }
@@ -496,7 +514,7 @@ try {
   if (($again -join ' ') -notlike '*No file extensions need changes.*') { throw 'Repeated run was not a no-op.' }
   $currentFiles = @(Get-ChildItem -LiteralPath $root -Force -File -Name)
   $unchanged = 'Digest.JPG','Profile.JPG','Segment.jpeg','Alias.jpeg','Alias.jpe','Case.JPG','Case.PNG','typeless','Empty.jpg','icon.ico','original-filter.png','NonAlias.jpg',
-    'Resource.jpg','Extended-lower.webp','Extended-upper.WEBP','HEIC-lower.heic','HEIC-upper.HEIC'
+    'Resource.jpg','Extended-lower.webp','Extended-upper.WEBP','Header.webp','Header-upper.WEBP','HEIC-lower.heic','HEIC-upper.HEIC'
   foreach ($name in ($unchanged + @($expectedWarnings.Keys))) {
     if ([Array]::IndexOf($currentFiles, $name) -lt 0) {
       throw "Expected '$name' with exact spelling."

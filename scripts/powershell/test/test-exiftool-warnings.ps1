@@ -12,6 +12,7 @@ $cases = @{
   'Invalid EXIF text encoding for GPSProcessingMethod' = 'GPSProcessingMethodEncoding'
   'Bad length ICC_Profile (length 548)' = 'ICCProfileLength'
   'Malformed APP1 EXIF segment' = 'MalformedAPP1EXIF'
+  '[minor] Improper EXIF header' = 'ImproperEXIFHeader'
   'Bad Photoshop IRB resource "BIM\x04"' = 'PhotoshopIRBBIM04'
   '[minor] Unrecognized MakerNotes' = 'UnrecognizedMakerNotes'
   '[minor] Error reading MotionPhoto video/mp4 from trailer' = 'MotionPhotoTrailer'
@@ -29,6 +30,8 @@ foreach ($message in $cases.Keys) {
   Assert-WarningKind "Error: $message" 'Unknown'
 }
 Assert-WarningKind 'Bad length ICC_Profile (length 0)' 'ICCProfileLength'
+Assert-WarningKind '[Minor] Improper EXIF header' 'Unknown'
+Assert-WarningKind 'Improper EXIF header' 'Unknown'
 Assert-WarningKind 'Bad length ICC_Profile (length -1)' 'Unknown'
 Assert-WarningKind 'Bad ICC_Profile table (0 entries)' 'Unknown'
 Assert-WarningKind 'Bad Photoshop IRB resource "BIM\x05"' 'Unknown'

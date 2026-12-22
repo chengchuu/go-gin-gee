@@ -144,7 +144,7 @@ previews changes to English letters in filenames. Extensions stay unchanged unle
 
 ### Replace text in names
 
-previews literal substitutions. Repeat `-Replace` to apply rules in order. Add `-FileType Video` to select files by their original extension, case-insensitively (including `.ts`). The default is `All`. Directory renames ignore this filter.
+Use `-Replace` for literal substitutions, `-FormatName` for formatting alone, or both. Supply at least one of them. Add `-FileType Video` to select files by their original extension, case-insensitively (including `.ts`). The default is `All`. Directory renames ignore this filter.
 
 ```powershell
 ./scripts/powershell/batch-replace-name-text.ps1 -Path "<directory>" -Replace "_=-" -WhatIf
@@ -153,7 +153,8 @@ previews literal substitutions. Repeat `-Replace` to apply rules in order. Add `
 | Parameter | Value | Required / default | Description |
 | --- | --- | --- | --- |
 | `-Path` | Directory | Required | Root to scan. |
-| `-Replace` | `"from=to"` | At least one rule | Repeat to apply literal, case-sensitive rules in order. An empty replacement removes the source text. |
+| `-Replace` | `"from=to"` | Required unless formatting | Repeat to apply literal, case-sensitive rules in order. An empty replacement removes the source text. |
+| `-FormatName` | Switch | Off | Format the resulting file stem or entire directory name after all replacements. |
 | `-TargetType` | `File`, `Directory`, `All` | `File` | Select files, directories, or both. |
 | `-FileType` | `All` or any combination of `Image`, `Video`, `Audio`, `Document` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-ExcludeExtension` | Switch | Off | Preserve the last extension including its period and case. Ignored in directory mode. |
@@ -167,6 +168,24 @@ previews literal substitutions. Repeat `-Replace` to apply rules in order. Add `
 The first `=` separates the nonempty source from the replacement. Example: `-Replace "_=-" -Replace " ="` changes underscores to hyphens, then removes spaces.
 
 By default, rules apply to the entire filename, including its extension. Use `-ExcludeExtension` to apply rules only to the stem and preserve the last extension, including its period and case. Directory mode ignores the switch and applies rules to the whole directory name.
+
+With `-FormatName`, the script inserts `_` between adjacent CJK and non-CJK letters or decimal digits in either direction, collapses underscore runs, then trims leading and trailing underscores. It preserves case and the final extension left by the replacement rules. For example, `HELLO___上海2026_.JPG` becomes `HELLO_上海_2026.JPG`. Formatting alone is idempotent. Literal replacements run once each and may produce different results if you rerun them.
+
+The formatter treats letters in Han, Hiragana, Katakana, Hangul, and Bopomofo ranges as CJK. Other letters and decimal digits form one group. Punctuation, symbols, and emoji do not trigger separators. The script uses .NET text elements to keep combining sequences and surrogate pairs intact. Recognition of newer characters and complex emoji depends on the runtime's Unicode data.
+
+Preview formatting alone or combine it with literal rules:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path "<directory>" -TargetType All -ExcludeExtension -FormatName -SkipCommonFiles -Recurse -WhatIf
+
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path "<directory>" -TargetType All -ExcludeExtension `
+    -Replace "-=_" -Replace " =_" -Replace "(=_" -Replace ")=" -Replace "[=_" -Replace "]=_" `
+    -FormatName -SkipCommonFiles -Recurse -WhatIf
+```
+
+Empty formatted stems or directory names, invalid names, and destination collisions stop the batch before any rename. For example, `A__B.jpg` conflicts with an existing `A_B.jpg`. Review the preview before removing `-WhatIf`. See the [verified formatting run](./PLAYGROUND.read.md#file-and-directory-names-format-underscores-and-cjk-boundaries).
 
 Preview extension-preserving normalization: `./scripts/powershell/batch-replace-name-text.ps1 -Path "<directory>" -FileType Video -Recurse -ExcludeExtension -Replace "-=_" -Replace ".=" -Replace " =_" -WhatIf`. For example, `EXAMPLE-VIDEO.TEST 1080P.MOV` would become `EXAMPLE_VIDEOTEST_1080P.MOV`.
 
@@ -578,14 +597,17 @@ powershell.exe -NoProfile -File ".\scripts\powershell\batch-convert-name-case.ps
 
 ### Skip common files
 
-File renaming utilities, monthly organization, directory size and count calculations, and manifest creation skip these filenames by default. Use `-SkipCommonFiles:$false` to opt out. Listed asset copying and cleanup tools do not use this preset.
+File renaming utilities, monthly organization, directory size and count calculations, and manifest creation skip these 15 filenames by default. Use `-SkipCommonFiles:$false` to opt out. Listed asset copying and cleanup tools do not use this preset.
 
 - **Git metadata and conventions:** `.git` (file), `.gitignore`, `.gitattributes`, `.gitmodules`, `.mailmap`, `.git-blame-ignore-revs`, and `.gitkeep`.
 - **Editor and build configuration:** `.editorconfig`, `.dockerignore`, and `.npmignore`.
+- **Documentation:** `README.md`, including `readme.md` and `ReadMe.MD`. The preset does not match `README.txt`, `README_CN.md`, or `README_20261222.md`.
 - **OS-generated files:** `.DS_Store`, `Thumbs.db`, and `desktop.ini`.
 - **Folder icons:** `icon.ico` only, not all `.ico` files.
 
 The switch matches exact original filenames, case-insensitively, at every scanned depth. For renames, it does not change hidden-file handling or directory mode. A skipped file can still block a rename if it occupies the destination. For manifests, the exclusions apply to both visible and hidden regular files.
+
+By default, `README.md` contributes neither bytes nor files to directory totals, and new manifests do not check its contents. To keep it in a new baseline, create the manifest with `-SkipCommonFiles:$false`. When verifying an existing manifest, omit the switch to reuse its recorded exclusions. Older baselines that included `README.md` still check it.
 
 ```powershell
 ./scripts/powershell/batch-convert-name-case.ps1 -Path './sample' -Recurse -WhatIf

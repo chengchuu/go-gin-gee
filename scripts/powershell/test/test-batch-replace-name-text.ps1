@@ -312,6 +312,120 @@ try {
     Assert-DirectoryDoesNotHaveName $excludedCollision "changed"
   }
 
+  # Construct Unicode samples without requiring a UTF-8 BOM on Windows PowerShell.
+  $hello = "$([char]0x4F60)$([char]0x597D)"
+  $shanghai = "$([char]0x4E0A)$([char]0x6D77)"
+  $photos = "$([char]0x7167)$([char]0x7247)"
+  $tokyo = "$([char]0x6771)$([char]0x4EAC)"
+  $seoul = "$([char]0xC11C)$([char]0xC6B8)"
+  $mixedCjk = "$hello$([char]0x3042)$([char]0x30AB)$([char]0x3105)$seoul"
+  $letters = "$([char]0x03B1)$([char]0x0416)e$([char]0x0301)"
+  $han = [char]::ConvertFromUtf32(0x20000)
+  $emoji = [char]::ConvertFromUtf32(0x1F600)
+  $world = "$hello$([char]0x4E16)$([char]0x754C)"
+  $zero = [char]0x3007
+  $cases = [ordered]@{
+    '_A_b1.jpg'='A_b1.jpg'; '_A_b2_.jpg'='A_b2.jpg'; 'A_____b3.jpg'='A_b3.jpg'
+    '___A___B___.JPG'='A_B.JPG'
+    "${hello}123.jpg"="${hello}_123.jpg"; "${hello}hello.jpg"="${hello}_hello.jpg"
+    "hi$hello.jpg"="hi_$hello.jpg"; "A${hello}B.jpg"="A_${hello}_B.jpg"
+    "${shanghai}20261222$photos.jpg"="${shanghai}_20261222_$photos.jpg"
+    "${tokyo}Tokyo.jpg"="${tokyo}_Tokyo.jpg"; "${seoul}Seoul.jpg"="${seoul}_Seoul.jpg"
+    "HELLO___${shanghai}2026_.JPG"="HELLO_${shanghai}_2026.JPG"
+    "$world.jpg"="$world.jpg"; 'HELLO123.jpg'='HELLO123.jpg'
+    "A${zero}2.jpg"="A_${zero}_2.jpg"
+    "$han$letters$mixedCjk"="${han}_${letters}_$mixedCjk"
+    "$hello-$emoji+X.$hello!A.EXT__"="$hello-$emoji+X.$hello!A.EXT__"
+    "X${hello}.A${seoul}_.Tar.GZ"="X_$hello.A_${seoul}_.Tar.GZ"
+    "A$emoji$hello${emoji}2"="A$emoji$hello${emoji}2"
+    ("long" + ('_' * 120) + "end")='long_end'
+  }
+  $formatRoot = [IO.Directory]::CreateDirectory((Join-Path $testRoot '__format__')).FullName
+  $original = [IO.Directory]::CreateDirectory((Join-Path $formatRoot "__Album${hello}__")).FullName
+  $formatted = Join-Path $formatRoot "Album_$hello"
+  $hashes = @{}
+  foreach ($name in $cases.Keys) {
+    $file = Join-Path $original $name
+    [IO.File]::WriteAllText($file, "test:$name")
+    $hashes[$name] = (Get-FileHash -LiteralPath $file).Hash
+  }
+  $manifest = Join-Path (Split-Path -Parent $PSScriptRoot) 'directory-manifest.ps1'
+  $baseline = Join-Path $testRoot 'format.manifest.json'
+  & $manifest -Path $formatRoot -Mode Create -ManifestPath $baseline
+  if ($LASTEXITCODE) { throw 'Manifest creation failed.' }
+  $options = @{ Path=$formatRoot; TargetType='All'; FormatName=$true; ExcludeExtension=$true; Recurse=$true; SkipCommonFiles=$true }
+  & $scriptPath @options -WhatIf
+  foreach ($name in $cases.Keys) {
+    if ((Get-FileHash -LiteralPath (Join-Path $original $name)).Hash -ne $hashes[$name]) { throw "Preview changed '$name'." }
+  }
+  & $scriptPath @options
+  foreach ($name in $cases.Keys) {
+    $file = Join-Path $formatted $cases[$name]
+    Assert-DirectoryHasName $formatted $cases[$name]
+    if ((Get-FileHash -LiteralPath $file).Hash -ne $hashes[$name] -or
+        (Get-Item -LiteralPath $file).Length -ne [Text.Encoding]::UTF8.GetByteCount("test:$name")) {
+      throw "Formatting changed '$name'."
+    }
+  }
+  & $manifest -Path $formatRoot -Mode Verify -ManifestPath $baseline -Strict
+  if ($LASTEXITCODE) { throw 'Strict manifest verification failed.' }
+  $again = (& $scriptPath @options *>&1) -join ' '
+  if ($again -notlike '*No item names need changes.*') { throw "Formatting was not idempotent: $again" }
+
+  $lengthRoot = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'length')).FullName
+  foreach ($name in '_first.txt','z.txt') { [IO.File]::WriteAllText((Join-Path $lengthRoot $name), $name) }
+  # The replacement alone fits; inserting separators exceeds the component limit.
+  $expanded = "a$([char]0x4E2D)" * 70
+  foreach ($preview in $true,$false) {
+    try {
+      & $scriptPath -Path $lengthRoot -FormatName -Replace "z=$expanded" -WhatIf:$preview
+      throw 'Accepted an overlong formatted filename.'
+    } catch [IO.PathTooLongException] {
+      Assert-DirectoryHasName $lengthRoot '_first.txt'
+      Assert-DirectoryHasName $lengthRoot 'z.txt'
+    }
+  }
+
+  $combined = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'combined')).FullName
+  Assert-ExclusionError { & $scriptPath -Path $combined } '*At least one replacement is required*'
+  Assert-ExclusionError { & $scriptPath -Path $combined -FormatName -Replace 'invalid' } '*Invalid replacement value*'
+  foreach ($name in "___${hello}123___.jpg",'__keep-  (NEW)[1]__.JPG','__keep_skip.jpg','__keep.txt','__other.JPG') {
+    [IO.File]::WriteAllText((Join-Path $combined $name), $name)
+  }
+  & $scriptPath -Path $combined -FileType Image -IncludeText keep -ExcludeText skip -ExcludeExtension -Replace '-=_' -Replace ' =_' -Replace '(=_' -Replace ')=' -Replace '[=_' -Replace ']=_' -Replace 'NEW=OLD' -Replace "OLD=$hello" -FormatName
+  foreach ($name in "keep_${hello}_1.JPG",'__keep_skip.jpg','__keep.txt','__other.JPG') { Assert-DirectoryHasName $combined $name }
+  & $scriptPath -Path $combined -FormatName -IncludeText $hello
+  Assert-DirectoryHasName $combined "${hello}_123.jpg"
+  & $scriptPath -Path $combined -FormatName -IncludeText other -Replace 'JPG=a__B'
+  Assert-DirectoryHasName $combined 'other.a__B'
+
+  $dirs = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'directories')).FullName
+  foreach ($dir in '__A.B__','__skip__','__parent__/node_modules') {
+    $null = [IO.Directory]::CreateDirectory((Join-Path $dirs $dir))
+  }
+  & $scriptPath -Path $dirs -TargetType Directory -Recurse -ExcludeNames '__skip__' -FormatName
+  foreach ($dir in 'A.B','__skip__','__parent__') { Assert-DirectoryHasName $dirs $dir }
+
+  foreach ($failure in @(
+    @{ Names=@('A_B.jpg','___A___B___.jpg'); Error='*Target already exists*' },
+    @{ Names=@('_A__B.jpg','A_B_.jpg'); Error='*Rename collision detected*' },
+    @{ Names=@('____.jpg'); Error='*empty formatted name*' },
+    @{ Names=@('___'); Directory=$true; Error='*empty formatted name*' },
+    @{ Names=@('_.._'); Directory=$true; Error='*Invalid replacement result*' }
+  )) {
+    $unsafe = [IO.Directory]::CreateDirectory((Join-Path $testRoot ([guid]::NewGuid().ToString()))).FullName
+    [IO.File]::WriteAllText((Join-Path $unsafe '__other.jpg'), 'other')
+    foreach ($name in $failure.Names) {
+      $entry = Join-Path $unsafe $name
+      if ($failure.Directory) { $null = [IO.Directory]::CreateDirectory($entry) }
+      else { [IO.File]::WriteAllText($entry, $name) }
+    }
+    foreach ($preview in $true,$false) {
+      Assert-ExclusionError { & $scriptPath -Path $unsafe -TargetType All -FormatName -WhatIf:$preview } $failure.Error
+      foreach ($name in $failure.Names + '__other.jpg') { Assert-DirectoryHasName $unsafe $name }
+    }
+  }
+
   Write-Host "All regression checks passed." -ForegroundColor Green
 } finally {
   if (Test-Path -LiteralPath $testRoot) {

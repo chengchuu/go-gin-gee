@@ -24,6 +24,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 
 **3. Normalize filenames**
 
+- [File and directory names: Format underscores and CJK boundaries](#file-and-directory-names-format-underscores-and-cjk-boundaries)
 - [Document extensions: Correct mismatches](#document-extensions-correct-mismatches)
 - [Image extensions: Correct mismatches](#image-extensions-correct-mismatches)
   - [IPTCDigest warnings: JPEG regression](#iptcdigest-warnings-jpeg-regression)
@@ -813,6 +814,49 @@ $LASTEXITCODE
 Summary: files=3424 missing=0 unexpected=0 changed=0 timestampOnly=0 skipped=0 excludedDirectories=2
 OK: regular file paths and contents match.
 ```
+
+## File and directory names: Format underscores and CJK boundaries
+
+On macOS 12.7.6 with PowerShell 7.4.18, the [name replacement](./README.md#replace-text-in-names) regression tested formatting on temporary files. Run it from the repository root in Zsh:
+
+```zsh
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File ./scripts/powershell/test/test-batch-replace-name-text.ps1
+```
+
+The test previewed and applied formatting with these options (replace the example path):
+
+```powershell
+$options = @{
+    Path = "<directory>"
+    TargetType = "All"
+    ExcludeExtension = $true
+    FormatName = $true
+    SkipCommonFiles = $true
+    Recurse = $true
+}
+./scripts/powershell/batch-replace-name-text.ps1 @options -WhatIf
+```
+
+After reviewing the preview, apply the same options:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 @options
+```
+
+The preview left the tree unchanged. Applying the plan renamed 16 files and one directory. Examples:
+
+```text
+__Album你好__ -> Album_你好
+A〇2.jpg -> A_〇_2.jpg
+上海20261222照片.jpg -> 上海_20261222_照片.jpg
+東京Tokyo.jpg -> 東京_Tokyo.jpg
+서울Seoul.jpg -> 서울_Seoul.jpg
+___A___B___.JPG -> A_B.JPG
+```
+
+All 20 file sizes and SHA-256 hashes matched. Strict verification against the original manifest reported zero missing and zero unexpected copies. A second formatting run found nothing to rename.
+
+In a separate fixture, sequential replacements changed `NEW` to `OLD`, then `OLD` to `你好`. Formatting ran last: `__keep-  (NEW)[1]__.JPG` became `keep_你好_1.JPG`. Empty names and collisions stopped both preview and apply without changing any files.
 
 ## Document extensions: Correct mismatches
 

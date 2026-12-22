@@ -27,6 +27,7 @@ param(
   [ValidateNotNullOrEmpty()][string[]]$FileType = "All",
 
   [switch]$ExcludeExtension,
+  [switch]$FormatName,
 
   [switch]$Recurse,
 
@@ -100,7 +101,7 @@ try {
       throw "Unknown argument: $argument"
     }
 
-    if ($rules.Count -eq 0) {
+    if (!$FormatName -and $rules.Count -eq 0) {
       throw "At least one replacement is required. Example: -Replace=""_=-"""
     }
 
@@ -114,6 +115,7 @@ try {
       [string]$Name,
 
       [Parameter(Mandatory = $true)]
+      [AllowEmptyCollection()]
       [object[]]$Rules
     )
 
@@ -125,12 +127,62 @@ try {
     return $newName
   }
 
+  function Test-CjkLetter([int]$Code) {
+    # Called only for letters: punctuation and symbols in these blocks stay neutral.
+    return ($Code -ge 0x3400 -and $Code -le 0x4DBF) -or
+      ($Code -ge 0x4E00 -and $Code -le 0x9FFF) -or
+      ($Code -ge 0xF900 -and $Code -le 0xFAFF) -or
+      ($Code -ge 0x20000 -and $Code -le 0x2FA1F) -or
+      ($Code -ge 0x30000 -and $Code -le 0x33FFF) -or
+      ($Code -in 0x3005,0x3006,0x303B,0x303C) -or
+      ($Code -ge 0x3040 -and $Code -le 0x312F) -or
+      ($Code -ge 0x31A0 -and $Code -le 0x31BF) -or
+      ($Code -ge 0x31F0 -and $Code -le 0x31FF) -or
+      ($Code -ge 0x1AFF0 -and $Code -le 0x1B16F) -or
+      ($Code -ge 0xFF66 -and $Code -le 0xFFDC) -or
+      ($Code -ge 0x1100 -and $Code -le 0x11FF) -or
+      ($Code -ge 0x3130 -and $Code -le 0x318F) -or
+      ($Code -ge 0xA960 -and $Code -le 0xA97F) -or
+      ($Code -ge 0xAC00 -and $Code -le 0xD7FF)
+  }
+
+  function Format-ItemName([string]$Text) {
+    $result = [Text.StringBuilder]::new()
+    $elements = [Globalization.StringInfo]::GetTextElementEnumerator($Text)
+    $previous = 0
+    $separator = $false
+    while ($elements.MoveNext()) {
+      $element = $elements.GetTextElement()
+      # Defer literal underscores until another element needs them.
+      if ($element.Equals('_')) {
+        $separator = $true
+        continue
+      }
+      $group = 0
+      # Ideographic zero is Han but has Unicode category LetterNumber.
+      if ($element[0] -eq [char]0x3007) {
+        $group = 1
+      } elseif ([char]::IsLetter($element, 0)) {
+        $group = if (Test-CjkLetter ([char]::ConvertToUtf32($element, 0))) { 1 } else { 2 }
+      } elseif ([char]::IsDigit($element, 0) -and !$element.Contains([char]0x20E3)) {
+        $group = 2
+      }
+      if ($result.Length -and ($separator -or ($previous -and $group -and $previous -ne $group))) {
+        $null = $result.Append('_')
+      }
+      $null = $result.Append($element)
+      $previous = $group
+      $separator = $false
+    }
+    return $result.ToString()
+  }
+
   Assert-LiteralRenamePath $Path
   if (!(Test-Path -LiteralPath $Path -PathType Container)) {
     throw "Path not found or not a directory: $Path"
   }
 
-  $replacementRules = Get-ReplacementRules -Arguments $RemainingArguments
+  $replacementRules = @(Get-ReplacementRules -Arguments $RemainingArguments)
 
   $root = (Resolve-Path -LiteralPath $Path).Path
   $rootDirectory = Get-Item -LiteralPath $root -Force
@@ -154,6 +206,14 @@ try {
       (Convert-NameWithReplacementRules -Name $item.BaseName -Rules $replacementRules) + $item.Extension
     } else {
       Convert-NameWithReplacementRules -Name $item.Name -Rules $replacementRules
+    }
+    if ($FormatName) {
+      $extension = if ($isDirectory) { '' } else { [IO.Path]::GetExtension($newName) }
+      $stem = Format-ItemName $newName.Substring(0, $newName.Length - $extension.Length)
+      if (!$stem) {
+        throw "Invalid replacement result for '$($item.FullName)': empty formatted name. No items were renamed."
+      }
+      $newName = $stem + $extension
     }
     if ([string]::Equals($newName, $item.Name, [System.StringComparison]::Ordinal)) {
       continue
@@ -196,6 +256,9 @@ try {
   }
 
   foreach ($item in $renamePlan) {
+    # Formatting can expand a valid name beyond the filesystem limit.
+    # Get-Item with SilentlyContinue would treat that error as an absent target.
+    if ($FormatName -and !(Test-RenameDestinationExists $item.TargetPath)) { continue }
     $existingTarget = Get-Item -LiteralPath $item.TargetPath -Force -ErrorAction SilentlyContinue
     if ($null -ne $existingTarget -and !(Test-SameFilesystemPath -Left $existingTarget.FullName -Right $item.Item.FullName)) {
       Write-Error ("Target already exists, skipping all renames: {0}" -f $item.TargetPath)
@@ -210,7 +273,7 @@ try {
     return
   }
 
-  Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_replace_' -FinalizeEach:$hasDirectories
+  Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_replace_' -FinalizeEach:$hasDirectories -NoOverwrite:$FormatName
 
   Write-Host ("Task Complete! Renamed {0} {1}(s)." -f $approved.Count, $targetLabel) -ForegroundColor Green
 } finally {

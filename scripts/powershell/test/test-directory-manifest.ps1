@@ -72,7 +72,7 @@ try {
   }
   $paths = $doc.files.path -join '|'
   if (![string]::Equals($paths, "./.hidden|./Count|./Keys|./Values|./album/$accentedName", [StringComparison]::Ordinal) -or
-      $doc.version -ne 4 -or $doc.excludeFileNames -isnot [array] -or $doc.excludeFileNames.Count -ne 14 -or
+      $doc.version -ne 4 -or $doc.excludeFileNames -isnot [array] -or $doc.excludeFileNames.Count -ne 15 -or
       $doc.files[-1].fullPath -cne $asset -or
       $doc.files[-1].sizeBytes -ne 3 -or $doc.files[-1].sha256 -ine 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') {
     throw "Unexpected inventory: $original"
@@ -157,7 +157,7 @@ try {
       throw "Unexpected scoped creation: $log"
     }
     $saved = ConvertFrom-Json ([IO.File]::ReadAllText($scoped))
-    if ($saved.excludeFileNames.Count -ne 14 -or $saved.excludeFileNames -notcontains 'icon.ico' -or $saved.totalSizeBytes -ne 3 -or
+    if ($saved.excludeFileNames.Count -ne 15 -or $saved.excludeFileNames -notcontains 'icon.ico' -or $saved.totalSizeBytes -ne 3 -or
         $saved.files[0].path -cne './Thumbs.db/desktop.ini.example') { throw 'Unexpected scoped inventory' }
     $null = & $tool -Mode Verify -Path $root -ManifestPath $scoped -SkipCommonFiles -Strict
     if ($LASTEXITCODE -ne 0) { throw 'Explicit matching scope rejected' }
@@ -185,6 +185,31 @@ try {
       $saved.excludeFileNames = $badFileScope
       [IO.File]::WriteAllText($scoped, (ConvertTo-Json $saved -Depth 4))
       $null = Invoke-Check Verify 2 $scoped
+    }
+  }
+  & {
+    $root = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName 'Docs')).FullName
+    $readme = Join-Path $root 'ReadMe.MD'
+    $current = Join-Path $fixture.FullName 'docs-current.json'
+    $previous = Join-Path $fixture.FullName 'docs-previous.json'
+    [IO.File]::WriteAllText($readme, 'original')
+    $null = Invoke-Check Create 0 $current
+    $preset = ConvertFrom-Json ([IO.File]::ReadAllText($current))
+    if ($preset.excludeFileNames -cnotcontains 'README.md' -or $preset.files.Count -ne 0) {
+      throw 'Default manifest did not exclude README.md.'
+    }
+    $null = & $tool -Mode Create -Path $root -ManifestPath $previous -SkipCommonFiles:$false
+    if ($LASTEXITCODE -ne 0) { throw 'README opt-out creation failed.' }
+    $prior = ConvertFrom-Json ([IO.File]::ReadAllText($previous))
+    if ($prior.files.Count -ne 1 -or $prior.files[0].path -cne './ReadMe.MD') { throw 'README opt-out failed.' }
+    # Simulate a baseline created when the preset still covered 14 names.
+    $prior.excludeFileNames = @($preset.excludeFileNames -ne 'README.md')
+    [IO.File]::WriteAllText($previous, (ConvertTo-Json $prior -Depth 4))
+    $null = Invoke-Check Verify 0 $previous -Strict
+    [IO.File]::WriteAllText($readme, 'edited')
+    $null = Invoke-Check Verify 0 $current -Strict
+    if ((Invoke-Check Verify 1 $previous -Strict) -notmatch 'missing=1 unexpected=1') {
+      throw 'Verification dropped README.md from the previous baseline.'
     }
   }
   # Change a file after it has been read but before the post-hash check.

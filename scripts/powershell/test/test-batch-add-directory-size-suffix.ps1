@@ -36,6 +36,7 @@ try {
   Add-File 'sample/Photos/beach.jpg' 100000
   Add-File 'sample/Photos/sunset.jpg' 44000
   Add-File 'sample/Photos/Icon.ico' 6000
+  Add-File 'sample/Photos/readme.md' 2000
   Add-File 'sample/Video_2M_1F/clip.mp4' 2000000
   Add-File 'sample/Music/track.mp3' 800000
   Add-File 'sample/notes.txt' 5000
@@ -47,11 +48,11 @@ try {
   & $subject -Path $root
   Assert-Names $root ($final + $fixed)
   Assert-Names (Join-Path $root 'Music') @('Albums','track.mp3')
-  Assert-Names (Join-Path $root 'Photos_144K_2F') @('beach.jpg','sunset.jpg','Icon.ico')
+  Assert-Names (Join-Path $root 'Photos_144K_2F') @('beach.jpg','sunset.jpg','Icon.ico','readme.md')
   $log = & $subject -Path $root -WhatIf 6>&1
   if ("$log" -notmatch 'Would rename 0 directory.*4 unchanged, 3 skipped') { throw "Unexpected repeat: $log" }
   & $subject -Path $root -IncludeText 'photo' -SkipCommonFiles:$false
-  Assert-Names $root (@('Empty_0B_0F','Notes_2K_2F','Photos_150K_3F') + $fixed)
+  Assert-Names $root (@('Empty_0B_0F','Notes_2K_2F','Photos_152K_4F') + $fixed)
   Assert-ExclusionError { & $subject -Path $root -Recurse } '*Recurse*'
   Assert-ExclusionError { & $subject -Path (Join-Path $root 'node_modules') } '*Excluded directory*'
 

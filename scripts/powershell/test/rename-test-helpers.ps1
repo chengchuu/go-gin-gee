@@ -160,8 +160,14 @@ function Test-CommonFileExclusions {
 
   . (Join-Path (Split-Path -Parent $PSScriptRoot) 'lib/common-file-names.ps1')
   [string[]]$expected = '.git', '.gitignore', '.gitattributes', '.gitmodules', '.mailmap', '.git-blame-ignore-revs',
-    '.gitkeep', '.editorconfig', '.dockerignore', '.npmignore', '.DS_Store', 'Thumbs.db', 'desktop.ini', 'icon.ico'
+    '.gitkeep', '.editorconfig', '.dockerignore', '.npmignore', 'README.md', '.DS_Store', 'Thumbs.db', 'desktop.ini', 'icon.ico'
   if (!$commonFileNames.SetEquals($expected)) { throw 'Unexpected common-file preset.' }
+  foreach ($name in 'README.md','readme.md','ReadMe.MD') {
+    if (!$commonFileNames.Contains($name)) { throw "Expected common filename: $name" }
+  }
+  foreach ($name in 'README.txt','README_CN.md','README_20261222.md') {
+    if ($commonFileNames.Contains($name)) { throw "Unexpected common filename: $name" }
+  }
 
   $fixture = Join-Path $Root 'common-files'
   $nested = [IO.Directory]::CreateDirectory((Join-Path $fixture 'child')).FullName
@@ -170,13 +176,14 @@ function Test-CommonFileExclusions {
   $second = 'desktop.ini'
   $similar = 'desktop.ini.example'
   [IO.File]::WriteAllText((Join-Path $nested 'Icon.ico'), 'folder')
+  [IO.File]::WriteAllText((Join-Path $nested 'ReadMe.MD'), 'documentation')
   [IO.File]::WriteAllText((Join-Path $nested 'other.ico'), 'other')
   [IO.File]::WriteAllText((Join-Path $fixture $first), 'first')
   [IO.File]::WriteAllText((Join-Path $nested $second), 'second')
   [IO.File]::WriteAllText((Join-Path $fixture $similar), 'similar')
   $options = @{}
   $arguments = @()
-  if ($Replace) { $arguments = @('-Replace', '.db=.old', '-Replace', '.ini=.old', '-Replace', '.ico=.old') }
+  if ($Replace) { $arguments = @('-Replace', '.db=.old', '-Replace', '.ini=.old', '-Replace', '.ico=.old', '-Replace', '.MD=.old') }
   else { $options = @{ Mode = 'Upper'; IncludeExtension = $true } }
   $firstFinal, $secondFinal, $similarFinal = if ($Replace) {
     'tHuMbS.old', 'desktop.old', 'desktop.old.example'
@@ -191,6 +198,7 @@ function Test-CommonFileExclusions {
   Assert-DirectoryHasName $nested $second
   Assert-DirectoryHasName $fixture $similarFinal
   Assert-DirectoryHasName $nested 'Icon.ico'
+  Assert-DirectoryHasName $nested 'ReadMe.MD'
   Assert-DirectoryHasName $nested $(if ($Replace) { 'other.old' } else { 'OTHER.ICO' })
 
   if ($Replace) {
@@ -205,6 +213,7 @@ function Test-CommonFileExclusions {
   Assert-DirectoryHasName $fixture $firstFinal
   Assert-DirectoryHasName $nested $secondFinal
   Assert-DirectoryHasName $nested $(if ($Replace) { 'Icon.old' } else { 'ICON.ICO' })
+  Assert-DirectoryHasName $nested $(if ($Replace) { 'ReadMe.old' } else { 'README.MD' })
 
   $directoryMode = [IO.Directory]::CreateDirectory((Join-Path $Root 'common-directory-mode')).FullName
   $null = [IO.Directory]::CreateDirectory((Join-Path $directoryMode $first))

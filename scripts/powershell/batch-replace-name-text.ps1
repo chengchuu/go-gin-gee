@@ -28,6 +28,8 @@ param(
 
   [switch]$ExcludeExtension,
   [switch]$FormatName,
+  [ValidateSet('Stop', 'SuffixBySize')]
+  [string]$OnCollision = 'Stop',
 
   [switch]$Recurse,
 
@@ -48,6 +50,11 @@ $originalOutputEncoding = [Console]::OutputEncoding
 try {
   . (Join-Path $PSScriptRoot 'lib/directory-exclusions.ps1')
   . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
+  $suffixBySize = $OnCollision -eq 'SuffixBySize'
+  if ($suffixBySize) {
+    . (Join-Path $PSScriptRoot 'lib/file-date-collisions.ps1')
+    $unchanged = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  }
   . (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
   . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
@@ -177,6 +184,37 @@ try {
     return $result.ToString()
   }
 
+  function Set-ReplacementCollisionSuffixes($Entries, $Unchanged) {
+    $ErrorActionPreference = 'Stop'
+    $stableParents = Group-DateParents $Unchanged.Values
+    foreach ($parent in (Group-DateParents $Entries).GetEnumerator()) {
+      $directory = New-DateDirectoryIndex $parent.Key -CaseInsensitive
+      $groups = Group-DateTargets $parent.Value $directory
+      $families = Get-OrderedDateRepresentatives $stableParents[$parent.Key] $directory
+      $reserved = [Collections.Generic.HashSet[string]]::new($groups.Keys, $directory.Comparer)
+      $keys = [string[]]@($groups.Keys)
+      [Array]::Sort($keys, [StringComparer]::Ordinal)
+      foreach ($key in $keys) {
+        $group = $groups[$key]
+        $first = $group[0]
+        $occupant = Find-DateTarget $directory $first.NewName
+        if ($group.Count -eq 1) {
+          if ($occupant -and $occupant.FullName.Equals($first.Item.FullName)) { continue }
+          if (!$occupant -and (!$families[$key] -or $first.Item.PSIsContainer)) { continue }
+        }
+        foreach ($entry in $group) {
+          if (!(Test-RegularDateFile $entry.Item)) {
+            throw "Only regular file collisions can be resolved: '$($entry.TargetPath)'. No items were renamed."
+          }
+        }
+        if ($occupant -and (!$Unchanged.ContainsKey($occupant.FullName) -or $Unchanged[$occupant.FullName].Suffix)) {
+          throw "Collision with an ineligible occupant: '$($occupant.FullName)'. No items were renamed."
+        }
+        Set-FileGroupSuffixes $group $families[$key] ($null -ne $occupant) $directory $reserved
+      }
+    }
+  }
+
   Assert-LiteralRenamePath $Path
   if (!(Test-Path -LiteralPath $Path -PathType Container)) {
     throw "Path not found or not a directory: $Path"
@@ -202,20 +240,39 @@ try {
       if ($presetExtensions.Count -and !$presetExtensions.Contains($item.Extension.TrimStart('.'))) { continue }
     }
     if (!(Test-FilenameTextFilter $filenameFilter $item.Name -Directory:$isDirectory)) { continue }
-    $newName = if (!$isDirectory -and $ExcludeExtension) {
-      (Convert-NameWithReplacementRules -Name $item.BaseName -Rules $replacementRules) + $item.Extension
-    } else {
-      Convert-NameWithReplacementRules -Name $item.Name -Rules $replacementRules
+    $suffix = ''
+    $inputName = $item.Name
+    $inputStem = $item.BaseName
+    if ($suffixBySize -and !$isDirectory) {
+      # Keep terminal generated numbers outside literal rules and formatting.
+      $number = '(?:0[1-9]|[1-9][0-9]+)'
+      $suffix = [regex]::Match($inputStem, "(?<=.)(?:(?:_ALT_$number)?_DUP_$number|_ALT_$number)\z").Value
+      if ($suffix) {
+        $inputStem = $inputStem.Substring(0, $inputStem.Length - $suffix.Length)
+        $inputName = $inputStem + $item.Extension
+      }
     }
-    if ($FormatName) {
+    $newName = if (!$isDirectory -and $ExcludeExtension) {
+      (Convert-NameWithReplacementRules -Name $inputStem -Rules $replacementRules) + $item.Extension
+    } else {
+      Convert-NameWithReplacementRules -Name $inputName -Rules $replacementRules
+    }
+    if ($FormatName -or $suffix) {
       $extension = if ($isDirectory) { '' } else { [IO.Path]::GetExtension($newName) }
-      $stem = Format-ItemName $newName.Substring(0, $newName.Length - $extension.Length)
+      $stem = $newName.Substring(0, $newName.Length - $extension.Length)
+      if ($FormatName) { $stem = Format-ItemName $stem }
       if (!$stem) {
         throw "Invalid replacement result for '$($item.FullName)': empty formatted name. No items were renamed."
       }
-      $newName = $stem + $extension
+      $newName = $stem + $suffix + $extension
     }
     if ([string]::Equals($newName, $item.Name, [System.StringComparison]::Ordinal)) {
+      if ($suffixBySize -and (Test-RegularDateFile $item)) {
+        $unchanged.Add($item.FullName, [pscustomobject]@{
+          Item=$item; ParentPath=$item.DirectoryName; NewName=$item.Name
+          CleanName=$inputName; Suffix=$suffix; Hash=$null
+        })
+      }
       continue
     }
     if ($newName -cin "", ".", ".." -or $newName.Contains('\') -or
@@ -233,6 +290,8 @@ try {
       ParentPath = $parentPath
       TempPath   = $null
       NewName    = $newName
+      Extension  = [IO.Path]::GetExtension($newName)
+      Hash       = $null
       TargetPath = $targetPath
     }
   }
@@ -242,6 +301,7 @@ try {
     return
   }
 
+  if ($suffixBySize) { Set-ReplacementCollisionSuffixes $renamePlan $unchanged }
   $collisions = @(Get-RenameCollisionGroups $renamePlan)
 
   if ($collisions.Count -gt 0) {
@@ -258,7 +318,7 @@ try {
   foreach ($item in $renamePlan) {
     # Formatting can expand a valid name beyond the filesystem limit.
     # Get-Item with SilentlyContinue would treat that error as an absent target.
-    if ($FormatName -and !(Test-RenameDestinationExists $item.TargetPath)) { continue }
+    if (($FormatName -or $suffixBySize) -and !(Test-RenameDestinationExists $item.TargetPath)) { continue }
     $existingTarget = Get-Item -LiteralPath $item.TargetPath -Force -ErrorAction SilentlyContinue
     if ($null -ne $existingTarget -and !(Test-SameFilesystemPath -Left $existingTarget.FullName -Right $item.Item.FullName)) {
       Write-Error ("Target already exists, skipping all renames: {0}" -f $item.TargetPath)
@@ -273,7 +333,7 @@ try {
     return
   }
 
-  Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_replace_' -FinalizeEach:$hasDirectories -NoOverwrite:$FormatName
+  Invoke-ApprovedRenamePlan -Entries $approved -TemporaryPrefix '__tmp_replace_' -FinalizeEach:$hasDirectories -NoOverwrite:($FormatName -or $suffixBySize)
 
   Write-Host ("Task Complete! Renamed {0} {1}(s)." -f $approved.Count, $targetLabel) -ForegroundColor Green
 } finally {

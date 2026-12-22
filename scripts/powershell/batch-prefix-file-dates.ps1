@@ -82,6 +82,7 @@ try {
       $entry = [pscustomobject]@{
         Item = $item; ParentPath = $item.DirectoryName; NewName = $name.Name; CleanName = $name.CleanName
         Suffix = $name.Suffix; Source = $name.Source; Hash = $null; TempPath = $null
+        Extension = $item.Extension
         Label = $name.Label; LabelKept = $name.LabelKept
         TargetPath = [IO.Path]::Combine($item.DirectoryName, $name.Name)
       }

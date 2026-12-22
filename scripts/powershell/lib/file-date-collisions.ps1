@@ -14,12 +14,13 @@ function Get-DateContentHash($Entry) {
       throw "File changed during collision preflight: '$($Entry.Item.FullName)'."
     }
     $stream = [IO.File]::OpenRead($item.FullName)
-    try { $hash = (Get-FileHash -Algorithm SHA256 -InputStream $stream).Hash }
+    try { $hash = (Get-FileHash -Algorithm SHA256 -InputStream $stream -ErrorAction Stop).Hash }
     finally { $stream.Dispose() }
     $item.Refresh()
     if (!$item.Exists -or $item.Length -ne $size -or $item.LastWriteTimeUtc -ne $modified) {
       throw "File changed during collision preflight: '$($item.FullName)'."
     }
+    if (!$hash) { throw "Could not hash '$($item.FullName)' during collision preflight." }
     $Entry.Hash = $hash
   }
   return $Entry.Hash
@@ -109,16 +110,45 @@ function Get-DateContentGroups($Group) {
   }
 }
 
-function Set-DateSuffixTarget($Entry, [string]$Stem, [string]$Label, $Directory, $Reserved) {
+function Set-FileSuffixTarget($Entry, [string]$Stem, [string]$Label, $Directory, $Reserved) {
   for ($number = 1; ; $number++) {
     $suffix = $number.ToString('D2', [Globalization.CultureInfo]::InvariantCulture)
-    $name = "${Stem}_${Label}_${suffix}$($Entry.Item.Extension)"
+    $name = "${Stem}_${Label}_${suffix}$($Entry.Extension)"
     $key = Get-DateTargetKey $Directory $name
     if (!$Reserved.Contains($key) -and !(Find-DateTarget $Directory $name)) {
       $null = $Reserved.Add($key)
       $Entry.NewName = $name
       $Entry.TargetPath = [IO.Path]::Combine($Entry.ParentPath, $name)
       return
+    }
+  }
+}
+
+# The caller checks occupant eligibility and reserves all planned names,
+# including directory targets. Use the extension that the operation will produce.
+function Set-FileGroupSuffixes($Group, $Representatives, [bool]$HasClean, $Directory, $Reserved) {
+  # Keep a single content group as one result, not a list of separate files.
+  foreach ($content in @(Get-DateContentGroups $group)) {
+    $first = $content[0]
+    $representative = $null
+    foreach ($candidate in $representatives) {
+      if ($candidate.Item.Length -eq $first.Item.Length -and (Get-DateContentHash $candidate) -ceq (Get-DateContentHash $first)) {
+        $representative = $candidate
+        break
+      }
+    }
+    $duplicatesStart = 0
+    if (!$representative) {
+      if ($hasClean) {
+        $cleanStem = [IO.Path]::GetFileNameWithoutExtension($first.NewName)
+        Set-FileSuffixTarget $first $cleanStem 'ALT' $directory $reserved
+      } else { $hasClean = $true }
+      $representative = $first
+      $duplicatesStart = 1
+    }
+    $stem = [IO.Path]::GetFileNameWithoutExtension($representative.NewName)
+    for ($i = $duplicatesStart; $i -lt $content.Count; $i++) {
+      Set-FileSuffixTarget $content[$i] $stem 'DUP' $directory $reserved
     }
   }
 }
@@ -144,31 +174,7 @@ function Set-DateCollisionSuffixes($Entries, $Directories, $Unchanged) {
       }
       $representatives = $families[$key]
       if ($group.Count -eq 1 -and !$occupant -and !$representatives) { continue }
-      $hasClean = $null -ne $occupant
-      # Keep a single content group as one result, not a list of separate files.
-      foreach ($content in @(Get-DateContentGroups $group)) {
-        $first = $content[0]
-        $representative = $null
-        foreach ($candidate in $representatives) {
-          if ($candidate.Item.Length -eq $first.Item.Length -and (Get-DateContentHash $candidate) -ceq (Get-DateContentHash $first)) {
-            $representative = $candidate
-            break
-          }
-        }
-        $duplicatesStart = 0
-        if (!$representative) {
-          if ($hasClean) {
-            $cleanStem = [IO.Path]::GetFileNameWithoutExtension($first.NewName)
-            Set-DateSuffixTarget $first $cleanStem 'ALT' $directory $reserved
-          } else { $hasClean = $true }
-          $representative = $first
-          $duplicatesStart = 1
-        }
-        $stem = [IO.Path]::GetFileNameWithoutExtension($representative.NewName)
-        for ($i = $duplicatesStart; $i -lt $content.Count; $i++) {
-          Set-DateSuffixTarget $content[$i] $stem 'DUP' $directory $reserved
-        }
-      }
+      Set-FileGroupSuffixes $group $representatives ($null -ne $occupant) $directory $reserved
     }
   }
   if ($blocked) { throw 'Date prefix collision with an ineligible occupant. No files were renamed.' }

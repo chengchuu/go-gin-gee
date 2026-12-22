@@ -25,6 +25,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 **3. Normalize filenames**
 
 - [File and directory names: Format underscores and CJK boundaries](#file-and-directory-names-format-underscores-and-cjk-boundaries)
+- [File collisions: Keep alternatives and duplicates](#file-collisions-keep-alternatives-and-duplicates)
 - [Document extensions: Correct mismatches](#document-extensions-correct-mismatches)
 - [Image extensions: Correct mismatches](#image-extensions-correct-mismatches)
   - [IPTCDigest warnings: JPEG regression](#iptcdigest-warnings-jpeg-regression)
@@ -857,6 +858,60 @@ ___A___B___.JPG -> A_B.JPG
 All 20 file sizes and SHA-256 hashes matched. Strict verification against the original manifest reported zero missing and zero unexpected copies. A second formatting run found nothing to rename.
 
 In a separate fixture, sequential replacements changed `NEW` to `OLD`, then `OLD` to `你好`. Formatting ran last: `__keep-  (NEW)[1]__.JPG` became `keep_你好_1.JPG`. Empty names and collisions stopped both preview and apply without changing any files.
+
+## File collisions: Keep alternatives and duplicates
+
+On macOS 12.7.6 with PowerShell 7.4.18, this regression used temporary files to test [name replacement and formatting](./README.md#replace-text-in-names). Run it in Zsh from the repository root:
+
+```zsh
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File ./scripts/powershell/test/test-replacement-collisions.ps1
+```
+
+The default preview stopped on collisions. With `SuffixBySize`, preview left all 13 files intact and apply renamed eight. The existing 153,689-byte document kept its name. The incoming 145,752-byte document had different contents. Two identical JPEG copies kept separate names:
+
+```text
+_钱程_健康承诺书.docx -> 钱程_健康承诺书_ALT_01.docx
+A__B.jpg -> A_B_DUP_01.jpg
+A___B.jpg -> A_B_DUP_02.jpg
+```
+
+Strict verification against the original manifest returned exit code 0. All sizes matched, and a second formatting run found no changes.
+
+```text
+Summary: files=13 missing=0 unexpected=0 skipped=0 excludedDirectories=0 excludedFiles=0
+OK: all baseline file content copies are present.
+```
+
+To preview a similar batch, replace the example paths. Use a manifest created before renaming and stored outside the directory. The fixture excluded names containing `Skip` from renaming.
+
+```powershell
+$path = "<directory>"
+$baseline = "<original-manifest-path>"
+$options = @{
+    Path = $path
+    ExcludeExtension = $true
+    ExcludeText = 'Skip'
+    FormatName = $true
+    OnCollision = 'SuffixBySize'
+}
+./scripts/powershell/batch-replace-name-text.ps1 @options -WhatIf
+```
+
+After reviewing the final destinations, apply the same plan and verify the original baseline:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 @options
+./scripts/powershell/directory-manifest.ps1 -Mode Verify -Path $path -ManifestPath $baseline -Strict
+$LASTEXITCODE
+```
+
+A separate mixed-mode fixture replaced spaces and hyphens before formatting. The larger `B C.jpg` became `B_C.jpg`, the smaller `B-C.jpg` became `B_C_ALT_01.jpg`, and the parent directory changed from `__dir-one` to `dir_one`. Preview this variant with:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path "<directory>" -TargetType All -Recurse -FileType Image -ExcludeNames Protected `
+    -Replace " =_" -Replace "-=_" -FormatName -OnCollision SuffixBySize -WhatIf
+```
 
 ## Document extensions: Correct mismatches
 

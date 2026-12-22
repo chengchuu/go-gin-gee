@@ -155,6 +155,7 @@ Use `-Replace` for literal substitutions, `-FormatName` for formatting alone, or
 | `-Path` | Directory | Required | Root to scan. |
 | `-Replace` | `"from=to"` | Required unless formatting | Repeat to apply literal, case-sensitive rules in order. An empty replacement removes the source text. |
 | `-FormatName` | Switch | Off | Format the resulting file stem or entire directory name after all replacements. |
+| `-OnCollision` | `Stop`, `SuffixBySize` | `Stop` | Block collisions or assign content-aware suffixes to eligible regular files. |
 | `-TargetType` | `File`, `Directory`, `All` | `File` | Select files, directories, or both. |
 | `-FileType` | `All` or any combination of `Image`, `Video`, `Audio`, `Document` | `All` | Filter by [original extension](#filter-files-by-media-type) in file mode. |
 | `-ExcludeExtension` | Switch | Off | Preserve the last extension including its period and case. Ignored in directory mode. |
@@ -185,7 +186,17 @@ Preview formatting alone or combine it with literal rules:
     -FormatName -SkipCommonFiles -Recurse -WhatIf
 ```
 
-Empty formatted stems or directory names, invalid names, and destination collisions stop the batch before any rename. For example, `A__B.jpg` conflicts with an existing `A_B.jpg`. Review the preview before removing `-WhatIf`. See the [verified formatting run](./PLAYGROUND.read.md#file-and-directory-names-format-underscores-and-cjk-boundaries).
+Empty formatted stems or directory names and invalid names stop the batch before any rename. By default, collisions also stop the batch. For example, formatting `A__B.jpg` conflicts with an existing `A_B.jpg`. See the [verified formatting run](./PLAYGROUND.read.md#file-and-directory-names-format-underscores-and-cjk-boundaries).
+
+Use `-OnCollision SuffixBySize` with replacements, formatting, or both to keep every copy. The script resolves regular file collisions per directory before preview or confirmation. The [date-prefix collision policy](../guides/POWERSHELL_FILE_DATE_PREFIX.md#collision-handling) supplies the ordering and numbering rules:
+
+1. Keep the existing destination. Compare incoming files with unchanged, in-scope representatives of the same size using SHA-256. Prefer the unsuffixed file, then the lowest matching `_ALT_nn`.
+2. Process unmatched content groups by descending byte size, breaking ties by ordinal original filename. If the destination is free, the first group takes it. Other distinct contents get `_ALT_01`, `_ALT_02`, and so on.
+3. Give identical copies `_DUP_01`, `_DUP_02`, and so on per representative, for example `Report_ALT_02_DUP_01.JPG`. Numbers start at 01, grow past 99, and skip occupied and planned names case-insensitively. Suffixes precede the final extension, including any extension changed by a replacement.
+
+In this mode, terminal uppercase suffixes in the generated forms are reserved, even if you typed them yourself. Rules can change the base name but leave these suffixes intact. Declining a rename with `-Confirm` does not renumber the others.
+
+Directory and cross-type collisions, links or excluded files occupying the destination, moving destinations, and failed content reads block the batch. Directories never merge. Review the [preview, apply, and strict verification example](./PLAYGROUND.read.md#file-collisions-keep-alternatives-and-duplicates).
 
 Preview extension-preserving normalization: `./scripts/powershell/batch-replace-name-text.ps1 -Path "<directory>" -FileType Video -Recurse -ExcludeExtension -Replace "-=_" -Replace ".=" -Replace " =_" -WhatIf`. For example, `EXAMPLE-VIDEO.TEST 1080P.MOV` would become `EXAMPLE_VIDEOTEST_1080P.MOV`.
 

@@ -64,7 +64,7 @@ Windows PowerShell 5.1 or PowerShell 7. Run **one block at a time** in the same
 session. Review each preview before applying it, then preview the next step
 against the updated names. Stop on errors or unresolved collisions.
 
-**0. Create a baseline**
+**1. Create a baseline**
 
 Set both paths once. Choose an existing manifest directory outside the tree
 and keep the same baseline through verification. Check that ExifTool is on
@@ -84,7 +84,16 @@ $LASTEXITCODE
 Continue only if creation returns `0`. Keep the default directory exclusions
 and common filename exclusions throughout. The root directory stays in place.
 
-**1. Remove empty directories**
+**2. Verify the original baseline**
+
+```powershell
+./scripts/powershell/directory-manifest.ps1 -Mode Verify -Path $path -ManifestPath $manifestPath -Strict
+$LASTEXITCODE
+```
+
+Continue only if strict verification returns `0`. Use this same manifest in step 10.
+
+**3. Remove empty directories**
 
 Include parents that become empty after their children are removed. Deletion
 is permanent. Files such as `.gitkeep` and `.DS_Store` keep a directory nonempty.
@@ -103,7 +112,7 @@ Apply:
     -Path $path -Recurse -IncludeEmptySubtrees -Delete
 ```
 
-**2. Correct file extensions**
+**4. Correct file extensions**
 
 Use [extension correction](./README.md#correct-file-extensions) before any
 filename normalization or metadata-based date prefixing. `All` finds mislabeled
@@ -125,7 +134,7 @@ Apply:
     -Path $path -Recurse -FileType All -OnCollision Stop
 ```
 
-**3. Uppercase file and directory names**
+**5. Uppercase file and directory names**
 
 Convert English letters in file stems and directory names. Leave file extensions unchanged.
 
@@ -143,50 +152,68 @@ Apply:
     -Path $path -Recurse -TargetType All -Mode Upper
 ```
 
-**4. Replace separators and collapse underscores**
+**6. Replace separators and format names**
 
-Replace hyphens, spaces and parentheses with underscores, then collapse pairs once.
+After uppercasing, replace hyphens, spaces and opening parentheses with underscores,
+remove closing parentheses, then replace both square brackets, semicolons and commas
+with underscores. `-FormatName` then separates adjacent CJK and non-CJK letters or
+decimal digits, collapses underscore runs and trims outer underscores. For example,
+`REPORT (A)[B];上海,2026.JPG` becomes `REPORT_A_B_上海_2026.JPG`.
+
+These renames preserve extensions, other Unicode characters, file contents and
+embedded metadata. `SuffixBySize` keeps distinct alternatives (`_ALT_nn`) and
+identical copies (`_DUP_nn`) without overwriting, merging or deleting files.
+Directory, cross-type and unresolved file collisions still block the batch.
 
 Preview:
 
 ```powershell
 ./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path -Recurse -TargetType All -ExcludeExtension `
-    -Replace "-=_" -Replace " =_" -Replace "(=_" -Replace ")=_" -Replace "__=_" -WhatIf
+    -Path $path `
+    -TargetType All `
+    -FileType All `
+    -ExcludeExtension `
+    -Replace "-=_" `
+    -Replace " =_" `
+    -Replace "(=_" `
+    -Replace ")=" `
+    -Replace "[=_" `
+    -Replace "]=_" `
+    -Replace ";=_" `
+    -Replace ",=_" `
+    -FormatName `
+    -OnCollision SuffixBySize `
+    -SkipCommonFiles `
+    -Recurse `
+    -WhatIf
 ```
 
 Apply:
 
 ```powershell
 ./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path -Recurse -TargetType All -ExcludeExtension `
-    -Replace "-=_" -Replace " =_" -Replace "(=_" -Replace ")=_" -Replace "__=_"
+    -Path $path `
+    -TargetType All `
+    -FileType All `
+    -ExcludeExtension `
+    -Replace "-=_" `
+    -Replace " =_" `
+    -Replace "(=_" `
+    -Replace ")=" `
+    -Replace "[=_" `
+    -Replace "]=_" `
+    -Replace ";=_" `
+    -Replace ",=_" `
+    -FormatName `
+    -OnCollision SuffixBySize `
+    -SkipCommonFiles `
+    -Recurse
 ```
 
-Each pass replaces non-overlapping pairs, so `A____B` becomes `A__B` before
-it becomes `A_B`. Repeat **only the following preview and apply pair** until
-the preview shows no changes. Skip the apply block when there is nothing to do.
+**7. Normalize dates and Unix milliseconds**
 
-Preview:
-
-```powershell
-./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path -Recurse -TargetType All -ExcludeExtension `
-    -Replace "__=_" -WhatIf
-```
-
-Apply:
-
-```powershell
-./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path $path -Recurse -TargetType All -ExcludeExtension `
-    -Replace "__=_"
-```
-
-**5. Normalize dates and Unix milliseconds**
-
-Normalize files and directories together, children before parents. Steps 5 through 7
-share the same minimum date: **2005-01-01, inclusive**. Steps 5 and 7 warn about earlier
+Normalize files and directories together, children before parents. Steps 7 and 8
+share the same minimum date: **2005-01-01, inclusive**. Both steps warn about earlier
 dates and impossible calendar dates such as `20250230`, leave those tokens
 unchanged, and continue checking other dates in the same name.
 
@@ -213,31 +240,11 @@ Apply:
     -Path $path -Recurse -TargetType All -ConvertUnixMilliseconds
 ```
 
-**6. Prefix directory names with dates**
-
-Use only the directory's own name. For example, `TRAVEL_202305` becomes
-`202305_TRAVEL`, while `202305_TRIP_20230520` stays unchanged to preserve
-the monthly archive structure. Check IDs that resemble dates and review
-[month boundaries and warnings](./README.md#prefix-directories-with-their-dates).
-A nested preview shows the child's rename under its original parent.
-
-Preview:
-
-```powershell
-./scripts/powershell/batch-prefix-directory-dates.ps1 -Path $path -Recurse -WhatIf
-```
-
-Apply:
-
-```powershell
-./scripts/powershell/batch-prefix-directory-dates.ps1 -Path $path -Recurse
-```
-
-**7. Prefix filenames with dates**
+**8. Prefix filenames with dates**
 
 Check the selected sources: `MET` indicates metadata and `NAM` a filename date.
 Invalid dates cannot supply the prefix, even from metadata. Without a valid
-metadata date, the file from step 5 becomes `20050101_NAM_2004_12_31_trip.JPG`.
+metadata date, the file from step 7 becomes `20050101_NAM_2004_12_31_trip.JPG`.
 If neither source provides a valid date, this step leaves the filename unchanged.
 
 Filesystem fallback stays off. `SuffixBySize` preserves separate copies instead
@@ -259,7 +266,25 @@ Apply:
     -MetadataSource ExifTool -DateSourceLabel -OnCollision SuffixBySize
 ```
 
-**8. Verify against the original baseline**
+**9. Check formatting again**
+
+Preview formatting alone. If changes remain, review them and rerun this command
+without `-WhatIf` before verification.
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path `
+    -TargetType All `
+    -FileType All `
+    -ExcludeExtension `
+    -FormatName `
+    -OnCollision SuffixBySize `
+    -SkipCommonFiles `
+    -Recurse `
+    -WhatIf
+```
+
+**10. Verify against the original baseline**
 
 ```powershell
 ./scripts/powershell/directory-manifest.ps1 -Mode Verify -Path $path -ManifestPath $manifestPath -Strict

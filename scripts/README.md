@@ -178,16 +178,58 @@ With `-FormatName`, the script inserts `_` between adjacent CJK and non-CJK lett
 
 The formatter treats letters in Han, Hiragana, Katakana, Hangul, and Bopomofo ranges as CJK. Other letters and decimal digits form one group. Punctuation, symbols, and emoji do not trigger separators. The script uses .NET text elements to keep combining sequences and surrogate pairs intact. Recognition of newer characters and complex emoji depends on the runtime's Unicode data.
 
-Preview formatting alone or combine it with literal rules:
+Preview formatting alone:
 
 ```powershell
 ./scripts/powershell/batch-replace-name-text.ps1 `
     -Path "<directory>" -TargetType All -ExcludeExtension -FormatName -SkipCommonFiles -Recurse -WhatIf
+```
 
+In the [standard workflow](./PLAYGROUND.read.md#new-directories-standard-normalization-workflow), set `$path` to the target directory and uppercase names first. The eight rules replace hyphens, spaces and opening parentheses with underscores, remove closing parentheses, then replace both square brackets, semicolons and commas with underscores. Formatting runs last. Review the preview before applying.
+
+Preview:
+
+```powershell
 ./scripts/powershell/batch-replace-name-text.ps1 `
-    -Path "<directory>" -TargetType All -ExcludeExtension `
-    -Replace "-=_" -Replace " =_" -Replace "(=_" -Replace ")=" -Replace "[=_" -Replace "]=_" `
-    -FormatName -SkipCommonFiles -Recurse -WhatIf
+    -Path $path `
+    -TargetType All `
+    -FileType All `
+    -ExcludeExtension `
+    -Replace "-=_" `
+    -Replace " =_" `
+    -Replace "(=_" `
+    -Replace ")=" `
+    -Replace "[=_" `
+    -Replace "]=_" `
+    -Replace ";=_" `
+    -Replace ",=_" `
+    -FormatName `
+    -OnCollision SuffixBySize `
+    -SkipCommonFiles `
+    -Recurse `
+    -WhatIf
+```
+
+Apply:
+
+```powershell
+./scripts/powershell/batch-replace-name-text.ps1 `
+    -Path $path `
+    -TargetType All `
+    -FileType All `
+    -ExcludeExtension `
+    -Replace "-=_" `
+    -Replace " =_" `
+    -Replace "(=_" `
+    -Replace ")=" `
+    -Replace "[=_" `
+    -Replace "]=_" `
+    -Replace ";=_" `
+    -Replace ",=_" `
+    -FormatName `
+    -OnCollision SuffixBySize `
+    -SkipCommonFiles `
+    -Recurse
 ```
 
 Empty formatted stems or directory names and invalid names stop the batch before any rename. By default, collisions also stop the batch. For example, formatting `A__B.jpg` conflicts with an existing `A_B.jpg`. See the [verified formatting run](./PLAYGROUND.read.md#file-and-directory-names-format-underscores-and-cjk-boundaries).

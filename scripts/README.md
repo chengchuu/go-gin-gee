@@ -86,9 +86,15 @@ otherwise successful read with complete format fields:
 - `Invalid EXIF text encoding for GPSProcessingMethod`
 - `Malformed APP1 EXIF segment` (including `Malformed APP1 EXIF segment [x2]`)
 - `[minor] Improper EXIF header` (extension correction only)
+- `[Minor] Extracted only 1000 photoshop:DocumentAncestors items. Ignore minor errors to extract all`
 - `Bad Photoshop IRB resource "BIM\x04"` (literal backslash, this resource only)
 - `Bad length ICC_Profile (length N)`, where `N` is one or more ASCII digits
   (for example, `Bad length ICC_Profile (length 548) [x2]`)
+
+The [DocumentAncestors warning](./PLAYGROUND.read.md#documentancestors-limit-png-regression)
+limits how many Photoshop metadata entries ExifTool reads. Extension correction
+reports it and still requires the signature, file type and MIME type to agree.
+It does not suppress other warnings or modify the metadata.
 
 For the [improper EXIF header warning](./PLAYGROUND.read.md#improper-exif-header-extended-webp-regression),
 extension correction still requires agreement between the signature, file type

@@ -139,7 +139,8 @@ function Read-ExifToolFormats([string]$Application, [string[]]$Paths) {
       if ($property.Name -match '\AExifTool:(?:Copy[0-9]+:)?(Warning|Error)\z') {
         if ($Matches[1] -eq 'Warning' -and (Get-ExifToolWarningKind $property.Value) -cin @(
           'IPTCDigestMismatch', 'UserCommentEncoding', 'GPSProcessingMethodEncoding',
-          'ICCProfileLength', 'MalformedAPP1EXIF', 'PhotoshopIRBBIM04', 'ImproperEXIFHeader'
+          'ICCProfileLength', 'MalformedAPP1EXIF', 'PhotoshopIRBBIM04', 'ImproperEXIFHeader',
+          'DocumentAncestorsLimit'
         )) {
           $property.Value
           continue

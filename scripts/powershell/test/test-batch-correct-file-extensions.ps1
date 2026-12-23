@@ -56,6 +56,7 @@ try {
   $iccWarning = 'Bad length ICC_Profile (length 548)'
   $app1Warning = 'Malformed APP1 EXIF segment'
   $headerWarning = '[minor] Improper EXIF header'
+  $ancestorsWarning = '[Minor] Extracted only 1000 photoshop:DocumentAncestors items. Ignore minor errors to extract all'
   $irbWarning = 'Bad Photoshop IRB resource "BIM\x04"'
   # Exercise the diagnostic boundary without depending on native error wording.
   & {
@@ -95,9 +96,11 @@ try {
     $record['ExifTool:Copy5:Warning'] = "$app1Warning [x2]"
     $record['ExifTool:Copy6:Warning'] = "$irbWarning [x2]"
     $record['ExifTool:Copy7:Warning'] = "$headerWarning [x2]"
+    $record['ExifTool:Copy8:Warning'] = "$ancestorsWarning [x2]"
     $mock.Json = ConvertTo-Json -InputObject @($record) -Compress
     $messages = @(Read-ExifToolFormats 'mock' @($file) 3>&1)
-    Assert-SameLines @($messages[0..6] | ForEach-Object { "$_" } | Sort-Object) (@(
+    Assert-SameLines @($messages[0..7] | ForEach-Object { "$_" } | Sort-Object) (@(
+      "ExifTool warning for '$file': $ancestorsWarning [x2]"
       "ExifTool warning for '$file': $headerWarning [x2]"
       "ExifTool warning for '$file': Bad length ICC_Profile (length 132) [x2]"
       "ExifTool warning for '$file': $irbWarning [x2]"
@@ -134,7 +137,9 @@ try {
       @{'ExifTool:Warning'="$app1Warning [x01]"},
       @{'ExifTool:Warning'='[minor] Unrecognized MakerNotes'},
       @{'ExifTool:Warning'='[minor] Error reading MotionPhoto video/mp4 from trailer [x2]'},
-      @{'ExifTool:Warning'='[Minor] Extracted only 1000 photoshop:DocumentAncestors items. Ignore minor errors to extract all'},
+      @{'ExifTool:Warning'=$ancestorsWarning.Replace('DocumentAncestors', 'OtherProperty')},
+      @{'ExifTool:Warning'="$ancestorsWarning [x01]"},
+      @{'ExifTool:Error'=$ancestorsWarning},
       @{'ExifTool:Warning'='[minor] Text/EXIF chunk(s) found after PNG IDAT (may be ignored by some readers)'},
       @{'ExifTool:Warning'='Malformed APP1 XMP segment'},
       @{'ExifTool:Warning'="$app1Warning [x2] extra"},
@@ -348,6 +353,20 @@ try {
   $defaultExcluded = [IO.Directory]::CreateDirectory((Join-Path $root 'node_modules')).FullName
   New-TestFile $root "$unicode.jpeg" $png
   New-TestFile $root 'JPEG.png' $jpeg
+  # Populate only the temporary PNG before recording the baseline. Use a
+  # relative name so native argument encoding cannot alter the Unicode path.
+  New-TestFile $root 'Ancestors.png' $png
+  $start = [Diagnostics.ProcessStartInfo]::new($exifTool.Source)
+  $start.UseShellExecute = $false
+  $start.WorkingDirectory = $root
+  $start.Arguments = '-config "" -q -overwrite_original -sep , -XMP-photoshop:DocumentAncestors=' +
+    ((1..1001) -join ',') + ' Ancestors.png'
+  $writer = [Diagnostics.Process]::Start($start)
+  try {
+    $writer.WaitForExit()
+    if ($writer.ExitCode) { throw 'Could not create the DocumentAncestors PNG fixture.' }
+  } finally { $writer.Dispose() }
+  [IO.File]::Copy((Join-Path $root 'Ancestors.png'), (Join-Path $root 'AncestorsMismatch.jpg'))
   # Build an APP13 segment with an IPTC ObjectName and a deliberately stale
   # Photoshop IPTCDigest. Both temporary copies use the same JPEG bytes.
   $ascii = [Text.Encoding]::ASCII
@@ -464,6 +483,7 @@ try {
     'SegmentMismatch.png'='SegmentMismatch.jpg'
     'ResourceMismatch.png'='ResourceMismatch.jpg'
     'HeaderMismatch.jpg'='HeaderMismatch.webp'
+    'AncestorsMismatch.jpg'='AncestorsMismatch.png'
     "$unicode.jpeg"="$unicode.png"; 'JPEG.png'='JPEG.jpg'; 'Web.jpg'='Web.webp'
     'Extended.jpg'='Extended.webp'; 'Lossless.jpg'='Lossless.webp'; "$chinese.jpeg"="$chinese.heic"
   }
@@ -499,6 +519,7 @@ try {
   $diagnostics['Segment.jpeg'] = $diagnostics['SegmentMismatch.png'] = $app1Warning
   $diagnostics['Resource.jpg'] = $diagnostics['ResourceMismatch.png'] = $irbWarning
   $diagnostics['Header.webp'] = $diagnostics['Header-upper.WEBP'] = $diagnostics['HeaderMismatch.jpg'] = $headerWarning
+  $diagnostics['Ancestors.png'] = $diagnostics['AncestorsMismatch.jpg'] = $ancestorsWarning
   foreach ($name in $diagnostics.Keys) {
     $message = "ExifTool warning for '$(Join-Path $root $name)': $($diagnostics[$name])"
     if ($preview -cnotcontains $message -or $apply -cnotcontains $message) { throw "Missing diagnostic: $message" }
@@ -513,7 +534,7 @@ try {
   $again = @(& $tool -Path $root -Recurse -ExcludeNames Protected -WarningAction SilentlyContinue *>&1)
   if (($again -join ' ') -notlike '*No file extensions need changes.*') { throw 'Repeated run was not a no-op.' }
   $currentFiles = @(Get-ChildItem -LiteralPath $root -Force -File -Name)
-  $unchanged = 'Digest.JPG','Profile.JPG','Segment.jpeg','Alias.jpeg','Alias.jpe','Case.JPG','Case.PNG','typeless','Empty.jpg','icon.ico','original-filter.png','NonAlias.jpg',
+  $unchanged = 'Ancestors.png','Digest.JPG','Profile.JPG','Segment.jpeg','Alias.jpeg','Alias.jpe','Case.JPG','Case.PNG','typeless','Empty.jpg','icon.ico','original-filter.png','NonAlias.jpg',
     'Resource.jpg','Extended-lower.webp','Extended-upper.WEBP','Header.webp','Header-upper.WEBP','HEIC-lower.heic','HEIC-upper.HEIC'
   foreach ($name in ($unchanged + @($expectedWarnings.Keys))) {
     if ([Array]::IndexOf($currentFiles, $name) -lt 0) {

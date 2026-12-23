@@ -27,6 +27,70 @@ try {
 
   $ErrorActionPreference = 'Stop'
 
+  function Get-DeletionRestriction($Item) {
+    if ($Item.Attributes -band [IO.FileAttributes]::ReadOnly) {
+      return "Read-only attribute: $($Item.Name)"
+    }
+    if (!('GeeScripts.DeleteAccess' -as [type])) {
+      Add-Type -TypeDefinition @'
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+namespace GeeScripts {
+    public static class DeleteAccess {
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern SafeFileHandle CreateFile(string path, uint rights, uint share,
+            System.IntPtr security, uint disposition, uint flags, System.IntPtr template);
+
+        [DllImport("libc", SetLastError = true)]
+        private static extern int access(string path, int mode);
+
+        public static int Check(string path, bool unix) {
+            // POSIX removal requires write and search access on the parent.
+            if (unix) return access(System.IO.Path.GetDirectoryName(path), 3) == 0
+                ? 0 : Marshal.GetLastWin32Error();
+
+            // Request DELETE access with all sharing, OPEN_EXISTING and directory
+            // support. Never request delete-on-close or follow a final reparse point.
+            using (var handle = CreateFile(path, 0x10000, 7, System.IntPtr.Zero,
+                                           3, 0x02200000, System.IntPtr.Zero)) {
+                return handle.IsInvalid ? Marshal.GetLastWin32Error() : 0;
+            }
+        }
+    }
+}
+'@
+    }
+    $code = [GeeScripts.DeleteAccess]::Check($Item.FullName, $unix)
+    if ($code) {
+      if (($unix -and $code -in 1,13,30) -or (!$unix -and $code -in 5,19,32,33)) {
+        throw [UnauthorizedAccessException]::new("$($Item.Name): $([ComponentModel.Win32Exception]::new($code).Message)")
+      }
+      throw [ComponentModel.Win32Exception]::new($code)
+    }
+  }
+
+  function Write-CleanupSkip($Node, [string]$Reason) {
+    $Node.Parent.Blocked = $true
+    $counts.Skipped++
+    Write-BatchChange 'SKIPPED' "Directory: $($Node.Path) ($Reason)"
+  }
+
+  function Write-CleanupFailure($Node, $Exception) {
+    # Only access, sharing, busy, read-only filesystem and nonempty errors
+    # are local to a candidate. Propagate unrelated I/O errors.
+    if ($Exception -is [IO.IOException]) {
+      $code = $Exception.HResult
+      if ($unix) {
+        # ENOTEMPTY is 66 on macOS and 39 on Linux.
+        $notEmpty = if ($IsMacOS) { 66 } else { 39 }
+        if ($code -notin 1,13,16,30,$notEmpty) { throw $Exception }
+      } elseif (($code -band 0xffff) -notin 5,19,32,33,145) { throw $Exception }
+    }
+    $counts.Failed++
+    Write-CleanupSkip $Node $Exception.Message
+  }
+
   function Get-RealDirectory {
     param([string]$LiteralPath)
 
@@ -47,6 +111,7 @@ try {
     $placeholderNames = [Collections.Generic.HashSet[string]]::new(
       [string[]]@('.gitkeep', '.DS_Store'), [StringComparer]::Ordinal)
     $unix = [IO.Path]::DirectorySeparatorChar -eq '/'
+    $counts = @{ Skipped = 0; Failed = 0 }
     $root = Get-RealDirectory $Path
     Assert-IncludedDirectory $root $exclusions
     $rootNode = [pscustomobject]@{ Path = $root.FullName; Parent = $null; Eligible = $false; Blocked = $false }
@@ -58,8 +123,15 @@ try {
     while ($pending.Count -gt 0) {
       $node = $pending.Dequeue()
       $isRoot = $null -eq $node.Parent
-      $null = Get-RealDirectory $node.Path
-      $entries = @(Get-ChildItem -LiteralPath $node.Path -Force)
+      try {
+        $directory = Get-RealDirectory $node.Path
+        $entries = @(Get-ChildItem -LiteralPath $node.Path -Force)
+      } catch [UnauthorizedAccessException], [IO.IOException] {
+        if ($isRoot) { throw }
+        Write-CleanupFailure $node $_.Exception
+        $node.Parent.Eligible = $false
+        continue
+      }
       foreach ($entry in $entries) {
         if ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
           $node.Eligible = $false
@@ -71,19 +143,23 @@ try {
               Parent = $node
               Eligible = $true
               Blocked = $false
-              Placeholders = [System.Collections.Generic.List[string]]::new()
+              Directory = $entry
+              Placeholders = [Collections.Generic.Dictionary[string,IO.FileInfo]]::new([StringComparer]::Ordinal)
             })
           }
           if (!$IncludeEmptySubtrees) { $node.Eligible = $false }
         } elseif (!$isRoot -and $IncludePlaceholderFiles -and
                   $entry -is [System.IO.FileInfo] -and $placeholderNames.Contains($entry.Name) -and
                   (!$unix -or $entry.UnixStat.ItemType -eq 'File')) {
-          $node.Placeholders.Add($entry.Name)
+          $node.Placeholders.Add($entry.Name, $entry)
         } else {
           $node.Eligible = $false
         }
       }
-      if (!$isRoot) { $scanned.Add($node) }
+      if (!$isRoot) {
+        $node.Directory = $directory
+        $scanned.Add($node)
+      }
     }
 
     # Reversing breadth-first traversal visits the deepest directories first. Any ineligible child
@@ -93,6 +169,21 @@ try {
       $node = $scanned[$index]
       $directoryName = [IO.Path]::GetFileName($node.Path)
       if (!(Test-FilenameTextFilter $filenameFilter $directoryName -Directory)) { $node.Eligible = $false }
+      if ($node.Eligible) {
+        try {
+          foreach ($item in @($node.Directory) + @($node.Placeholders.Values)) {
+            $reason = Get-DeletionRestriction $item
+            if ($reason) {
+              Write-CleanupSkip $node $reason
+              $node.Eligible = $false
+              break
+            }
+          }
+        } catch [UnauthorizedAccessException], [IO.IOException] {
+          Write-CleanupFailure $node $_.Exception
+          $node.Eligible = $false
+        }
+      }
       if ($node.Eligible) {
         $plan.Add($node)
       } else {
@@ -104,52 +195,71 @@ try {
     foreach ($node in $plan) {
       $action = 'Permanently delete directory'
       if ($node.Placeholders.Count -gt 0) {
-        $action += ' and its placeholders (' + ($node.Placeholders -join ', ') + ')'
+        $action += ' and its placeholders (' + ($node.Placeholders.Keys -join ', ') + ')'
       }
       if (!$Delete -or $WhatIfPreference) {
-        foreach ($name in $node.Placeholders) {
-          $filePath = [System.IO.Path]::Combine($node.Path, $name)
-          Write-BatchChange -Preview -Message "File: $filePath"
+        foreach ($file in $node.Placeholders.Values) {
+          Write-BatchChange -Preview -Message "File: $($file.FullName)"
         }
         Write-BatchChange -Preview -Message "Directory: $($node.Path)"
         continue
       }
       if ($node.Blocked -or !$PSCmdlet.ShouldProcess($node.Path, $action)) {
-        $node.Parent.Blocked = $true
-        Write-Host ('Skipped directory: {0}' -f $node.Path)
+        $reason = if ($node.Blocked) { 'Child directory retained' } else { 'Not confirmed' }
+        Write-CleanupSkip $node $reason
         continue
       }
 
-      # Check ancestors from the root down before touching anything at this path.
-      $ancestors = [System.Collections.Generic.Stack[string]]::new()
-      for ($ancestor = $node; $null -ne $ancestor; $ancestor = $ancestor.Parent) {
-        $ancestors.Push($ancestor.Path)
-      }
-      foreach ($directoryPath in $ancestors) { $null = Get-RealDirectory $directoryPath }
-      $current = @(Get-ChildItem -LiteralPath $node.Path -Force)
-      foreach ($entry in $current) {
-        if ($entry -isnot [System.IO.FileInfo] -or
-            ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or
-            ($unix -and $entry.UnixStat.ItemType -ne 'File') -or
-            !$node.Placeholders.Contains($entry.Name)) {
-          throw "Directory contents changed before deletion at '$($node.Path)'."
+      try {
+        # Recheck ancestors from the root down after confirmation.
+        $ancestors = [System.Collections.Generic.Stack[string]]::new()
+        for ($ancestor = $node; $null -ne $ancestor; $ancestor = $ancestor.Parent) {
+          $ancestors.Push($ancestor.Path)
         }
+        foreach ($directoryPath in $ancestors) { $null = Get-RealDirectory $directoryPath }
+        $current = @(Get-ChildItem -LiteralPath $node.Path -Force)
+        $reason = $null
+        foreach ($entry in $current) {
+          $planned = $node.Placeholders[$entry.Name]
+          if ($entry -isnot [IO.FileInfo] -or
+              ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+              ($unix -and $entry.UnixStat.ItemType -ne 'File') -or
+              !$planned -or $entry.Length -ne $planned.Length -or
+              $entry.LastWriteTimeUtc -ne $planned.LastWriteTimeUtc -or
+              ($unix -and ($entry.UnixStat.DeviceId -ne $planned.UnixStat.DeviceId -or
+                           $entry.UnixStat.Inode -ne $planned.UnixStat.Inode))) {
+            $reason = 'Directory contents changed before deletion'
+            break
+          }
+          $reason = Get-DeletionRestriction $entry
+          if ($reason) { break }
+        }
+        # The listing and placeholder checks can outlive the original attributes.
+        if (!$reason) { $reason = Get-DeletionRestriction (Get-RealDirectory $node.Path) }
+        if ($reason) {
+          Write-CleanupSkip $node $reason
+          continue
+        }
+        foreach ($entry in $current) {
+          [IO.File]::Delete($entry.FullName)
+          Write-BatchChange 'DELETED' "File: $($entry.FullName)"
+        }
+        [IO.Directory]::Delete($node.Path, $false)
+      } catch [UnauthorizedAccessException], [IO.IOException] {
+        Write-CleanupFailure $node $_.Exception
+        continue
       }
-
-      foreach ($entry in $current) {
-        [System.IO.File]::Delete($entry.FullName)
-        Write-BatchChange 'DELETED' "File: $($entry.FullName)"
-      }
-      [System.IO.Directory]::Delete($node.Path, $false)
       $removed++
       Write-BatchChange 'DELETED' "Directory: $($node.Path)"
     }
 
     if (!$Delete -or $WhatIfPreference) {
-      Write-Host ('Preview complete. Would delete {0} directory(s).' -f $plan.Count)
+      $summary = "Preview complete. Would delete $($plan.Count) directory(s)."
     } else {
-      Write-Host ('Cleanup complete. Deleted {0} directory(s).' -f $removed)
+      $summary = "Cleanup complete. Deleted $removed directory(s)."
     }
+    Write-Host "$summary Skipped $($counts.Skipped) directory(s) ($($counts.Failed) failed)."
+    if ($counts.Failed) { exit 1 }
   } catch {
     Write-Error -Message $_.Exception.Message -ErrorAction Continue
     exit 1

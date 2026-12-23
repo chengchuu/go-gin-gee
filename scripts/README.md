@@ -354,7 +354,7 @@ restore temporary names but leaves completed renames in place.
 
 ### Find empty directories
 
-lists candidates without deleting them. Add `-Recurse -IncludeEmptySubtrees` to include parents that become empty. Only `-IncludePlaceholderFiles` permits removing `.gitkeep` and `.DS_Store`; only `-Delete` enables deletion. The root is preserved.
+By default, the script previews empty immediate child directories. It never deletes the root. Add `-Recurse -IncludeEmptySubtrees` to include parents that become empty.
 
 ```powershell
 ./scripts/powershell/batch-remove-empty-directories.ps1 -Path "<directory>"
@@ -372,7 +372,13 @@ lists candidates without deleting them. Add `-Recurse -IncludeEmptySubtrees` to 
 | `-WhatIf` | Switch | Off | Preview without making changes. |
 | `-Confirm` | Switch | Off | Ask before applying each planned operation. |
 
-`-IncludeEmptySubtrees` requires `-Recurse`. Other hidden files and directory links count as contents. To preview the exact deletion invocation use `-Delete -WhatIf`. Actual deletion bypasses Trash/Recycle Bin.
+Use `-Delete -WhatIf` to preview the deletion plan. Without `-IncludePlaceholderFiles`, every file keeps its directory nonempty. With that switch, only regular files named exactly `.gitkeep` or `.DS_Store` qualify for deletion. Other hidden files, links and excluded directories keep their ancestors in place. Deletion bypasses Trash and the Recycle Bin.
+
+Preview and execution skip read-only candidates without changing attributes or permissions. On Windows, the script requests delete access without marking the item for deletion. On macOS and Linux, it checks write and search access on the parent. These checks cannot guarantee deletion. Permissions, locks and contents can change after preview.
+
+After confirmation, the script rechecks the path, protection and contents, then removes directories nonrecursively. A skipped child keeps its ancestors in place. Access failures, sharing violations and late arrivals do not stop cleanup of independent directories. Completed deletions are not rolled back.
+
+`[PREVIEW]` lists proposed changes, `[DELETED]` reports completed changes and `[SKIPPED]` gives the path and reason. The summary counts directories only. Failures are a subset of skips. Excluded and nonempty directories outside the plan do not count as skips. Read-only attributes and declined confirmations alone do not cause failure. Access and deletion failures return status `1` after processing. Invalid roots and unexpected errors stop the run with status `1`.
 
 ### Find orphan lyrics
 
@@ -682,7 +688,7 @@ By default, `README.md` contributes neither bytes nor files to directory totals,
 
 ### Exclude directory names
 
-Directory exclusions are on by default for all 14 PowerShell utilities. The built-in list is `.git`, `.svn`, `.hg`, `.bzr`, `.jj`, `.sl`, `.vscode`, `.idea`, `.vs`, and `node_modules`. Pass `-NoDefaultExclusions` to disable that list. Any names you pass with `-ExcludeNames` still apply.
+Directory exclusions are on by default for all 14 PowerShell utilities. The built-in list is `.git`, `.svn`, `.hg`, `.bzr`, `.jj`, `.sl`, `.vscode`, `.idea`, `.vs`, `node_modules`, and `.photo-dates`. Pass `-NoDefaultExclusions` to disable that list. Any names you pass with `-ExcludeNames` still apply.
 
 Manifest verification is the exception: it uses the baseline's saved exclusions. If you supply either exclusion option during verification, the resulting list must match the baseline.
 

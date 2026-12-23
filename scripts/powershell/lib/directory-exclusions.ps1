@@ -2,7 +2,7 @@
 function New-DirectoryExclusionSet($Arguments) {
   $set = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
   if (!$Arguments.NoDefaultExclusions) {
-    foreach ($name in '.git','.svn','.hg','.bzr','.jj','.sl','.vscode','.idea','.vs','node_modules') {
+    foreach ($name in '.git','.svn','.hg','.bzr','.jj','.sl','.vscode','.idea','.vs','node_modules','.photo-dates') {
       $null = $set.Add($name)
     }
   }

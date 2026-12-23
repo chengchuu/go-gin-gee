@@ -61,7 +61,7 @@ try {
   & (Join-Path $tools 'batch-remove-orphan-lrc-files.ps1') -Path $textRoot -IncludeText 'camera' -ExcludeText 'draft'
   Assert-File (Join-Path $textRoot 'camera_lyrics.lrc') $false
   Assert-File (Join-Path $textRoot 'phone_draft.lrc') $true
-  $defaults = '.git','.svn','.hg','.bzr','.jj','.sl','.vscode','.idea','.vs','NODE_MODULES'
+  $defaults = '.git','.svn','.hg','.bzr','.jj','.sl','.vscode','.idea','.vs','NODE_MODULES','.PHOTO-DATES'
   foreach ($name in $defaults) {
     $dir = New-FixtureDirectory "sample/parent-dir/$name/inner"
     [IO.File]::WriteAllText((Join-Path $dir '1S-clip.mp4'), 'protected')
@@ -128,13 +128,14 @@ try {
   # A regular file with a protected directory name is still inventoried.
   [IO.File]::WriteAllText((Join-Path $root '.idea'),'included')
   $log = & $manifest @scope -Mode Create -ExcludeNames 'build','BUILD'
-  if ($LASTEXITCODE -or "$log" -notmatch 'files=2 skipped=0 excludedDirectories=11') { throw "Wrong create scope: $log" }
+  $excludedCount = $defaults.Count + 1 # Custom build directory
+  if ($LASTEXITCODE -or "$log" -notmatch "files=2 skipped=0 excludedDirectories=$excludedCount\b") { throw "Wrong create scope: $log" }
   $doc = ConvertFrom-Json ([IO.File]::ReadAllText($baseline))
-  if ($doc.version -ne 4 -or $doc.excludeNames.Count -ne 11 -or $doc.totalSizeBytes -ne 9 -or
+  if ($doc.version -ne 4 -or $doc.excludeNames.Count -ne $excludedCount -or $doc.totalSizeBytes -ne 9 -or
       $doc.files.path -notcontains './.idea') { throw 'Incorrect scoped manifest.' }
   [IO.File]::WriteAllText($orphan,'changed')
   $log = & $manifest @scope -Mode Verify
-  if ($LASTEXITCODE -or "$log" -notmatch 'excludedDirectories=11') { throw "Wrong verify scope: $log" }
+  if ($LASTEXITCODE -or "$log" -notmatch "excludedDirectories=$excludedCount\b") { throw "Wrong verify scope: $log" }
   $null = & $manifest @scope -Mode Verify -ExcludeNames 'BUILD'
   if ($LASTEXITCODE) { throw 'Equivalent explicit scope rejected.' }
   $null = & $manifest @scope -Mode Verify -NoDefaultExclusions

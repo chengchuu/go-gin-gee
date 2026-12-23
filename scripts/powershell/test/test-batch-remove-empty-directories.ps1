@@ -94,6 +94,84 @@ try {
   $null = Invoke-Cleanup 1 @('-Path', (Join-Path $root 'missing'), '-Delete')
   $null = Invoke-Cleanup 1 @('-Path', (Join-Path $mixed 'keep.txt'), '-Delete')
 
+  $protectedTree = New-FixtureDirectory 'protected-tree'
+  $protectedChild = New-FixtureDirectory 'protected-tree/parent/readonly'
+  $excluded = New-FixtureDirectory 'protected-tree/preserve/node_modules'
+  $writable = New-FixtureDirectory 'protected-tree/parent/empty'
+  $attributes = [IO.File]::GetAttributes($protectedChild)
+  try {
+    [IO.File]::SetAttributes($protectedChild, ($attributes -bor [IO.FileAttributes]::ReadOnly))
+    $cleanupArgs = @('-Path', $protectedTree, '-Recurse', '-IncludeEmptySubtrees', '-Delete')
+    foreach ($previewOnly in $true,$false) {
+      $optionsForRun = if ($previewOnly) { $cleanupArgs + '-WhatIf' } else { $cleanupArgs }
+      $result = Invoke-Cleanup 0 $optionsForRun
+      $status = if ($previewOnly) { 'PREVIEW' } else { 'DELETED' }
+      if (!$result.Contains("[$status] Directory: $writable") -or
+          !$result.Contains("[SKIPPED] Directory: $protectedChild (Read-only attribute") -or
+          !$result.Contains('1 directory(s). Skipped 1 directory(s) (0 failed).')) {
+        throw "Incorrect protection check: $result"
+      }
+      Assert-Directory $writable $previewOnly
+      Assert-Directory $protectedChild
+      Assert-Directory $excluded
+      if (!([IO.File]::GetAttributes($protectedChild) -band [IO.FileAttributes]::ReadOnly)) {
+        throw 'Cleanup cleared the read-only attribute.'
+      }
+    }
+  } finally {
+    [IO.File]::SetAttributes($protectedChild, $attributes)
+  }
+
+  # Inject changes on the second listing, after planning but before deletion.
+  & {
+    $changing = New-FixtureDirectory 'changing'
+    $busy = New-FixtureDirectory 'changing/parent/busy'
+    $before = New-FixtureDirectory 'changing/parent/before'
+    $after = New-FixtureDirectory 'changing/parent/after'
+    $lateProtection = New-FixtureDirectory 'changing/parent/late-protection'
+    $originalAttributes = [IO.File]::GetAttributes($lateProtection)
+    $edited = New-FixtureDirectory 'changing/parent/edited'
+    $editedFile = Join-Path $edited '.gitkeep'
+    [IO.File]::WriteAllText($editedFile, '')
+    $independent = New-FixtureDirectory 'changing/independent'
+    $seen = @{}
+    function Get-ChildItem([string]$LiteralPath, [switch]$Force) {
+      $seen[$LiteralPath]++
+      if ($seen[$LiteralPath] -eq 2) {
+        if ($LiteralPath -eq $busy) {
+          $code = if ($env:OS -eq 'Windows_NT') { -2147024864 } else { 16 }
+          throw [IO.IOException]::new('Sharing violation', $code)
+        }
+        if ($LiteralPath -eq $before) { [IO.File]::WriteAllText((Join-Path $before '.new'), 'keep') }
+        if ($LiteralPath -eq $edited) { [IO.File]::WriteAllText($editedFile, 'new data') }
+      }
+      Microsoft.PowerShell.Management\Get-ChildItem -LiteralPath $LiteralPath -Force:$Force
+      if ($seen[$LiteralPath] -eq 2 -and $LiteralPath -eq $after) {
+        [IO.File]::WriteAllText((Join-Path $after '.new'), 'keep')
+      }
+      if ($seen[$LiteralPath] -eq 2 -and $LiteralPath -eq $lateProtection) {
+        [IO.File]::SetAttributes($lateProtection, ($originalAttributes -bor [IO.FileAttributes]::ReadOnly))
+      }
+    }
+    try {
+      $result = (& $scriptPath -Path $changing -Recurse -IncludeEmptySubtrees -IncludePlaceholderFiles -Delete 6>&1 | Out-String)
+      Assert-Directory $lateProtection
+      if ([IO.File]::ReadAllText($editedFile) -cne 'new data') { throw 'Deleted or changed an edited placeholder.' }
+    } finally {
+      if ([IO.Directory]::Exists($lateProtection)) { [IO.File]::SetAttributes($lateProtection, $originalAttributes) }
+    }
+    if ($LASTEXITCODE -ne 1 -or !$result.Contains('Sharing violation') -or
+        !$result.Contains('Directory contents changed') -or !$result.Contains('Child directory retained') -or
+        !$result.Contains('Deleted 1 directory(s). Skipped 6 directory(s) (2 failed).')) {
+      throw "Incorrect runtime recovery: $result"
+    }
+    Assert-Directory $independent $false
+    Assert-Directory $busy
+    foreach ($dir in $before,$after) {
+      if ([IO.File]::ReadAllText((Join-Path $dir '.new')) -cne 'keep') { throw 'Changed late file.' }
+    }
+  }
+
   if ($env:OS -ne 'Windows_NT') {
     $outside = New-FixtureDirectory 'outside/empty'
     $links = New-FixtureDirectory 'tree [literal]/keep-links'
@@ -109,12 +187,14 @@ try {
     if ((& id -u) -ne '0') {
       $failure = New-FixtureDirectory 'scan-failure'
       $blocked = New-FixtureDirectory 'scan-failure/blocked'
-      $safe = New-FixtureDirectory 'scan-failure/must-stay'
+      $safe = New-FixtureDirectory 'scan-failure/eligible'
       try {
         & chmod 000 $blocked
         if ($LASTEXITCODE -ne 0) { throw 'Could not restrict test fixture permissions.' }
-        $null = Invoke-Cleanup 1 @('-Path', $failure, '-Recurse', '-Delete')
-        Assert-Directory $safe
+        $result = Invoke-Cleanup 1 @('-Path', $failure, '-Recurse', '-Delete')
+        if (!$result.Contains("[SKIPPED] Directory: $blocked")) { throw $result }
+        Assert-Directory $safe $false
+        Assert-Directory $blocked
       } finally {
         & chmod 700 $blocked
       }
@@ -124,6 +204,8 @@ try {
       try {
         & chmod 500 $deleteFailure
         if ($LASTEXITCODE -ne 0) { throw 'Could not restrict deletion permissions.' }
+        $result = Invoke-Cleanup 1 @('-Path', $deleteFailure, '-Delete', '-WhatIf')
+        if (!$result.Contains("[SKIPPED] Directory: $mustStay") -or !$result.Contains('Would delete 0')) { throw $result }
         $null = Invoke-Cleanup 1 @('-Path', $deleteFailure, '-Delete')
         Assert-Directory $mustStay
       } finally {

@@ -98,6 +98,8 @@ Continue only if strict verification returns `0`. Use this same manifest in step
 
 Include parents that become empty after their children are removed. Deletion
 is permanent. Files such as `.gitkeep` and `.DS_Store` keep a directory nonempty.
+Review [skipped directories](./README.md#find-empty-directories) and their reasons.
+The preview cannot guarantee that permissions, locks or contents will stay the same.
 
 Preview:
 
@@ -678,9 +680,14 @@ pwsh -NoProfile -File ./scripts/powershell/batch-remove-empty-directories.ps1 -P
 - `-Delete` permanently removes the listed files and directories, bypassing
   Trash and Recycle Bin. Use `-Delete -WhatIf` to preview that invocation.
 
-The scan finishes before any deletion. The script rechecks each candidate before
-deleting it. A scan or deletion error returns status `1`. Deletions completed
-before an error remain in effect. Keep the directory tree stable during cleanup.
+Review `[PREVIEW]` and `[SKIPPED]` before adding `-Delete`. Read-only directories
+stay in place, as do ancestors of skipped children. Preview checks access without
+changing permissions. It cannot predict every lock or subsequent change.
+
+The script rechecks each candidate before deletion. If access or deletion
+fails, it reports the path and reason, continues with independent candidates
+and returns status `1` after processing. Check the directory totals: failures
+are included in skips. Completed `[DELETED]` operations remain in effect.
 
 ## Directory manifests: Create and verify in strict mode
 

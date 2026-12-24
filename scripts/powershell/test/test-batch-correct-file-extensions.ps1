@@ -163,6 +163,29 @@ try {
       $mock.Json = ConvertTo-Json -InputObject @(($record + $other)) -Compress
       Assert-Fails { Read-ExifToolFormats 'mock' @($file) } 'ExifTool format read failed for'
     }
+
+    $pdf = @{SourceFile=$file; 'File:FileType'='PDF'; 'File:MIMEType'='application/pdf'; 'ExifTool:Warning'='Invalid xref table [x2]'}
+    $mock.Json = ConvertTo-Json -InputObject @($pdf) -Compress
+    $records = Read-ExifToolFormats 'mock' @($file)
+    if ($records[$file].SkipReason -cne 'Invalid xref table [x2]' -or
+        (Test-ExtensionIdentification 'PNG' 'image/png' $records[$file])) { throw 'Incorrect PDF skip policy.' }
+    $mock.ExitCode = 1
+    Assert-Fails { Read-ExifToolFormats 'mock' @($file) } 'exit 1'
+    $mock.ExitCode = 0
+    foreach ($other in @(
+      @{'ExifTool:Copy1:Warning'='Invalid secondary xref table'},
+      @{'ExifTool:Copy1:Warning'='FileName encoding must be specified [x2]'},
+      @{'ExifTool:Copy1:Error'='Invalid xref table'}
+    )) {
+      $mock.Json = ConvertTo-Json -InputObject @(($pdf + $other)) -Compress
+      Assert-Fails { Read-ExifToolFormats 'mock' @($file) } 'ExifTool format read failed for'
+    }
+    $pdf['File:MIMEType'] = 'image/png'
+    $mock.Json = ConvertTo-Json -InputObject @($pdf) -Compress
+    Assert-Fails { Read-ExifToolFormats 'mock' @($file) } 'ExifTool format read failed for'
+    $pdf.Remove('File:MIMEType')
+    $mock.Json = ConvertTo-Json -InputObject @($pdf) -Compress
+    Assert-Fails { Read-ExifToolFormats 'mock' @($file) } 'missing format fields'
   }
   foreach ($wrong in @(
       @{ Signature='PDF'; Mime='application/pdf'; Type='PDF'; ReportedMime='application/zip' },
@@ -280,6 +303,12 @@ try {
       'Data.xls'='Data.xlsx'; 'Slides.ppt'='Slides.pptx'
     }
     New-TestPdf "$folder/Report.doc"
+    # Preserve the first xref entry and offsets, but invalidate later entry flags.
+    $broken = [IO.File]::ReadAllText("$folder/Report.doc").Replace(' 00000 n ', ' 00000 ? ')
+    $invalidPdfs = @('Broken.pdf', "Broken-$chinese.doc")
+    foreach ($name in $invalidPdfs) {
+      [IO.File]::WriteAllText((Join-Path $folder $name), $broken, [Text.Encoding]::ASCII)
+    }
     New-TestZip "$folder/Letter-$chinese.pdf" (Get-TestOfficeParts DOCX)
     New-TestZip "$folder/Data.xls" (Get-TestOfficeParts XLSX)
     New-TestZip "$folder/Slides.ppt" (Get-TestOfficeParts PPTX)
@@ -318,6 +347,10 @@ try {
       if ((Get-Fingerprint $folder $name) -cne $before[$name]) { throw "Preview changed '$name'." }
     }
     $apply = @(& $tool @options *>&1 | ForEach-Object { "$_" })
+    foreach ($name in $invalidPdfs) {
+      $message = "[SKIPPED] File: $(Join-Path $folder $name) (Invalid xref table)"
+      if ($preview -cnotcontains $message -or $apply -cnotcontains $message) { throw "Missing PDF skip: $message" }
+    }
     Assert-SameLines @($apply -clike '[[]RENAMED[]]*' | ForEach-Object { $_.Substring(10) } | Sort-Object) $changes
     & $manifestTool -Path $docs -Mode Verify -ManifestPath $baseline -Strict
     if ($LASTEXITCODE -ne 0) { throw 'Document verification failed.' }

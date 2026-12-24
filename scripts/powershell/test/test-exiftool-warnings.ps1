@@ -12,6 +12,7 @@ $cases = @{
   'Invalid EXIF text encoding for GPSProcessingMethod' = 'GPSProcessingMethodEncoding'
   'Bad length ICC_Profile (length 548)' = 'ICCProfileLength'
   'Malformed APP1 EXIF segment' = 'MalformedAPP1EXIF'
+  'Invalid xref table' = 'InvalidPdfXref'
   '[minor] Improper EXIF header' = 'ImproperEXIFHeader'
   'Bad Photoshop IRB resource "BIM\x04"' = 'PhotoshopIRBBIM04'
   '[minor] Unrecognized MakerNotes' = 'UnrecognizedMakerNotes'

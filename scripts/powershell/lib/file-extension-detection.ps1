@@ -135,9 +135,16 @@ function Read-ExifToolFormats([string]$Application, [string[]]$Paths) {
     if (!$requested.Contains($path) -or $records.ContainsKey($path)) {
       throw "ExifTool format read failed: unexpected or duplicate result for '$path'."
     }
+    $skipReason = $null
     $warnings = foreach ($property in $record.PSObject.Properties) {
       if ($property.Name -match '\AExifTool:(?:Copy[0-9]+:)?(Warning|Error)\z') {
-        if ($Matches[1] -eq 'Warning' -and (Get-ExifToolWarningKind $property.Value) -cin @(
+        $kind = if ($Matches[1] -eq 'Warning') { Get-ExifToolWarningKind $property.Value }
+        if ($kind -ceq 'InvalidPdfXref') {
+          # A structural warning vetoes renaming. Still check every diagnostic.
+          $skipReason = $property.Value
+          continue
+        }
+        if ($kind -cin @(
           'IPTCDigestMismatch', 'UserCommentEncoding', 'GPSProcessingMethodEncoding',
           'ICCProfileLength', 'MalformedAPP1EXIF', 'PhotoshopIRBBIM04', 'ImproperEXIFHeader',
           'DocumentAncestorsLimit'
@@ -151,6 +158,10 @@ function Read-ExifToolFormats([string]$Application, [string[]]$Paths) {
     if ([string]::IsNullOrWhiteSpace($record.'File:FileType') -or [string]::IsNullOrWhiteSpace($record.'File:MIMEType')) {
       throw "ExifTool format read failed: missing format fields for '$path'."
     }
+    if ($skipReason -and !(Test-ExtensionIdentification 'PDF' 'application/pdf' $record)) {
+      throw "ExifTool format read failed for '${path}': $skipReason"
+    }
+    $record | Add-Member -NotePropertyName SkipReason -NotePropertyValue $skipReason
     foreach ($warning in $warnings) { Write-Warning "ExifTool warning for '${path}': $warning" }
     $records.Add($path, $record)
   }

@@ -27,6 +27,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 - [File and directory names: Format underscores and CJK boundaries](#file-and-directory-names-format-underscores-and-cjk-boundaries)
 - [File collisions: Keep alternatives and duplicates](#file-collisions-keep-alternatives-and-duplicates)
 - [Document extensions: Correct mismatches](#document-extensions-correct-mismatches)
+  - [Invalid cross-reference table: PDF regression](#invalid-cross-reference-table-pdf-regression)
 - [Image extensions: Correct mismatches](#image-extensions-correct-mismatches)
   - [IPTCDigest warnings: JPEG regression](#iptcdigest-warnings-jpeg-regression)
   - [UserComment warnings: JPEG regression](#usercomment-warnings-jpeg-regression)
@@ -1008,6 +1009,30 @@ same baseline afterward:
     -Mode Verify -Path $path -ManifestPath $manifestPath -Strict
 $LASTEXITCODE
 ```
+
+### Invalid cross-reference table: PDF regression
+
+In the reported incident, the `%PDF-1.3` header agreed with ExifTool's `PDF`
+and `application/pdf` fields. ExifTool exited with code 0 but reported
+`Invalid xref table`. The cause remains unknown. The separate filename encoding
+warning from the manual check is still fatal if the script encounters it.
+
+To test the [skip policy](./README.md#correct-file-extensions), the regression
+used two temporary PDFs with invalid flags after the first cross-reference
+entry. Commands run from the repository root in Zsh on macOS 12.7.6 with
+PowerShell 7.4.18 and ExifTool 13.66:
+
+```zsh
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File scripts/powershell/test/test-batch-correct-file-extensions.ps1
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File scripts/powershell/test/test-exiftool-warnings.ps1
+LC_ALL=en_US.UTF-8 pwsh -NoProfile -File scripts/powershell/test/test-batch-prefix-file-dates.ps1
+```
+
+Preview reported both skips without changing any files. Apply kept
+`Broken.pdf` and `Broken-天空.doc` unchanged and renamed the valid
+`Report.doc` to `Report.pdf` in the same directory. SHA-256, file size and
+strict manifest checks passed. These checks establish that the bytes stayed
+the same, not that the PDFs were structurally sound.
 
 ## Image extensions: Correct mismatches
 

@@ -64,6 +64,10 @@ try {
           Write-Warning "Leaving '$($item.FullName)' unchanged: $($candidate.Signature) signature expects $($format.MimeType); ExifTool reported $($record.'File:FileType') ($($record.'File:MIMEType'))."
           continue
         }
+        if ($record.SkipReason) {
+          Write-Warning "[SKIPPED] File: $($item.FullName) ($($record.SkipReason))"
+          continue
+        }
         if ([Array]::IndexOf([string[]]$format.Aliases, $item.Extension.ToLowerInvariant()) -ge 0) { continue }
         $newName = $item.Name.Substring(0, $item.Name.Length - $item.Extension.Length) + $format.Extension
         [pscustomobject]@{

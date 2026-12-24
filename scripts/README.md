@@ -78,8 +78,8 @@ but each reader decides when to continue. Both match warning text case-sensitive
 An optional repetition suffix such as `[x2]` requires a positive ASCII integer
 without leading zeros. Counts such as `[x0]` and `[x01]` stop preflight.
 
-Extension correction reports only the following warnings without stopping an
-otherwise successful read with complete format fields:
+These metadata warnings permit normal extension correction after an otherwise
+successful read with complete, matching format evidence:
 
 - `IPTCDigest is not current. XMP may be out of sync`
 - `Invalid EXIF text encoding for UserComment`
@@ -108,6 +108,14 @@ These warnings never override conflicting format evidence. Identifying a JPEG
 does not establish that its EXIF dates, ICC profile, Photoshop resources, or
 other contents are valid. Extension correction changes names only and leaves
 all embedded metadata intact.
+
+The structural warning [`Invalid xref table`](./PLAYGROUND.read.md#invalid-cross-reference-table-pdf-regression)
+requires a skip, even for a mislabeled PDF. If the local PDF checks pass and
+ExifTool returns `PDF`, `application/pdf` and exit code `0` without fatal diagnostics,
+preview and execution report `[SKIPPED]` with the path and reason. The script
+preserves the filename and contents and continues with other candidates.
+It neither repairs the cross-reference table nor verifies the entire document.
+
 Other warnings, explicit errors, nonempty stderr, nonzero exits, and incomplete
 results still stop the batch before any rename.
 

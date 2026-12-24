@@ -7,6 +7,7 @@ function Get-ExifToolWarningKind([string]$Message) {
     '\AInvalid EXIF text encoding for GPSProcessingMethod\z' { return 'GPSProcessingMethodEncoding' }
     '\ABad length ICC_Profile \(length [0-9]+\)\z' { return 'ICCProfileLength' }
     '\AMalformed APP1 EXIF segment\z' { return 'MalformedAPP1EXIF' }
+    '\AInvalid xref table\z' { return 'InvalidPdfXref' }
     '\A\[minor\] Improper EXIF header\z' { return 'ImproperEXIFHeader' }
     '\ABad Photoshop IRB resource "BIM\\x04"\z' { return 'PhotoshopIRBBIM04' }
     '\A\[minor\] Unrecognized MakerNotes\z' { return 'UnrecognizedMakerNotes' }

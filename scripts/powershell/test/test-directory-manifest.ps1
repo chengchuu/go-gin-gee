@@ -72,7 +72,7 @@ try {
   }
   $paths = $doc.files.path -join '|'
   if (![string]::Equals($paths, "./.hidden|./Count|./Keys|./Values|./album/$accentedName", [StringComparison]::Ordinal) -or
-      $doc.version -ne 4 -or $doc.excludeFileNames -isnot [array] -or $doc.excludeFileNames.Count -ne 15 -or
+      $doc.version -ne 4 -or $doc.excludeFileNames -isnot [array] -or $doc.excludeFileNames.Count -ne 16 -or
       $doc.files[-1].fullPath -cne $asset -or
       $doc.files[-1].sizeBytes -ne 3 -or $doc.files[-1].sha256 -ine 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') {
     throw "Unexpected inventory: $original"
@@ -157,7 +157,8 @@ try {
       throw "Unexpected scoped creation: $log"
     }
     $saved = ConvertFrom-Json ([IO.File]::ReadAllText($scoped))
-    if ($saved.excludeFileNames.Count -ne 15 -or $saved.excludeFileNames -notcontains 'icon.ico' -or $saved.totalSizeBytes -ne 3 -or
+    if ($saved.excludeFileNames.Count -ne 16 -or $saved.excludeFileNames -notcontains 'icon.ico' -or
+        [Array]::IndexOf($saved.excludeFileNames, "Icon`r") -lt 0 -or $saved.totalSizeBytes -ne 3 -or
         $saved.files[0].path -cne './Thumbs.db/desktop.ini.example') { throw 'Unexpected scoped inventory' }
     $null = & $tool -Mode Verify -Path $root -ManifestPath $scoped -SkipCommonFiles -Strict
     if ($LASTEXITCODE -ne 0) { throw 'Explicit matching scope rejected' }
@@ -202,7 +203,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'README opt-out creation failed.' }
     $prior = ConvertFrom-Json ([IO.File]::ReadAllText($previous))
     if ($prior.files.Count -ne 1 -or $prior.files[0].path -cne './ReadMe.MD') { throw 'README opt-out failed.' }
-    # Simulate a baseline created when the preset still covered 14 names.
+    # Simulate a baseline that included README.md.
     $prior.excludeFileNames = @($preset.excludeFileNames -ne 'README.md')
     [IO.File]::WriteAllText($previous, (ConvertTo-Json $prior -Depth 4))
     $null = Invoke-Check Verify 0 $previous -Strict
@@ -210,6 +211,22 @@ try {
     $null = Invoke-Check Verify 0 $current -Strict
     if ((Invoke-Check Verify 1 $previous -Strict) -notmatch 'missing=1 unexpected=1') {
       throw 'Verification dropped README.md from the previous baseline.'
+    }
+  }
+  if ([IO.Path]::DirectorySeparatorChar -eq '/') {
+    & {
+      $root = [IO.Directory]::CreateDirectory((Join-Path $fixture.FullName 'Finder')).FullName
+      $icon = Join-Path $root "iCoN`r"
+      $current = Join-Path $fixture.FullName 'finder.json'
+      $all = Join-Path $fixture.FullName 'finder-all.json'
+      [IO.File]::WriteAllText($icon, 'icon')
+      [IO.File]::WriteAllText((Join-Path $root 'Icon'), 'keep')
+      $null = Invoke-Check Create 0 $current
+      $null = & $tool -Mode Create -Path $root -ManifestPath $all -SkipCommonFiles:$false
+      if ($LASTEXITCODE) { throw 'Finder icon opt-out failed.' }
+      [IO.File]::WriteAllText($icon, 'changed')
+      if ((Invoke-Check Verify 0 $current -Strict) -notmatch 'files=1 .*excludedFiles=1') { throw 'Incorrect Finder icon scope.' }
+      $null = Invoke-Check Verify 1 $all -Strict
     }
   }
   # Change a file after it has been read but before the post-hash check.

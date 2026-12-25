@@ -683,13 +683,13 @@ powershell.exe -NoProfile -File ".\scripts\powershell\batch-convert-name-case.ps
 
 ### Skip common files
 
-File renaming utilities, monthly organization, directory size and count calculations, and manifest creation skip these 15 filenames by default. Use `-SkipCommonFiles:$false` to opt out. Listed asset copying and cleanup tools do not use this preset.
+File renaming utilities, monthly organization, directory size and count calculations, and manifest creation skip these 16 filenames by default. Use `-SkipCommonFiles:$false` to opt out. Listed asset copying and cleanup tools do not use this preset.
 
 - **Git metadata and conventions:** `.git` (file), `.gitignore`, `.gitattributes`, `.gitmodules`, `.mailmap`, `.git-blame-ignore-revs`, and `.gitkeep`.
 - **Editor and build configuration:** `.editorconfig`, `.dockerignore`, and `.npmignore`.
 - **Documentation:** `README.md`, including `readme.md` and `ReadMe.MD`. The preset does not match `README.txt`, `README_CN.md`, or `README_20261222.md`.
 - **OS-generated files:** `.DS_Store`, `Thumbs.db`, and `desktop.ini`.
-- **Folder icons:** `icon.ico` only, not all `.ico` files.
+- **Folder icons:** `icon.ico` and the macOS Finder filename `` "Icon`r" `` (PowerShell notation for `Icon` followed by a carriage return). The preset does not match `Icon`, `Icon?`, `IconA`, or other `.ico` files.
 
 The switch matches exact original filenames, case-insensitively, at every scanned depth. For renames, it does not change hidden-file handling or directory mode. A skipped file can still block a rename if it occupies the destination. For manifests, the exclusions apply to both visible and hidden regular files.
 
@@ -915,6 +915,44 @@ node scripts/typescript/src/fetch-complete-branches.ts --path "<clone>"
 
 ## Bash
 
+### Set Finder folder icons
+
+Use `batch-set-folder-icons.sh` on macOS with Bash 3.2 or later. It uses built-in
+`osascript`, AppKit, ImageIO, `find` and `xattr`. No Homebrew packages are required.
+
+Preview the selected folder and its descendants, then apply the reviewed changes:
+
+```bash
+bash scripts/bash/batch-set-folder-icons.sh --path "/Volumes/Photos"
+bash scripts/bash/batch-set-folder-icons.sh --path "/Volumes/Photos" --apply
+```
+
+Each folder uses its own regular file named `icon.ico` (case-insensitive).
+The image must decode as ICO. Renaming a PNG to `icon.ico` does not qualify.
+Folders without one inherit nothing and do not count as candidates. The script
+does not follow symlinks, parse `Desktop.ini`, convert images or edit source files.
+It skips ambiguous case variants and protects unrecognized Finder icon resources
+even with `--overwrite`.
+
+- `--path <directory>` (required): Use a real directory path without symlink components.
+- `--apply`: Set icons. Without this flag, the script only previews changes.
+- `--overwrite`: Include folders with existing custom icons. Preview with this flag before adding `--apply`; replacing an icon does not back it up.
+- `--exclude-name <name>`: Add an exact, case-insensitive directory name. Repeat for more names. Excluded trees are pruned; selecting a root inside one is an error. Use `--exclude-name=-archive` for a name starting with a hyphen.
+- `--no-default-exclusions`: Disable the [built-in directory list](#exclude-directory-names). Explicit exclusions still apply.
+- `-h`, `--help`: Show usage.
+
+`[PREVIEW]` and `[UPDATED]` identify proposed and verified assignments.
+`[SKIPPED]` explains protected or ambiguous candidates. `[FAILED]` indicates a
+folder error; independent candidates continue. Exit status is `0` for success
+including skips, `1` for operational errors or an incomplete scan, and `2` for
+invalid arguments or targets. Completed changes are not rolled back.
+
+Finder can create a hidden `Icon` file ending in a carriage return and set
+`com.apple.FinderInfo` on the folder. Copies that strip resource forks or
+extended attributes can lose the icon. The [PowerShell common-file preset](#skip-common-files)
+excludes both icon files. Existing manifests use their recorded exclusions.
+See the [tested migration](./PLAYGROUND.read.md#finder-apply-windows-folder-icons).
+
 ### Set local Git identity
 
 `bash scripts/bash/batch-set-git-identity.sh --path "<parent-directory>" --username "<name>" --useremail "<email>"` sets Git author information in child repositories, not in global config. [Original guide](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.0.0) · [简体中文](http://blog.mazey.net/2956.html).
@@ -994,6 +1032,7 @@ The image invokes `scripts/bash/docker-entrypoint.sh` with the configured comman
 
 ### Tests
 
+- **Finder folder icons:** Run `bash scripts/bash/test/test-batch-set-folder-icons.sh` on macOS for the native AppKit checks and controlled traversal tests.
 - **Git helpers:** Run `bash scripts/bash/test/test-batch-set-git-identity.sh` or `bash scripts/bash/test/test-fetch-complete-branches.sh` for the corresponding Git helper. [test.sh](./bash/test/test.sh) only prints a timestamp.
 
 #### Container smoke test

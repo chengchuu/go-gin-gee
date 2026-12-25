@@ -160,12 +160,12 @@ function Test-CommonFileExclusions {
 
   . (Join-Path (Split-Path -Parent $PSScriptRoot) 'lib/common-file-names.ps1')
   [string[]]$expected = '.git', '.gitignore', '.gitattributes', '.gitmodules', '.mailmap', '.git-blame-ignore-revs',
-    '.gitkeep', '.editorconfig', '.dockerignore', '.npmignore', 'README.md', '.DS_Store', 'Thumbs.db', 'desktop.ini', 'icon.ico'
+    '.gitkeep', '.editorconfig', '.dockerignore', '.npmignore', 'README.md', '.DS_Store', 'Thumbs.db', 'desktop.ini', 'icon.ico', "Icon`r"
   if (!$commonFileNames.SetEquals($expected)) { throw 'Unexpected common-file preset.' }
-  foreach ($name in 'README.md','readme.md','ReadMe.MD') {
+  foreach ($name in 'README.md','readme.md','ReadMe.MD',"iCoN`r") {
     if (!$commonFileNames.Contains($name)) { throw "Expected common filename: $name" }
   }
-  foreach ($name in 'README.txt','README_CN.md','README_20261222.md') {
+  foreach ($name in 'README.txt','README_CN.md','README_20261222.md','Icon','Icon?','IconA','Icon\r',"Icon`n") {
     if ($commonFileNames.Contains($name)) { throw "Unexpected common filename: $name" }
   }
 

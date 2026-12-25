@@ -54,6 +54,10 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 - [Empty directories: Find empty subtrees](#empty-directories-find-empty-subtrees)
 - [Music libraries: Preview orphan LRC cleanup](#music-libraries-preview-orphan-lrc-cleanup)
 
+**Finder customization**
+
+- [Finder: Apply Windows folder icons](#finder-apply-windows-folder-icons)
+
 **Web maintenance**
 
 - [Nginx error logs: Extract missing assets since a timestamp](#nginx-error-logs-extract-missing-assets-since-a-timestamp)
@@ -650,6 +654,31 @@ Remove `-WhatIf` to apply the changes after reviewing the preview.
 Only the preview was confirmed successful. Actual renaming has not been verified.
 
 This Windows 10 preview predates default subtree protection and did not use `-ExcludeNames`. For new runs, see [Exclude directory names](./README.md#exclude-directory-names) for the current defaults and overrides.
+
+## Finder: Apply Windows folder icons
+
+The [folder icon utility](./README.md#set-finder-folder-icons) applied local
+Windows ICO files to two temporary folders on Intel macOS 12.7.6 with Bash 3.2.57.
+The root name included spaces, brackets and Chinese characters. The child name
+included a newline.
+
+```bash
+LC_ALL=en_US.UTF-8 /bin/bash scripts/bash/test/test-batch-set-folder-icons.sh
+```
+
+Preview proposed two updates without creating icon files. Apply updated both
+folders. A second apply skipped both, and `--apply --overwrite` refreshed both.
+The ICO files and `Desktop.ini` retained their SHA-256 hashes. An invalid ICO
+produced a failure. The test simulated conflicting case variants because the
+volume was case-insensitive.
+
+To refresh existing icons in another tree, review the preview before running
+the second command. These paths are illustrative:
+
+```bash
+bash scripts/bash/batch-set-folder-icons.sh --path "/Volumes/Photos" --overwrite
+bash scripts/bash/batch-set-folder-icons.sh --path "/Volumes/Photos" --overwrite --apply
+```
 
 ## Empty directories: Find empty subtrees
 

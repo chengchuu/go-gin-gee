@@ -38,7 +38,6 @@ func main() {
 			}
 		}
 	} else {
-		// script.ListFiles("./assets").ExecForEach("cp -R {{.}} .").Stdout()
 		logger.Fatal("No files specified to copy. Use -copyData flag.")
 	}
 

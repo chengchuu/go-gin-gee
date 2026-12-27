@@ -12,6 +12,7 @@ func TestHealthCheckRunsDailyAtTenShanghai(t *testing.T) {
 	for _, now := range []time.Time{
 		time.Date(2026, 1, 3, 1, 0, 0, 0, time.UTC),
 		time.Date(2026, 7, 3, 3, 0, 0, 0, time.UTC),
+		time.Date(2026, 12, 31, 2, 0, 0, 0, time.UTC),
 	} {
 		t.Run(now.Format(time.RFC3339), func(t *testing.T) {
 			scheduler, err := gocron.NewScheduler(gocron.WithLocation(time.UTC), gocron.WithClock(clockwork.NewFakeClockAt(now)))

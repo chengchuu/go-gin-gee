@@ -79,6 +79,30 @@ func TestAccessLogAppendAndRequestFormat(t *testing.T) {
 	}
 }
 
+func TestRecoveredPanicStaysOutOfAccessLog(t *testing.T) {
+	previousConfig, previousMode := config.Config, gin.Mode()
+	previousWriter, previousErrorWriter := gin.DefaultWriter, gin.DefaultErrorWriter
+	t.Cleanup(func() {
+		config.Config = previousConfig
+		gin.SetMode(previousMode)
+		gin.DefaultWriter, gin.DefaultErrorWriter = previousWriter, previousErrorWriter
+	})
+	config.Config = &config.Configuration{}
+	gin.SetMode(gin.TestMode)
+	gin.DefaultErrorWriter = io.Discard
+	var log strings.Builder
+	app := router.Setup(&log)
+	app.GET("/panic", func(*gin.Context) { panic("private detail") })
+	response := httptest.NewRecorder()
+	app.ServeHTTP(response, httptest.NewRequest("GET", "/panic", nil))
+	if response.Code != 500 || response.Body.Len() != 0 {
+		t.Fatalf("unexpected panic response: %d %q", response.Code, response.Body.String())
+	}
+	if !strings.Contains(log.String(), "GET /panic HTTP/1.1 500 ") || strings.Contains(log.String(), "private detail") {
+		t.Fatalf("unexpected panic access log: %q", log.String())
+	}
+}
+
 func TestAccessLogClosesOnInitializationPanic(t *testing.T) {
 	previous := gin.DefaultWriter
 	var file *os.File

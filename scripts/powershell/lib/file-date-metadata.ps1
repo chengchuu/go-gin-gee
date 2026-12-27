@@ -1,0 +1,227 @@
+. (Join-Path $PSScriptRoot 'exiftool-read.ps1')
+. (Join-Path $PSScriptRoot 'exiftool-warnings.ps1')
+
+function Get-FileDateMetadataKind([string]$Extension, [string]$Reader) {
+  if ($Reader -eq 'Filename') { return }
+  switch -CaseSensitive -Regex ($Extension.ToLowerInvariant()) {
+    '\A\.(?:jpg|jpeg|tif|tiff|heic|heif)\z' { return 'Image' }
+    '\A\.(?:mp4|mov)\z' { return 'Video' }
+    '\A\.m4a\z' { if ($Reader -eq 'ExifTool') { return 'Audio' } }
+  }
+}
+
+function Convert-ExifToolFileDate([string]$Value, [string]$Source, [string]$Path, [switch]$AllowDateOnly) {
+  $match = [regex]::Match($Value, '^(?<date>[0-9]{4}[:-][0-9]{2}[:-][0-9]{2})(?:[ T](?<time>[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:?[0-9]{2})?)?$')
+  if (!$match.Success) { return }
+  $day = $match.Groups['date'].Value.Replace('-', ':')
+  $time = $match.Groups['time'].Value
+  $candidate = if ($time) {
+    if ($Source.StartsWith('QuickTime:', [StringComparison]::Ordinal) -and "$day $time" -eq '1904:01:01 00:00:00') { return }
+    ConvertTo-FileDate "$day $time" 'yyyy:MM:dd HH:mm:ss' $Source
+  } else {
+    ConvertTo-FileDate $day 'yyyy:MM:dd' $Source
+  }
+  if (!$candidate -and $Path) {
+    Write-Warning "Invalid $Source date '$Value' in '$Path' (minimum $minimumNameDateText); ignoring this candidate."
+  }
+  if ($time -or $AllowDateOnly) { return $candidate }
+}
+
+function Convert-ExifToolFileMetadata($Record, [string]$Kind, [switch]$Probe) {
+  # Conditional warning policies probe dates before the actual selection pass.
+  $path = if (!$Probe) { $Record.SourceFile }
+  $priority = $fallback = $null
+  switch ($Kind) {
+    'Image' {
+      $priority = Convert-ExifToolFileDate $Record.'ExifIFD:DateTimeOriginal' 'EXIF:DateTimeOriginal' $path
+      if (!$priority) {
+        $day = $Record.'IPTC:DateCreated'
+        $time = $Record.'IPTC:TimeCreated'
+        $fallback = Convert-ExifToolFileDate $day 'IPTC:DateCreated' $path -AllowDateOnly
+        if ($fallback -and $time) {
+          $timed = Convert-ExifToolFileDate "$day $time" 'IPTC:DateCreated' $path
+          if ($timed) { $fallback = $timed }
+        }
+        if (!$fallback) {
+          $fallback = Convert-ExifToolFileDate $Record.'XMP-photoshop:DateCreated' 'XMP-photoshop:DateCreated' $path -AllowDateOnly
+        }
+      }
+    }
+    'Video' {
+      $priority = Convert-ExifToolFileDate $Record.'Keys:CreationDate' 'QuickTime:CreationDate' $path
+      if (!$priority) { $priority = Convert-ExifToolFileDate $Record.'QuickTime:CreateDate' 'QuickTime:CreateDate' $path }
+    }
+    'Audio' { $priority = Convert-ExifToolFileDate $Record.'QuickTime:CreateDate' 'QuickTime:CreateDate' $path }
+  }
+  [pscustomobject]@{ Priority = $priority; Fallback = $fallback }
+}
+
+function Read-ExifToolFileDates([string]$Application, $Items) {
+  if (!$Items.Count) { return }
+  $paths = @($Items | ForEach-Object { $_.FullName })
+  $result = Invoke-ExifToolDateRead $Application $paths
+  if ($result.ExitCode -ne 0) {
+    $detail = Get-ExifToolExitDetails $result $paths
+    throw "ExifTool metadata read failed (exit $($result.ExitCode)): $detail"
+  }
+  if (![string]::IsNullOrWhiteSpace($result.ErrorText)) {
+    throw "ExifTool metadata read failed (stderr): $($result.ErrorText.Trim())"
+  }
+  ConvertFrom-ExifToolFileDates $result.Json $paths
+}
+
+function Test-RecoverableExifToolWarning([string]$Message, $Record) {
+  $warningKind = Get-ExifToolWarningKind $Message
+  if ($warningKind -cin @(
+    'IPTCDigestMismatch', 'UserCommentEncoding', 'GPSProcessingMethodEncoding', 'ICCProfileLength',
+    'UnrecognizedMakerNotes', 'MotionPhotoTrailer', 'DocumentAncestorsLimit', 'PNGMetadataAfterIDAT'
+  )) {
+    return $true
+  }
+  if ($warningKind -cin 'MalformedAPP1EXIF', 'PhotoshopIRBBIM04') {
+    $kind = Get-FileDateMetadataKind ([IO.Path]::GetExtension($Record.SourceFile)) 'ExifTool'
+    if ($kind) {
+      $irb = $warningKind -ceq 'PhotoshopIRBBIM04'
+      if ($irb -and $kind -ne 'Image') { return $false }
+      $dates = Convert-ExifToolFileMetadata $Record $kind -Probe
+      # The IRB warning permits primary EXIF, not IPTC or XMP fallback dates.
+      if ($dates.Priority) { return $irb }
+      if ($dates.Fallback) { return $false }
+      # Family 4 instance tags can expose a date that the normal selector does not use.
+      foreach ($property in $Record.PSObject.Properties) {
+        if ($property.Name -match '\A([^:]+):Copy[0-9]+:([^:]+)\z') {
+          $tag = "$($Matches[1]):$($Matches[2])"
+          $dates = Convert-ExifToolFileMetadata ([pscustomobject]@{ $tag = $property.Value }) $kind -Probe
+          if ($dates.Priority -or $dates.Fallback) { return $false }
+        }
+      }
+      return $true
+    }
+  }
+  return $false
+}
+
+function Get-ExifToolExitDetails($Result, [string[]]$Paths) {
+  $details = [Collections.Generic.List[string]]::new()
+  $warnings = [Collections.Generic.List[string]]::new()
+  $recoverableSample = [Collections.Generic.List[string]]::new()
+  $recoverableCount = 0
+  $stderr = ([string]$Result.ErrorText).Trim()
+  $reported = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  if (![string]::IsNullOrWhiteSpace($Result.Json)) {
+    try {
+      # Read diagnostics only. A failed process never supplies usable dates.
+      Read-ExifToolDateRecords $Result.Json | ForEach-Object {
+        $record = $_
+        $file = $record.SourceFile
+        if ($file -and [IO.Path]::IsPathRooted($file)) {
+          $null = $reported.Add([IO.Path]::GetFullPath($file))
+        }
+        foreach ($property in $record.PSObject.Properties) {
+          if ($property.Name -match '\AExifTool:(?:Copy[0-9]+:)?(Warning|Error)\z' -and
+              ![string]::IsNullOrWhiteSpace($property.Value)) {
+            $kind = $Matches[1]
+            if ($kind -ieq 'Error') {
+              $details.Add("$file -- Error: $($property.Value)")
+            } elseif (Test-RecoverableExifToolWarning $property.Value $record) {
+              $recoverableCount++
+              if ($recoverableSample.Count -lt 3) {
+                $recoverableSample.Add("$file -- Warning: $($property.Value)")
+              }
+            } else {
+              $warnings.Add("$file -- Warning: $($property.Value)")
+            }
+          }
+        }
+      }
+    } catch {
+      $details.Add("Could not read JSON diagnostics: $($_.Exception.Message)")
+    }
+  }
+  if ($stderr) { $details.Add("stderr: $stderr") }
+  $details.AddRange($warnings)
+  $noDiagnostics = !$details.Count
+  if ($recoverableCount) {
+    $details.Add("ExifTool also reported $recoverableCount recoverable JSON warning record(s).")
+    if ($noDiagnostics) {
+      $details.Add('No stderr or fatal JSON diagnostic explains the nonzero exit.')
+      $details.Add('Sample recoverable warnings (not confirmed causes):')
+      $details.AddRange($recoverableSample)
+    }
+  } elseif ($noDiagnostics) {
+    $details.Add('ExifTool reported no stderr or JSON diagnostics.')
+  }
+  $missing = @($Paths | Where-Object { !$reported.Contains($_) })
+  if ($missing.Count) {
+    $sample = ($missing | Select-Object -First 3) -join "', '"
+    $details.Add("No JSON record for $($missing.Count) of $($Paths.Count) input file(s); first paths: '$sample'.")
+  } elseif ($noDiagnostics) {
+    $details.Add("All $($Paths.Count) input files returned records; no failing file was identified.")
+  }
+  return ($details -join "`n")
+}
+
+function Invoke-ExifToolDateRead([string]$Application, [string[]]$Paths) {
+  Invoke-ExifToolRead $Application $Paths '-api QuickTimeUTC=0 -EXIF:DateTimeOriginal -IPTC:DateCreated -IPTC:TimeCreated -XMP-photoshop:DateCreated -Keys:CreationDate -QuickTime:CreateDate'
+}
+
+function Read-ExifToolDateRecords([string]$Json) {
+  Read-ExifToolRecords $Json 'metadata' '\A(?:ExifIFD|IPTC|XMP-photoshop|Keys|QuickTime):'
+}
+
+function ConvertFrom-ExifToolFileDates([string]$Json, [string[]]$Paths) {
+  $records = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)
+  $requested = [Collections.Generic.HashSet[string]]::new($Paths, [StringComparer]::Ordinal)
+  foreach ($record in (Read-ExifToolDateRecords $Json)) {
+    if ($record.SourceFile -isnot [string] -or
+        ![IO.Path]::IsPathRooted($record.SourceFile) -or
+        ([IO.Path]::DirectorySeparatorChar -eq '\' -and [IO.Path]::GetPathRoot($record.SourceFile).Length -lt 3)) {
+      throw 'ExifTool metadata read failed: expected a record with an absolute SourceFile.'
+    }
+    $file = [IO.Path]::GetFullPath($record.SourceFile)
+    if (!$requested.Contains($file)) { throw "ExifTool returned an unexpected metadata result for '$file'." }
+    if ($records.ContainsKey($file)) { throw "ExifTool returned duplicate metadata results for '$file'." }
+    $fatal = @(foreach ($property in $record.PSObject.Properties) {
+      if ($property.Name -match '\AExifTool:(?:Copy[0-9]+:)?(Warning|Error)\z') {
+        $kind = $Matches[1]
+        $diagnostic = $property.Value
+        if ($kind -ieq 'Warning' -and (Test-RecoverableExifToolWarning $diagnostic $record)) {
+          Write-Warning "ExifTool warning for '${file}': $diagnostic"
+        } else {
+          "${kind}: $diagnostic"
+        }
+      }
+    })
+    if ($fatal.Count) { throw "ExifTool metadata read failed for '${file}': $($fatal -join '; ')" }
+    $records.Add($file, $record)
+  }
+  foreach ($path in $paths) {
+    if (!$records.ContainsKey($path)) { throw "ExifTool returned no metadata result for '$path'." }
+  }
+  return ,$records
+}
+
+function Read-WindowsShellFileDate($Shell, $Item, [string]$Kind) {
+  $property = if ($Kind -eq 'Image') { 'System.Photo.DateTaken' } else { 'System.Media.DateEncoded' }
+  $folder = $Shell.NameSpace($Item.DirectoryName)
+  if (!$folder) { throw "Windows Shell could not open '$($Item.DirectoryName)'." }
+  try {
+    $file = $folder.ParseName($Item.Name)
+    if (!$file) { throw "Windows Shell could not open '$($Item.FullName)'." }
+    try { $value = $file.ExtendedProperty($property) }
+    finally { $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($file) }
+  } finally { $null = [Runtime.InteropServices.Marshal]::ReleaseComObject($folder) }
+  Convert-WindowsShellFileDate $value $property $Item.FullName
+}
+
+function Convert-WindowsShellFileDate($Value, [string]$Property, [string]$Path) {
+  $date = if ($Value -is [datetime]) {
+    if (Test-SupportedNameDate $Value) {
+      New-FileDate ($Value.AddTicks(-($Value.Ticks % [TimeSpan]::TicksPerSecond))) $true $Property
+    } else {
+      Write-Warning "$Property in '$Path' is before $minimumNameDateText; ignoring it."
+    }
+  }
+  if ($Property -eq 'System.Photo.DateTaken') { [pscustomobject]@{ Priority = $date; Fallback = $null } }
+  else { [pscustomobject]@{ Priority = $null; Fallback = $date } }
+}

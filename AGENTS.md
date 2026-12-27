@@ -53,13 +53,16 @@ or use an existing application database for validation.
     Default initialization copies it to `data/config.json`, also used for local
     development. Set `Server.Mode` in the local copy when debug mode is needed.
 - `docs/`
-  - Contains both generated Swagger artifacts and hand-maintained API and dependency guides. For documented endpoint changes, update the controller annotations and regenerate Swagger using the command in the [project README](./README.md); do not hand-edit generated output.
+  - Contains generated Swagger artifacts. For documented endpoint changes, update the controller annotations and regenerate Swagger using the command in the [project README](./README.md); do not hand-edit generated output.
+- `guides/`
+  - Contains hand-maintained API and dependency guides, implementation plans, and validation records.
 - `Dockerfile`
   - Multi-stage build for packaging the API.
 
 ### Utility scripts
 
-- Use the [script CLI reference](./scripts/README.md) to select a command by task and runtime. Go commands live under `scripts/<tool>/` in the root Go module; TypeScript entry points are in `scripts/typescript/src/`; PowerShell and Bash utilities are in their respective language directories. These tools are outside the API request path.
+- PowerShell filesystem utilities share [directory exclusions](./scripts/README.md#exclude-directory-names) via `scripts/powershell/lib/directory-exclusions.ps1`. Prune before traversal and preserve protected descendants during mutations. Manifest verification must use the baseline’s scope.
+- Use the [script CLI reference](./scripts/README.md) to select a command by task and runtime. The independent [Go utilities module](./scripts/go/go.mod) must build without the application or a workspace. Run `go -C scripts/go run ./<tool>` from the repository root; relative file arguments resolve from `scripts/go/`. The initializer stays in the root module at `scripts/init/`. TypeScript entry points are in `scripts/typescript/src/`; PowerShell and Bash utilities are in their respective language directories. These tools are outside the API request path.
 - When asked for a command, use the actual script parameters and the user's shell. Ask if the target or recursive scope is unclear. Show a supported preview first for renames or deletions; some scripts have no preview. A request for a command is not permission to execute it.
 - The [script playground](./scripts/PLAYGROUND.read.md) records worked cases, not the CLI contract. Add a case after a confirmed successful run, with its goal, shell/OS, redacted command, observed result, and table-of-contents link. Distinguish a successful preview from actual changes.
 
@@ -122,7 +125,7 @@ Flow:
 - `set` uses upsert semantics.
 - `increment` uses atomic database arithmetic and a dedicated counter table.
 - The key-value endpoints follow the project API response convention.
-- Writes require `X-API-Key` from `Data.KVAPIKeys` (401 if missing, 403 if invalid). Public entries allow anonymous reads; unauthorized reads of private entries return the same 404 as missing keys. See the [KV contract](./docs/KEY_VALUE.md).
+- Writes require `X-API-Key` from `Data.KVAPIKeys` (401 if missing, 403 if invalid). Public entries allow anonymous reads; unauthorized reads of private entries return the same 404 as missing keys. See the [KV contract](./guides/KEY_VALUE.md).
 
 ### Short links
 
@@ -173,7 +176,7 @@ Special behavior:
 Flow:
 
 1. Site list is read from config.
-2. Each site is checked via HTTP using `resty`.
+2. Site checks use `net/http` with a five-second timeout. Inspect the first response when expecting HTTP 301; otherwise follow the default redirect policy.
 3. An HTML report is written to `log/robot.html`.
 4. A summary message may be sent to a Discord webhook when `Data.WebhookID` and `Data.WebhookToken` are configured in JSON.
 5. `/api/gee/webhook-message` reuses the Discord sender and is disabled unless `Data.EnableWebhookAPI` is `on` with a matching `X-Webhook-API-Key`.
@@ -315,8 +318,8 @@ This convention applies to the key-value API and future newly added JSON APIs. E
 
 ### Validation
 
-- The root [Go module](./go.mod) requires Go 1.25.0 and suggests toolchain 1.25.13. The [Go and Docker workflow](./.github/workflows/docker-publish.yml) runs tests, builds, race tests, vet, module consistency, and whitespace checks with CGO enabled and automatic toolchain switching disabled.
-- Database-backed regressions use [isolated fixtures](./internal/testutil/database.go): temporary SQLite by default, or a randomly named database on a dedicated loopback MySQL/PostgreSQL instance. See [dependency maintenance](./docs/DEPENDENCY_MAINTENANCE.md) for test-only settings. CI covers MySQL 8.4.6 and PostgreSQL 17.6; it does not establish MySQL 5.5 compatibility.
+- The [application](./go.mod) and [scripts](./scripts/go/go.mod) modules require Go 1.26.0 and suggest toolchain 1.27.5. Root `go test ./...` skips the nested module; run `go -C scripts/go test ./...` separately. The [Go and Docker workflow](./.github/workflows/docker-publish.yml) checks each module independently with CGO enabled, `GOWORK=off`, and automatic toolchain switching disabled.
+- Database-backed regressions use [isolated fixtures](./internal/testutil/database.go): temporary SQLite by default, or a randomly named database on a dedicated loopback MySQL/PostgreSQL instance. See [dependency maintenance](./guides/DEPENDENCY_MAINTENANCE.md) for test-only settings. CI covers MySQL 8.4.6 and PostgreSQL 17.6; it does not establish MySQL 5.5 compatibility.
 - PRs targeting `main` build AMD64 and ARM64 images without pushing. The publishing workflow pushes on `release/v1` branch pushes. The separate [native ARM64 smoke workflow](./.github/workflows/arm64-smoke.yml) loads a local image and tests startup and persistence across restart without publishing.
 - Go tests do not exercise the other script runtimes. For TypeScript, use the [package scripts](./scripts/typescript/package.json) for tests, type checking, and linting. For PowerShell or Bash, run the matching regression script under `scripts/powershell/test/` or `scripts/bash/test/`. Report which shell/platform was actually tested.
 

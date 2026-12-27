@@ -20,6 +20,8 @@ undefined/
 temp/
 .sass-cache/
 .gocache/
+/go.work
+/go.work.sum
 .idea
 *.suo
 *.ntvs*

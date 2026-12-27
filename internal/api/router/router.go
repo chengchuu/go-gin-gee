@@ -3,6 +3,7 @@ package router
 import (
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 
 	"github.com/chengchuu/go-gin-gee/internal/api/controllers"
@@ -43,7 +44,10 @@ func Setup(accessLog io.Writer) *gin.Engine {
 			param.ErrorMessage,
 		)
 	}))
-	app.Use(gin.Recovery())
+	// Keep panic details in Gin's recovery log, not c.Errors in the access log.
+	app.Use(gin.CustomRecovery(func(c *gin.Context, _ any) {
+		c.AbortWithStatus(http.StatusInternalServerError)
+	}))
 	switch conf.Data.EnableCORS {
 	case "on":
 		logger.Info("CORS enabled")

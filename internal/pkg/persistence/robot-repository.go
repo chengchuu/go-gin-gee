@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	displayedPassedSitesLimit = 3
+	displayedPassedSitesLimit = 0
 )
 
 var discordWebhookBaseURL = "https://discord.com/api/webhooks"

@@ -27,7 +27,6 @@ func TestBuildHealthCheckMarkdownPreservesContent(t *testing.T) {
 	got := buildHealthCheckMarkdown(healthySites, failedSites)
 	want := "Robot Check Result:\n" +
 		"All: 2 | Passed: 1 | Failed: 1\n" +
-		"Alpha OK\n" +
 		"Beta FAIL\n" +
 		"Error Code: 503\n" +
 		"Link: <https://beta.example>"
@@ -50,7 +49,7 @@ func TestBuildHealthCheckMarkdownPreservesLinksForDuplicateNames(t *testing.T) {
 	}
 }
 
-func TestBuildHealthCheckMarkdownLimitsPassedSites(t *testing.T) {
+func TestBuildHealthCheckMarkdownCountsPassedSitesWithoutListingThem(t *testing.T) {
 	healthySites := []SiteStatus{
 		{Name: "Delta", Code: 200, Link: "https://delta.example"},
 		{Name: "Alpha", Code: 200, Link: "https://alpha.example"},
@@ -58,17 +57,10 @@ func TestBuildHealthCheckMarkdownLimitsPassedSites(t *testing.T) {
 		{Name: "Bravo", Code: 200, Link: "https://bravo.example"},
 	}
 	got := buildHealthCheckMarkdown(healthySites, nil)
-	want := "Robot Check Result:\n" +
-		"All: 4 | Passed: 4 | Failed: 0\n" +
-		"Alpha OK\n" +
-		"Bravo OK\n" +
-		"Charlie OK"
+	want := "Robot Check Result:\nAll: 4 | Passed: 4 | Failed: 0"
 
 	if got != want {
 		t.Fatalf("buildHealthCheckMarkdown() = %q, want %q", got, want)
-	}
-	if strings.Contains(got, "Delta OK") {
-		t.Fatalf("buildHealthCheckMarkdown() included more than %d passed sites: %q", displayedPassedSitesLimit, got)
 	}
 }
 
@@ -182,7 +174,7 @@ func TestClearCheckResultSkipsNotificationWhenDiscordConfigMissing(t *testing.T)
 	if err != nil {
 		t.Fatalf("ClearCheckResult() error = %v, want nil when webhook config is missing", err)
 	}
-	want := "Robot Check Result:\nAll: 1 | Passed: 1 | Failed: 0\nAlpha OK"
+	want := "Robot Check Result:\nAll: 1 | Passed: 1 | Failed: 0"
 	if message.Content != want {
 		t.Fatalf("message.Content = %q, want %q", message.Content, want)
 	}
@@ -198,7 +190,7 @@ func TestConcurrentHealthChecksKeepSeparateResults(t *testing.T) {
 	config.Config = &config.Configuration{}
 	t.Cleanup(func() { config.Config = previous })
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
+		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
 
@@ -211,7 +203,8 @@ func TestConcurrentHealthChecksKeepSeparateResults(t *testing.T) {
 				t.Error(err)
 				return
 			}
-			if message.Content != "Robot Check Result:\nAll: 1 | Passed: 1 | Failed: 0\n"+name+" OK" {
+			want := "Robot Check Result:\nAll: 1 | Passed: 0 | Failed: 1\n" + name + " FAIL\nError Code: 503\nLink: <" + sites[0].Link + ">"
+			if message.Content != want {
 				t.Errorf("unexpected report for %s: %q", name, message.Content)
 			}
 		})
@@ -228,7 +221,7 @@ func TestConcurrentHealthChecksKeepSeparateResults(t *testing.T) {
 }
 
 func TestSendDiscordWebhookSendsExpectedRequestAndAccepts204(t *testing.T) {
-	expectedContent := "Robot Check Result:\nAll: 1 | Passed: 1 | Failed: 0\nAlpha OK"
+	expectedContent := "Robot Check Result:\nAll: 1 | Passed: 1 | Failed: 0"
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++

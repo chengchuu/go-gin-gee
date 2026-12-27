@@ -18,7 +18,7 @@ A small Go utility script to:
 
 ## Requirements
 
-Go 1.25.0 or later, as required by the [root module](../../../go.mod).
+Go 1.26.0 or later, as required by the [scripts module](../go.mod).
 
 Check your Go version:
 
@@ -33,13 +33,13 @@ go version
 Run from the repository root. Save the [sample input](#example) as `in.example.txt` or substitute your own path list. The command replaces the output file, so use a different file for input and output.
 
 ```bash
-go run ./scripts/go/dedupe-decode -in in.example.txt -out out1.example.txt
+go -C scripts/go run ./dedupe-decode -in ../../in.example.txt -out ../../out1.example.txt
 ```
 
 To preview the result on stdout without writing a file:
 
 ```bash
-go run ./scripts/go/dedupe-decode < in.example.txt
+go -C scripts/go run ./dedupe-decode < in.example.txt
 ```
 
 ---
@@ -55,10 +55,10 @@ Examples:
 
 ```bash
 # file -> file
-go run ./scripts/go/dedupe-decode -in input.txt -out output.txt
+go -C scripts/go run ./dedupe-decode -in ../../input.txt -out ../../output.txt
 
 # stdin -> stdout
-go run ./scripts/go/dedupe-decode < input.txt
+go -C scripts/go run ./dedupe-decode < input.txt
 ```
 
 ---

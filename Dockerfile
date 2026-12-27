@@ -1,5 +1,5 @@
 # STAGE: Go
-FROM golang:1.25.13-bookworm AS go-builder
+FROM golang:1.27.5-bookworm AS go-builder
 ENV CGO_ENABLED=1
 WORKDIR /gee
 # Dependencies

@@ -727,14 +727,19 @@ Previously, case conversion and text replacement accepted exclusions only in dir
 
 ## Go
 
-Use the repository’s [Go version](../go.mod).
+The six standalone tools share the [scripts module](./go/go.mod). Run the
+examples from the repository root. `go -C scripts/go` changes the working
+directory **before** running the tool. Use absolute paths or prefix repository-relative
+paths with `../../` (for example, `-reportPath="../../log/links.txt"`).
+Shell redirections and pipelines still use the shell's working directory.
+The [initializer](#initialize-runtime-files) stays in the [root module](../go.mod).
 
 ### Pull child repositories
 
-Runs `git pull` in immediate child repositories with an origin. This can update branches and working files. [Original guide](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.1.0) · [简体中文](http://blog.mazey.net/3035.html).
+Runs `git pull` in immediate child repositories with an origin. Skips symbolic links to directories but includes Git worktrees with a `.git` file. This can update branches and working files. [Original guide](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.1.0) · [简体中文](http://blog.mazey.net/3035.html).
 
 ```bash
-go run ./scripts/go/batch-git-pull -path="<parent-directory>"
+go -C scripts/go run ./batch-git-pull -path="<absolute-parent-directory>"
 ```
 
 | Parameter | Value | Required / default | Description |
@@ -747,7 +752,7 @@ go run ./scripts/go/batch-git-pull -path="<parent-directory>"
 Checks pages and assets under the given origin and path. See [scope, flags, and report format](./go/check-web-links/README.md). Output includes live results and a summary. Executable exit codes: `0` passed, `1` failed or incomplete, `2` invalid arguments; `go run` may report them differently.
 
 ```bash
-go run ./scripts/go/check-web-links -url="https://example.com/"
+go -C scripts/go run ./check-web-links -url="https://example.com/"
 ```
 
 | Parameter | Value | Required / default | Description |
@@ -766,7 +771,7 @@ go run ./scripts/go/check-web-links -url="https://example.com/"
 Crawls the configured domain and stops on bold text containing “warning.” See the [Colly background guide (Chinese)](./go/crawl-web-naruto/README.md).
 
 ```bash
-go run ./scripts/go/crawl-web-naruto -allowedDomain=example.com -firstURL=https://example.com/
+go -C scripts/go run ./crawl-web-naruto -allowedDomain=example.com -firstURL=https://example.com/
 ```
 
 | Parameter | Value | Required / default | Description |
@@ -782,7 +787,7 @@ go run ./scripts/go/crawl-web-naruto -allowedDomain=example.com -firstURL=https:
 Prints distinct paths from matching Nginx errors, one per line in first-seen order. See [input format and filtering](./go/extract-nginx-missing-files/README.md).
 
 ```bash
-go run ./scripts/go/extract-nginx-missing-files -in "<error-log>"
+go -C scripts/go run ./extract-nginx-missing-files -in "<absolute-error-log-path>"
 ```
 
 | Parameter | Value | Required / default | Description |
@@ -797,7 +802,7 @@ go run ./scripts/go/extract-nginx-missing-files -in "<error-log>"
 Prints decoded paths in first-seen order, skipping protocol-relative URLs and PHP/JSP paths. Input and output are one path per line. See [filtering rules](./go/dedupe-decode/README.md).
 
 ```bash
-go run ./scripts/go/dedupe-decode -in "<path-list>"
+go -C scripts/go run ./dedupe-decode -in "<absolute-path-list-file>"
 ```
 
 | Parameter | Value | Required / default | Description |
@@ -810,7 +815,7 @@ go run ./scripts/go/dedupe-decode -in "<path-list>"
 Invokes `npx eslint` through Bash. Use a project with ESLint configured and supply only trusted inputs: outer quoting does not protect paths containing shell metacharacters. `-esCom="--fix"` can rewrite files. [English guide](./go/eslint-files/README.md) · [简体中文](./go/eslint-files/README.zh-CN.md).
 
 ```bash
-go run ./scripts/go/eslint-files -files="file1.js,file2.js"
+go -C scripts/go run ./eslint-files -root="/path/to/project/" -files="file1.js,file2.js"
 ```
 
 | Parameter | Value | Required / default | Description |
@@ -837,7 +842,8 @@ go run ./scripts/init -copyData=config.json
 | --- | --- | --- | --- |
 | `-copyData` | Comma-separated filenames without spaces | `config.json,database.db,index.tmpl` | Select assets to copy. |
 
-**Tests:** Run `go test ./scripts/...` for Go utility tests.
+**Tests:** Run `go -C scripts/go test ./...` for the standalone tools.
+The root `go test ./...` covers the application and initializer, not the nested module.
 
 ## TypeScript
 

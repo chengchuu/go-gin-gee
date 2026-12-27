@@ -2,22 +2,23 @@ package main
 
 import (
 	"flag"
-	"fmt"
+	"log"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-
-	"github.com/bitfield/script"
-	"github.com/chengchuu/go-gin-gee/pkg/logger"
 )
 
 // Examples:
-// go run ./scripts/go/batch-git-pull -path="/Users/Web/web"
-// go run ./scripts/go/batch-git-pull -path="C:\Web\web"
+// go -C scripts/go run ./batch-git-pull -path="/Users/Web/web"
+// go -C scripts/go run ./batch-git-pull -path="C:\Web\web"
 // path required
 func main() {
-	logger.Println("Git Pull ...")
+	info := log.New(os.Stdout, "[INFO]  ", log.LstdFlags)
+	errLog := log.New(os.Stderr, "[ERROR] ", log.LstdFlags)
+	fatalLog := log.New(os.Stderr, "[FATAL] ", log.LstdFlags)
+	info.Println("Git Pull ...")
 	placeholder := "unknown"
 
 	// https://gobyexample.com/command-line-flags
@@ -25,80 +26,49 @@ func main() {
 	runCommands := flag.String("commands", "git pull", "commands")
 	flag.Parse()
 
-	logger.Println("projectPath:", *projectPath)
-	logger.Println("runCommands:", *runCommands)
+	info.Println("projectPath:", *projectPath)
+	info.Println("runCommands:", *runCommands)
 
 	if *projectPath == placeholder {
-		logger.Fatal("path is required")
+		fatalLog.Fatal("path is required")
 	}
 
-	// helper to check if repo has a remote configured
-	hasRemote := func(repoDir string) (string, error) {
-		// Use git -C <repoDir> config --get remote.origin.url
-		cmd := exec.Command("git", "-C", repoDir, "config", "--get", "remote.origin.url")
-		out, err := cmd.Output()
-		if err != nil {
-			return "", err
+	entries, err := os.ReadDir(*projectPath)
+	if err != nil {
+		fatalLog.Fatalf("read project directory: %v", err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
 		}
-		return strings.TrimSpace(string(out)), nil
+		repoDir := filepath.Join(*projectPath, entry.Name())
+		// Worktrees can have a .git file instead of a directory.
+		if _, err := os.Lstat(filepath.Join(repoDir, ".git")); err != nil {
+			if !os.IsNotExist(err) {
+				errLog.Printf("checking repository: %v", err)
+			}
+			continue
+		}
+		info.Printf("found repo: %s", repoDir)
+		remote, err := exec.Command("git", "-C", repoDir, "config", "--get", "remote.origin.url").Output()
+		if err != nil || strings.TrimSpace(string(remote)) == "" {
+			info.Printf("no remote found for %s\n-- Skipping --", repoDir)
+			continue
+		}
+
+		var cmd *exec.Cmd
+		if runtime.GOOS == "windows" {
+			cmd = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", *runCommands)
+		} else {
+			cmd = exec.Command("/bin/sh", "-c", *runCommands)
+		}
+		cmd.Dir = repoDir
+		result, err := cmd.CombinedOutput()
+		if err != nil {
+			errLog.Printf("error running commands in %s: %v", repoDir, err)
+		}
+		info.Printf("result:\n%s", result)
 	}
 
-	if runtime.GOOS == "windows" {
-		// Windows: use PowerShell; iterate .git folders under projectPath
-		script.ListFiles(fmt.Sprintf(`%s\*\.git`, *projectPath)).FilterLine(func(s string) string {
-			// compute repo dir (parent of .git)
-			repoDir := filepath.Dir(s)
-			logger.Info("found repo: %s", repoDir)
-
-			remoteURL, err := hasRemote(repoDir)
-			if err != nil || remoteURL == "" {
-				logger.Info("no remote found for %s\n-- Skipping --", repoDir)
-				return ""
-			}
-			logger.Info("remote for repo: %s", remoteURL)
-
-			// Build PowerShell command lines; quote path to handle spaces
-			cmdLines := fmt.Sprintf("Write-Output 'Path: %s'; ", repoDir)
-			cmdLines += fmt.Sprintf("Set-Location -LiteralPath '%s'; ", repoDir)
-			cmdLines += fmt.Sprintf("%s; ", *runCommands)
-			cmdLines += "Write-Output '-- All Done in PowerShell --'; "
-
-			cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", cmdLines)
-			result, err := cmd.CombinedOutput()
-			if err != nil {
-				logger.Error("error running commands in %s: %v", repoDir, err)
-			}
-			logger.Info("result:\n%s", result)
-			return ""
-		}).Stdout()
-	} else {
-		// Unix-like: iterate .git folders under projectPath
-		script.ListFiles(fmt.Sprintf("%s/*/.git", *projectPath)).FilterLine(func(s string) string {
-			repoDir := filepath.Dir(s)
-			logger.Info("found repo: %s", repoDir)
-
-			remoteURL, err := hasRemote(repoDir)
-			if err != nil || remoteURL == "" {
-				logger.Info("no remote found for %s\n-- Skipping --", repoDir)
-				return ""
-			}
-			logger.Info("remote for repo: %s", remoteURL)
-
-			cmdLines := fmt.Sprintf("echo Path: %s;", repoDir)
-			// quote repoDir to handle spaces
-			cmdLines += fmt.Sprintf("cd '%s';", repoDir)
-			cmdLines += fmt.Sprintf("%s;", *runCommands)
-			cmdLines += "echo '-- All Done in Shell --';"
-
-			cmd := exec.Command("/bin/sh", "-c", cmdLines)
-			result, err := cmd.CombinedOutput()
-			if err != nil {
-				logger.Error("error running commands in %s: %v", repoDir, err)
-			}
-			logger.Info("result:\n%s", result)
-			return ""
-		}).Stdout()
-	}
-
-	logger.Println("Git Pull Done.")
+	info.Println("Git Pull Done.")
 }

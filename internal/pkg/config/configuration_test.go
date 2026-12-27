@@ -1,14 +1,10 @@
 package config
 
 import (
-	"flag"
 	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
-
-	"github.com/spf13/pflag"
-	"github.com/spf13/viper"
 )
 
 func TestConfigurationPrecedence(t *testing.T) {
@@ -49,6 +45,61 @@ func TestConfigurationPrecedence(t *testing.T) {
 				t.Fatal("configuration collections changed")
 			}
 		})
+	}
+}
+
+func TestConfigurationJSONWithExplicitPath(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings file.conf")
+	content := `{
+		"Server": {"Port": "", "Mode": ""},
+		"Database": {"Port": "3306", "MaxLifetime": 7200, "MaxIdleConns": 50},
+		"Data": {
+			"Sites": [{"name": "Example", "link": "https://site.test", "code": 301}],
+			"SpecialLinks": [{"key": "a", "link": "https://link.test"}]
+		}
+	}`
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	prepareConfigurationTest(t, path)
+	os.Args = []string{"configuration-test", "--config-path=" + path}
+	Setup()
+	if Config.Server.Port != "3000" || Config.Server.Mode != "release" {
+		t.Fatal("empty server settings must use defaults")
+	}
+	if Config.Database.Port != "3306" || Config.Database.MaxLifetime != 7200 || Config.Database.MaxIdleConns != 50 {
+		t.Fatal("database settings were not decoded")
+	}
+	sites, links := Config.Data.Sites, Config.Data.SpecialLinks
+	if len(sites) != 1 || sites[0].Name != "Example" || sites[0].Link != "https://site.test" || sites[0].Code != 301 {
+		t.Fatal("site settings were not decoded")
+	}
+	if len(links) != 1 || links[0].Key != "a" || links[0].Link != "https://link.test" {
+		t.Fatal("special link settings were not decoded")
+	}
+}
+
+func TestConfigurationMalformedJSONUsesDefaults(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"Server":{"Port":"4321"},"Data":{"EnableCORS":"on"}} trailing`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	prepareConfigurationTest(t, path)
+	Setup()
+	if Config.Server.Port != "3000" || Config.Server.Mode != "release" {
+		t.Fatal("malformed JSON must not apply partial settings")
+	}
+	assertDataDefaults(t, Config.Data)
+}
+
+func TestConfigurationRejectsInvalidFieldTypes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	content := `{"Server":{"Port":"4321"},"Data":{"EnableWebhookAPI":"on","WebhookAPIKeys":123}}`
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := loadConfiguration(path); err == nil || got != nil {
+		t.Fatal("invalid fields must not return a partial configuration")
 	}
 }
 
@@ -222,11 +273,8 @@ func TestWarningConfigurationIndependentOfCORS(t *testing.T) {
 
 func prepareConfigurationTest(t *testing.T, path string) {
 	t.Helper()
-	previousArgs, previousFlags, previousPFlags, previousConfig := os.Args, flag.CommandLine, pflag.CommandLine, Config
+	previousArgs, previousConfig := os.Args, Config
 	os.Args = []string{"configuration-test", "--config-path", path}
-	flag.CommandLine = flag.NewFlagSet("configuration-test", flag.ContinueOnError)
-	pflag.CommandLine = pflag.NewFlagSet("configuration-test", pflag.ContinueOnError)
-	viper.Reset()
 	for _, key := range []string{"BASE_URL", "WEBHOOK_ID", "WEBHOOK_TOKEN", "ENABLECORS", "CONFIG_DATA_SITES"} {
 		t.Setenv(key, "")
 	}
@@ -234,7 +282,6 @@ func prepareConfigurationTest(t *testing.T, path string) {
 	// This unsupported environment variable must not select a config file.
 	t.Setenv("CONFIG-PATH", "ignored-by-explicit-flag.json")
 	t.Cleanup(func() {
-		os.Args, flag.CommandLine, pflag.CommandLine, Config = previousArgs, previousFlags, previousPFlags, previousConfig
-		viper.Reset()
+		os.Args, Config = previousArgs, previousConfig
 	})
 }

@@ -4,6 +4,153 @@ The [planned migration](DEPENDENCY_UPGRADE_PLAN.md) moved the project to Go 1.25
 
 This is a historical validation record, not a scan of the current checkout. Use [go.mod](../go.mod) for current versions and the [maintenance guide](DEPENDENCY_MAINTENANCE.md) for new upgrades. For example, the spreadsheet checkpoint below covers `go-excel`; the [current spreadsheet command](../scripts/typescript/README.md#count-url-parameters-in-an-excel-worksheet) uses TypeScript, and the Go module no longer requires `go-excel`.
 
+## Go security update (2026-12-26)
+
+The pre-upgrade scan (`govulncheck v1.4.0 ./...`, Go 1.25.13) reported 18
+reachable findings in the standard library and `golang.org/x/net`. These are
+static call paths across the API and scripts, not 18 confirmed API exploits.
+See [GO-2026-7051](https://pkg.go.dev/vuln/GO-2026-7051) and the
+[Go security releases](https://go.dev/doc/devel/release).
+
+- Raised the module minimum from 1.25.0 to 1.26.0, as required by
+  [x/net v0.65.0](https://github.com/golang/net/blob/v0.65.0/go.mod).
+  Updated the suggested toolchain, Bookworm builder and database CI job
+  from 1.25.13 to 1.27.5. The test matrix moved from 1.25.13/1.26.8
+  to 1.26.12/1.27.5.
+- Updated `x/net` v0.58.0 → v0.65.0 and `x/sys` v0.47.0 → v0.51.0.
+  The selected modules also require `x/crypto` v0.61.0, `x/text` v0.45.0,
+  `x/tools` v0.53.0, `x/mod` v0.43.0 and `x/sync` v0.25.0.
+- The first Go 1.27.5 scan found no reachable vulnerabilities but flagged
+  [GO-2026-4503](https://pkg.go.dev/vuln/GO-2026-4503) in a package imported
+  by the MySQL driver. Updated `filippo.io/edwards25519` v1.1.0 → v1.1.1
+  without changing the driver, application or schema.
+
+**Local checks:** macOS 12.7.6 AMD64, CGO enabled, `GOTOOLCHAIN=local`,
+temporary SQLite fixtures. Baseline tests passed on Go 1.25.13.
+Go 1.26.12 and 1.27.5 both passed `go test ./...`, `go test -race ./...`,
+`go build ./...`, `go vet ./...` and `go mod tidy -diff`. On each toolchain,
+`go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -show verbose ./...`
+reported no vulnerabilities. `go mod verify` passed on Go 1.27.5.
+The workflow YAML and version pins were checked locally, as was `git diff --check`.
+The Go 1.27.5 linker warned about the macOS 12 deployment target;
+[Go 1.27 requires macOS 13 or later](https://go.dev/doc/go1.27).
+Use Go 1.26.12 on Monterey.
+
+**Open checks:** Docker was unavailable, so neither architecture's image
+build or smoke test ran locally. No live MySQL or PostgreSQL tests or
+hosted workflow runs were verified for this update.
+
+For rollback, revert the module files, builder and CI pins together and
+rerun the [maintenance checks](DEPENDENCY_MAINTENANCE.md). This would
+restore the previous security findings. Deployment requires separate approval.
+
+## Standard library replacements (2026-12-26)
+
+Removed `bitfield/script` v0.25.1 and `samber/lo` v1.53.0. The Git utility
+now discovers repositories with `os.ReadDir` and sets `Cmd.Dir` instead of
+embedding paths in shell commands. ESLint filtering preserves order and
+duplicates. Health reports use each failed site's URL even when names repeat.
+Tidying dropped `gojq`, `timefmt-go` and `mvdan.cc/sh/v3`; it made the existing
+`go-internal` v1.11.0 requirement explicit for the `spf13/cast` test chain.
+
+On the same Mac, both toolchains passed tests, race tests, builds, vet and
+`go mod tidy -diff`. Go 1.26.12 also passed module verification and the
+`govulncheck` v1.11.0 scan. Git tests used a stub. Both utilities cross-built
+for Windows AMD64; Windows execution was not tested.
+
+### Configuration
+
+Replaced Viper v1.21.0 and pflag v1.0.10 with `flag`, `os` and `encoding/json`.
+Tidying removed eight indirect requirements. The loader retains the default
+path, switch and server defaults, and the nonempty `BASE_URL` override.
+Use the [example JSON types](../assets/data/config.json); the decoder does
+not coerce numbers to strings or strings to lists.
+
+Configuration tests passed before and after replacement on Go 1.26.12.
+Both toolchains passed the final tests, race tests, builds, vet and
+`go mod tidy -diff`. Go 1.26.12 also passed `go mod verify` and the
+`govulncheck` v1.11.0 scan.
+
+### HTTP requests
+
+Replaced Resty v2.17.2 with `net/http` for site checks and Discord webhooks.
+Both use five-second timeouts. Site checks inspect the initial response for
+expected 301s and otherwise follow redirects with cookies. Webhook transport
+and response-read failures omit the token-bearing URL.
+
+Focused tests passed before and after replacement on Go 1.26.12 using local
+HTTP fixtures only. Go 1.26.12 and 1.27.5 passed the full tests, race tests,
+builds, vet and `go mod tidy -diff`. Go 1.26.12 also passed `go mod verify`
+and the `govulncheck` v1.11.0 scan. No live Discord webhook was called.
+
+## Independent dependency updates (2026-12-26)
+
+The direct dependency check identified four same-module updates. Three were
+applied and tested separately without raising the Go 1.26.0 minimum:
+
+1. [gocron/v2](https://github.com/go-co-op/gocron/releases/tag/v2.23.2)
+   v2.22.0 → v2.23.2 (Go 1.22). The daily health check still schedules the
+   next 10:00 Shanghai run when started exactly at that time on December 31.
+   Only test dependency checksums changed alongside gocron, including
+   `testify` v1.12.1 and `go.yaml.in/yaml/v3` v3.0.5.
+2. [parse/v2](https://github.com/tdewolff/parse/compare/v2.8.16...v2.25.0)
+   v2.8.16 → v2.25.0 (Go 1.19). The CSS lexer and input reader were unchanged.
+   A regression checks that an `@import` hint does not carry over to the next
+   asset URL. No transitive changes.
+3. [Gin](https://github.com/gin-gonic/gin/releases/tag/v1.13.0)
+   v1.12.0 → v1.13.0 (Go 1.26). The new default recovery handler exposed panic
+   text in the access log. A custom recovery callback keeps Gin's separate
+   recovery diagnostics and the empty HTTP 500 response without adding that
+   text to `api.log`. Gin's `Run` now limits request header reads to 10 seconds.
+   Required indirect updates: `mimetype` v1.4.13, `validator/v10` v10.30.3,
+   `go-json` v0.10.6, `quic-go` v0.60.0, `x/arch` v0.25.0 and `protobuf`
+   v1.36.11. Tidying added checksums for `go-ossfuzz-seeds` v0.1.0.
+
+**Deferred:** Keep `go-sql-driver/mysql` at v1.8.1 pending isolated MySQL
+5.5.62 validation. [v1.11.0 lists MySQL 8.0+](https://github.com/go-sql-driver/mysql/blob/v1.11.0/README.md#requirements).
+The previous 5.5.62 test result is not an upstream support guarantee.
+
+**Local checks:** Before the first change, the link checker's timeout test
+failed once, then passed ten isolated reruns and the baseline suite. Each
+stage passed focused regressions, `go test ./...`, `go test -race ./...`,
+`go build ./...`, `go vet ./...` and `go mod tidy -diff` on Go 1.26.12 and
+1.27.5 with CGO, `GOTOOLCHAIN=local` and isolated SQLite fixtures.
+`git diff --check` passed. On Go 1.26.12, `go mod verify` passed and
+`govulncheck` v1.11.0 found no vulnerabilities after each upgrade. Both
+checks also passed on the final graph with Go 1.27.5, subject to the macOS
+version caveat above.
+
+**Open checks:** Docker was unavailable. Container smoke tests, live MySQL
+and PostgreSQL tests, and hosted CI remain unverified. To roll back one
+stage, revert its module and checksum changes together with its code and
+tests, then rerun the [maintenance checks](DEPENDENCY_MAINTENANCE.md).
+Publishing and deployment require separate approval.
+
+## Standalone Go tools (2026-12-26)
+
+The six commands under [scripts/go](../scripts/go/go.mod) now build independently
+of the [API and initializer](../go.mod). The Git and crawler commands use
+standard-library logging. No workspace or local replacement is required.
+The root module dropped 17 requirements, including Colly, `gurl` and the CSS
+parser. All 21 requirements in the scripts module kept their existing versions.
+Both modules still require Go 1.26.0 and suggest Go 1.27.5.
+
+From the repository root, use `go -C scripts/go run ./<tool>`. Relative file
+arguments resolve from `scripts/go/`; see the [CLI examples](../scripts/README.md#go).
+Docker excludes the standalone tools, not `scripts/init/`.
+
+**Local checks:** On macOS AMD64, both modules passed uncached tests, race
+tests, builds, vet, `go mod tidy -diff` and `go mod verify` with Go 1.26.12
+and 1.27.5, `GOWORK=off` and `GOTOOLCHAIN=local`. All four `govulncheck`
+v1.11.0 scans reported no vulnerabilities. Go 1.26.12 also cross-built the
+tools for Windows AMD64. Offline CLI checks verified relative input/output
+paths, the Git command's missing-path failure and the crawler's no-seed exit.
+The macOS linker warning noted above remains. Windows execution, Docker,
+hosted CI and live database servers were not tested for this split.
+
+To roll back, revert both module graphs, logger changes, workflow, ignore
+rules and command examples together, then validate the single module.
+
 ## Baseline and environment
 
 The module started at Go `1.23` with toolchain `go1.23.5`. The macOS AMD64 host defaulted to Go `1.26.8`. Baseline validation used Go `1.25.12` with `GOTOOLCHAIN=local`.

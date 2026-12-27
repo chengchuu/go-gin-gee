@@ -15,24 +15,24 @@ Use `-since` to include entries from an inclusive local timestamp through the ti
 ## Read and Write Files
 
 ```bash
-go run ./scripts/go/extract-nginx-missing-files \
-  -in ./log/nginx_error.log \
-  -out ./log/missing-files.log \
+go -C scripts/go run ./extract-nginx-missing-files \
+  -in ../../log/nginx_error.log \
+  -out ../../log/missing-files.log \
   -sort
 ```
 
 ## Use a Pipeline
 
 ```bash
-cat nginx-error.log | go run ./scripts/go/extract-nginx-missing-files
+cat nginx-error.log | go -C scripts/go run ./extract-nginx-missing-files
 ```
 
 ## Sort and Filter by Date
 
 ```bash
-go run ./scripts/go/extract-nginx-missing-files \
-  -in nginx-error.log \
-  -out missing-files.log \
+go -C scripts/go run ./extract-nginx-missing-files \
+  -in ../../nginx-error.log \
+  -out ../../missing-files.log \
   -sort \
   -since="2026/09/09 09:00:00"
 ```

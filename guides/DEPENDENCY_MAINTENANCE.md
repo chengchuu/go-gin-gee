@@ -1,12 +1,15 @@
 # Dependency maintenance
 
-Use this checklist for changes to the [root Go module](../go.mod). The API, shared packages, and Go commands under `scripts/go/` and `scripts/init/` use the same dependency graph. For the previous migration, see the [upgrade plan](DEPENDENCY_UPGRADE_PLAN.md) and [recorded results](DEPENDENCY_UPGRADE_STATUS.md).
+The [root module](../go.mod) owns the API, shared packages and `scripts/init/`.
+The [standalone Go tools](../scripts/go/go.mod) use a separate dependency graph.
+Update and tidy each module independently. Neither should require the other
+or a local workspace. For the previous migration, see the [upgrade plan](DEPENDENCY_UPGRADE_PLAN.md) and [recorded results](DEPENDENCY_UPGRADE_STATUS.md).
 
 ## Toolchain policy
 
-The module requires Go 1.25.0. The [Docker builder](../Dockerfile) uses Go 1.25.13. The [Go workflow](../.github/workflows/docker-publish.yml) tests Go 1.25.13 and 1.26.8 with CGO enabled and automatic toolchain switching disabled.
+Both modules require Go 1.26.0. The [Docker builder](../Dockerfile) and database tests use Go 1.27.5. The [Go workflow](../.github/workflows/docker-publish.yml) tests each module on Go 1.26.12 and 1.27.5 with CGO enabled and automatic toolchain switching disabled.
 
-Check both toolchains. Passing on a newer version alone doesn't establish Go 1.25 compatibility. If a dependency requires Go 1.26 or later, choose an earlier compatible release or request approval to raise the minimum. Keep the module, builder, CI, and development instructions in sync.
+Check both toolchains. Passing on a newer version alone doesn't establish Go 1.26 compatibility. If a dependency requires a newer Go version than the module minimum, choose an earlier compatible release or request approval to raise the minimum. Keep the module, builder, CI, and development instructions in sync.
 
 ## Prepare an upgrade
 
@@ -23,24 +26,27 @@ Preserve API responses, validation, configuration precedence, logging, persisten
 
 ## Validate
 
-From the repository root, select each Go toolchain on `PATH` in turn. Run the affected packages' tests, then these checks:
+Select each Go toolchain on `PATH` in turn. Run the affected packages' tests,
+then run these checks **twice**: once at the repository root and once in
+`scripts/go/`. The root `./...` pattern skips nested modules.
 
 ```bash
-export GOTOOLCHAIN=local CGO_ENABLED=1
+export GOTOOLCHAIN=local GOWORK=off CGO_ENABLED=1
 go version
 go test ./...
 go build ./...
 go test -race ./...
 go vet ./...
-go mod tidy
+go mod tidy -diff
+go mod verify
 git diff --check
 ```
 
 `go mod tidy` can modify the module files. Inspect their diff, then run `go mod tidy -diff` to check that no further changes are needed.
 
-Run `govulncheck ./...` with a pinned, compatible scanner. Record the scanner and Go versions, findings, and triage. Distinguish reachable calls from findings in imported packages or required modules.
+Run `govulncheck ./...` separately in each module with a pinned, compatible scanner. Record the scanner and Go versions, findings, and triage. Distinguish reachable calls from findings in imported packages or required modules.
 
-Build images for `linux/amd64` and `linux/arm64` without publishing them. Use the [container smoke test](../scripts/bash/test/docker-smoke-test.sh) to check startup and persistence across a restart with disposable storage. Record local results separately from the [native ARM64 workflow](../.github/workflows/arm64-smoke.yml). A workflow definition isn't evidence of a successful run.
+For application or container changes, build images for `linux/amd64` and `linux/arm64` without publishing them. The build context excludes `scripts/go/` but includes `scripts/init/`. Use the [container smoke test](../scripts/bash/test/docker-smoke-test.sh) to check startup and persistence across a restart with disposable storage. Record local results separately from the [native ARM64 workflow](../.github/workflows/arm64-smoke.yml). A workflow definition isn't evidence of a successful run.
 
 ### Database test selection
 

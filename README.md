@@ -1,6 +1,6 @@
 # go-gin-gee
 
-Gee is a project that provides several services for everyday work. The project is based on Gin [1], and follows the ProjectLayout [3] structure. In addition, some daily scripts in the folder `scripts`, which can be used by the command `run` directly.
+Gee is a project that provides several services for everyday work. The project is based on Gin [1], and follows the ProjectLayout [2] structure. In addition, some daily scripts in the folder `scripts`, which can be used by the command `run` directly.
 
 <!-- omit from toc -->
 ## Table of Contents
@@ -23,6 +23,10 @@ Gee is a project that provides several services for everyday work. The project i
 
 ## Script Examples
 
+Run standalone Go tools from the repository root with `go -C scripts/go run ./<tool>`.
+This selects the [scripts module](scripts/go/go.mod) and resolves relative paths
+from `scripts/go/`. The API and `scripts/init` still use the [root module](go.mod).
+
 1\. Change Git name and email for different projects.
 
 macOS Bash or zsh:
@@ -42,7 +46,7 @@ Usage: [English](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.0.0) | 
 2\. `git pull` all projects in a folder.
 
 ```bash
-go run ./scripts/go/batch-git-pull -path="/Users/X/Web"
+go -C scripts/go run ./batch-git-pull -path="/Users/X/Web"
 ```
 
 Usage: [English](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.1.0) | [简体中文](http://blog.mazey.net/3035.html)
@@ -50,7 +54,7 @@ Usage: [English](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.1.0) | 
 3\. Consolidate designated files/folders and execute customized ESLint commands.
 
 ```bash
-go run ./scripts/go/eslint-files -files="file1.js,file2.js" -esConf="custom.eslintrc.js" -esCom="--fix"
+go -C scripts/go run ./eslint-files -root="/path/to/project/" -files="file1.js,file2.js" -esConf="custom.eslintrc.js" -esCom="--fix"
 ```
 
 Usage: [English](https://github.com/chengchuu/go-gin-gee/releases/tag/v1.4.0) | [简体中文](http://blog.mazey.net/4207.html)
@@ -360,6 +364,10 @@ Environment Variables:
 
 Configuration files use JSON. Select the file with `--config-path`, which defaults
 to `data/config.json`. All other settings come from JSON or application defaults.
+Follow the types in the [example configuration](assets/data/config.json):
+quote server and database ports, use numbers for connection limits, and supply
+API keys as arrays of strings. Missing, unreadable, or malformed files trigger
+a warning and defaults. A field with an incompatible JSON type stops startup.
 
 Discord and private webhook API configuration:
 
@@ -499,10 +507,13 @@ Run and visit: <http://localhost:3000/docs/index.html>
 
 ### Local Development Setup
 
-Use Go 1.25 or later and a C compiler for SQLite's CGO driver. The selected
-Go 1.25 validation toolchain is 1.25.13. See the
+Use Go 1.26 or later and a C compiler for SQLite's CGO driver. The recommended
+toolchain and Docker builder use Go 1.27.5. See the
 [dependency maintenance guide](guides/DEPENDENCY_MAINTENANCE.md) for upgrade and
 validation requirements.
+
+On macOS 12 Monterey, use Go 1.26.12 on `PATH` and set `export GOTOOLCHAIN=local`
+to prevent automatic switching. [Go 1.27 requires macOS 13 or later](https://go.dev/doc/go1.27).
 
 ```bash
 git clone https://github.com/chengchuu/go-gin-gee.git
@@ -566,7 +577,5 @@ pong/v1.0.0/2022-09-29 04:52:43
 ## References
 
 1. [Gin Web Framework](https://github.com/gin-gonic/gin)
-2. [lo - Iterate over slices, maps, channels...](https://pkg.go.dev/github.com/samber/lo)
-3. [Standard Go Project Layout](https://github.com/golang-standards/project-layout)
-4. [script](https://pkg.go.dev/github.com/bitfield/script)
-5. [go-rest-template](https://github.com/antonioalfa22/go-rest-template)
+2. [Standard Go Project Layout](https://github.com/golang-standards/project-layout)
+3. [go-rest-template](https://github.com/antonioalfa22/go-rest-template)

@@ -12,8 +12,8 @@ import (
 
 func main() {
 	// Usage:
-	//   go run ./scripts/go/dedupe-decode -in in.secret.txt -out out1.secret.txt
-	//   go run ./scripts/go/dedupe-decode -in in.secret.txt
+	//   go -C scripts/go run ./dedupe-decode -in ../../in.secret.txt -out ../../out1.secret.txt
+	//   go -C scripts/go run ./dedupe-decode -in ../../in.secret.txt
 	//
 	// If -in is not provided, read from stdin.
 	// If -out is not provided, write to stdout.

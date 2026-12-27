@@ -8,8 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"github.com/samber/lo"
 )
 
 func find(absRoot, root, ext string) []string {
@@ -38,6 +36,20 @@ func find(absRoot, root, ext string) []string {
 		return nil
 	})
 	return a
+}
+
+func remainingFiles(files, worked []string) []string {
+	done := make(map[string]struct{}, len(worked))
+	for _, file := range worked {
+		done[file] = struct{}{}
+	}
+	var remaining []string
+	for _, file := range files {
+		if _, ok := done[file]; !ok {
+			remaining = append(remaining, file)
+		}
+	}
+	return remaining
 }
 
 func main() {
@@ -136,9 +148,7 @@ func main() {
 	}
 	if *filesRang != "" {
 		totalFiles := find("", *filesRang, *ext)
-		otherFiles := lo.Filter(totalFiles, func(s string, index int) bool {
-			return !lo.Contains(fileArr, s)
-		})
+		otherFiles := remainingFiles(totalFiles, fileArr)
 		log.Printf("Worked Count: %d", count)
 		log.Printf("Other Count: %d", len(otherFiles))
 		log.Printf("Total Count: %d", len(totalFiles))

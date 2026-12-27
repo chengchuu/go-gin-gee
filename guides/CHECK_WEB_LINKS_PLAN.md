@@ -9,7 +9,7 @@ The original plan called for sorted console output only. The implementation stre
 Run from the repository root:
 
 ```bash
-go run ./scripts/go/check-web-links -url="https://chengchuu.github.io/mazey/"
+go -C scripts/go run ./check-web-links -url="https://chengchuu.github.io/mazey/"
 ```
 
 The required `-url` must be an absolute HTTP or HTTPS URL without embedded credentials. The checker normalizes the root path to end in `/` and matches whole path segments. For example, `/mazey/` includes `/mazey/api/` but excludes `/mazey-other/`.
@@ -61,15 +61,15 @@ Verify live console output separately from sorted report content. Test filtering
 Run these validation commands:
 
 ```bash
-go test ./scripts/go/check-web-links
-go test ./...
-go vet ./scripts/go/check-web-links
+go -C scripts/go test ./check-web-links
+go -C scripts/go test ./...
+go -C scripts/go vet ./check-web-links
 git diff --check
 ```
 
 Optional: These smoke tests send real requests. Run them only with permission to crawl both deployments:
 
 ```bash
-go run ./scripts/go/check-web-links -url="https://chengchuu.github.io/mazey/"
-go run ./scripts/go/check-web-links -url="https://chengchuu.github.io/gurl/"
+go -C scripts/go run ./check-web-links -url="https://chengchuu.github.io/mazey/"
+go -C scripts/go run ./check-web-links -url="https://chengchuu.github.io/gurl/"
 ```

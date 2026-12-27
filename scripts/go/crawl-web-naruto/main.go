@@ -3,15 +3,16 @@ package main
 import (
 	"flag"
 	"fmt"
+	"log"
+	"os"
 	"strings"
 
-	"github.com/chengchuu/go-gin-gee/pkg/logger"
 	"github.com/chengchuu/gurl"
 	"github.com/gocolly/colly/v2"
 )
 
 // Examples:
-// go run ./scripts/go/crawl-web-naruto -allowedDomain="example.com" -firstURL="http://example.com/first-page.html"
+// go -C scripts/go run ./crawl-web-naruto -allowedDomain="example.com" -firstURL="http://example.com/first-page.html"
 func main() {
 	allowedDomain := flag.String("allowedDomain", "", "Allowed Domain")
 	firstURL := flag.String("firstURL", "", "First URL to visit")
@@ -20,6 +21,8 @@ func main() {
 	isBlogDev := flag.Bool("isBlogDev", false, "Whether to develop")
 
 	flag.Parse()
+	logger := log.New(os.Stdout, "[INFO]  ", log.LstdFlags)
+	fatalLog := log.New(os.Stderr, "[FATAL] ", log.LstdFlags)
 	logger.Printf("Allowed Domain: %s", *allowedDomain)
 	logger.Printf("First URL: %s", *firstURL)
 	logger.Printf("Extra URLs: %s", *extraURLs)
@@ -44,7 +47,7 @@ func main() {
 	c.OnHTML("b", func(e *colly.HTMLElement) {
 		thatText := e.Text
 		if strings.Contains(strings.ToLower(thatText), "warning") {
-			logger.Fatal("Warning found on page %s: %s", e.Request.URL.String(), thatText)
+			fatalLog.Fatalf("Warning found on page %s: %s", e.Request.URL.String(), thatText)
 		}
 	})
 

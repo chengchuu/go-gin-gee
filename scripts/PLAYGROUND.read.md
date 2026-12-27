@@ -2331,7 +2331,7 @@ printf '%s\n' \
   '2025/09/08 12:00:00 [error] open() "/assets/old.png" failed (2: No such file or directory)' \
   '2025/09/09 09:00:00 [error] open() "/assets/icon-10.png" failed (2: No such file or directory)' \
   '2025/09/09 10:00:00 [error] open() "/assets/icon-2.png" failed (2: No such file or directory)' |
-  go run ./scripts/go/extract-nginx-missing-files -sort -since="2025/09/09 09:00:00"
+  go -C scripts/go run ./extract-nginx-missing-files -sort -since="2025/09/09 09:00:00"
 ```
 
 Expected output:
@@ -2341,7 +2341,7 @@ Expected output:
 /assets/icon-10.png
 ```
 
-The start time is inclusive and local. For a real error log, use `-in nginx-error.log` instead of the pipeline. Add `-out missing-files.log` only if you intend to write or replace that file.
+The start time is inclusive and local. For a real error log, use `-in ../../nginx-error.log` instead of the pipeline. Add `-out ../../missing-files.log` only if you intend to write or replace that file.
 
 ## Website assets: Restore from access-log paths
 
@@ -2354,7 +2354,7 @@ Use this workflow for **request paths** from an access log, not the absolute fil
 Decode and deduplicate the paths. This writes or replaces `log/out-asset.log`:
 
 ```bash
-go run ./scripts/go/dedupe-decode -in log/in-asset.log -out log/out-asset.log
+go -C scripts/go run ./dedupe-decode -in ../../log/in-asset.log -out ../../log/out-asset.log
 ```
 
 Inspect the list before copying. Choose existing source and destination directories and preview the relative paths with [batch-copy-listed-files.ps1](./powershell/batch-copy-listed-files.ps1). If a target exists, leave it untouched unless you intend to replace it; preview again with `-Force` for that case. Remove `-WhatIf` only after reviewing the preview, then compare the copied paths with your list.
@@ -2368,9 +2368,9 @@ powershell.exe -NoProfile -File ".\scripts\powershell\batch-copy-listed-files.ps
 From Bash or zsh, use a site you maintain. This example assumes `log/` already exists. The command prints results while checking and replaces the named report after the crawl:
 
 ```bash
-go run ./scripts/go/check-web-links \
+go -C scripts/go run ./check-web-links \
   -url="https://blog.mazey.net/" \
-  -reportPath="log/MAZEY_LINKS_09.log"
+  -reportPath="../../log/MAZEY_LINKS_09.log"
 ```
 
 Read the final summary in the report and inspect any failed URLs. See the [link checker reference](./go/check-web-links/README.md) to filter reported resource types or include skipped URLs.

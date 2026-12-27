@@ -262,8 +262,11 @@ func TestTimeoutNetworkFailureAndURLLimit(t *testing.T) {
 	t.Parallel()
 	t.Run("timeout", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			time.Sleep(40 * time.Millisecond)
-			fmt.Fprint(w, "ok")
+			select {
+			case <-r.Context().Done():
+			case <-time.After(time.Second):
+				t.Error("client did not cancel the timed-out request")
+			}
 		}))
 		defer server.Close()
 		var stdout bytes.Buffer
@@ -538,6 +541,19 @@ func TestCSSReferencesDecodeEscapes(t *testing.T) {
 	}
 	if len(refs) != 2 || refs[0].value != "theme.css" || refs[1].value != "image.png" {
 		t.Fatalf("decoded CSS references = %#v", refs)
+	}
+}
+
+func TestCSSImportHintDoesNotLeakToAssets(t *testing.T) {
+	t.Parallel()
+	base, _ := url.Parse("https://example.com/site.css")
+	refs, err := parseCSS([]byte(`@import /* theme */ url("theme"); body { background: url(icon) }`), base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refs) != 2 || refs[0].value != "theme" || refs[0].hint != kindCSS ||
+		refs[1].value != "icon" || refs[1].hint != kindUnknown {
+		t.Fatalf("unexpected CSS references: %+v", refs)
 	}
 }
 

@@ -7,19 +7,16 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/chengchuu/go-gin-gee/internal/pkg/config"
 	models "github.com/chengchuu/go-gin-gee/internal/pkg/models/sites"
+	"github.com/chengchuu/go-gin-gee/pkg/logger"
 )
 
 func TestBuildHealthCheckMarkdownPreservesContent(t *testing.T) {
-	sites := &Sites{
-		List: map[string]SiteStatus{
-			"https://alpha.example": {Name: "Alpha", Code: 200, Link: "https://alpha.example"},
-			"https://beta.example":  {Name: "Beta", Code: 200, Link: "https://beta.example"},
-		},
-	}
 	healthySites := []SiteStatus{
 		{Name: "Alpha", Code: 200, Link: "https://alpha.example"},
 	}
@@ -27,7 +24,7 @@ func TestBuildHealthCheckMarkdownPreservesContent(t *testing.T) {
 		{Name: "Beta", Code: 503, Link: "https://beta.example"},
 	}
 
-	got := buildHealthCheckMarkdown(sites, &healthySites, &failedSites)
+	got := buildHealthCheckMarkdown(healthySites, failedSites)
 	want := "Robot Check Result:\n" +
 		"All: 2 | Passed: 1 | Failed: 1\n" +
 		"Alpha OK\n" +
@@ -40,17 +37,27 @@ func TestBuildHealthCheckMarkdownPreservesContent(t *testing.T) {
 	}
 }
 
+func TestBuildHealthCheckMarkdownPreservesLinksForDuplicateNames(t *testing.T) {
+	failed := []SiteStatus{
+		{Name: "API", Code: 502, Link: "https://first.example"},
+		{Name: "API", Code: 503, Link: "https://second.example"},
+	}
+	got := buildHealthCheckMarkdown(nil, failed)
+	want := "API FAIL\nError Code: 502\nLink: <https://first.example>\n" +
+		"API FAIL\nError Code: 503\nLink: <https://second.example>"
+	if !strings.HasSuffix(got, want) {
+		t.Fatalf("incorrect failure links: %q", got)
+	}
+}
+
 func TestBuildHealthCheckMarkdownLimitsPassedSites(t *testing.T) {
-	sites := &Sites{List: map[string]SiteStatus{}}
 	healthySites := []SiteStatus{
 		{Name: "Delta", Code: 200, Link: "https://delta.example"},
 		{Name: "Alpha", Code: 200, Link: "https://alpha.example"},
 		{Name: "Charlie", Code: 200, Link: "https://charlie.example"},
 		{Name: "Bravo", Code: 200, Link: "https://bravo.example"},
 	}
-	failedSites := []SiteStatus{}
-
-	got := buildHealthCheckMarkdown(sites, &healthySites, &failedSites)
+	got := buildHealthCheckMarkdown(healthySites, nil)
 	want := "Robot Check Result:\n" +
 		"All: 4 | Passed: 4 | Failed: 0\n" +
 		"Alpha OK\n" +
@@ -97,6 +104,54 @@ func TestGetWebSiteStatusUsesNoRedirectPolicyForExpected301(t *testing.T) {
 	}
 }
 
+func TestSiteWithoutExpectedCodeDoesNotPassOnRequestFailure(t *testing.T) {
+	const link = "http://[invalid"
+	sites := &Sites{List: map[string]SiteStatus{link: {Name: "Unreachable"}}}
+	healthy, failed, err := sites.getWebSiteStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(*healthy) != 0 || len(*failed) != 1 || (*failed)[0].Code != 0 || (*failed)[0].Link != link {
+		t.Fatalf("request failure reported incorrectly: healthy=%v, failed=%v", *healthy, *failed)
+	}
+}
+
+func TestGetWebSiteStatusRedirectCookiesAndLimit(t *testing.T) {
+	var loopRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/start":
+			http.SetCookie(w, &http.Cookie{Name: "session", Value: "fixture"})
+			http.Redirect(w, r, "/end", http.StatusFound)
+		case "/end":
+			if cookie, err := r.Cookie("session"); err != nil || cookie.Value != "fixture" {
+				w.WriteHeader(http.StatusUnauthorized)
+			}
+		case "/loop":
+			loopRequests.Add(1)
+			http.Redirect(w, r, "/loop", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	sites := &Sites{List: map[string]SiteStatus{
+		server.URL + "/start": {Name: "Session", Code: http.StatusOK},
+		server.URL + "/loop":  {Name: "Loop", Code: http.StatusOK},
+	}}
+	healthy, failed, err := sites.getWebSiteStatus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(*healthy) != 1 || (*healthy)[0].Name != "Session" {
+		t.Fatalf("expected successful redirect with cookie, got %v", *healthy)
+	}
+	if loopRequests.Load() != 10 || len(*failed) != 1 || (*failed)[0].Code != 0 || (*failed)[0].Link != server.URL+"/loop" {
+		t.Fatalf("loop requests = %d, failed = %v", loopRequests.Load(), *failed)
+	}
+}
+
 func TestClearCheckResultSkipsNotificationWhenDiscordConfigMissing(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -130,6 +185,45 @@ func TestClearCheckResultSkipsNotificationWhenDiscordConfigMissing(t *testing.T)
 	want := "Robot Check Result:\nAll: 1 | Passed: 1 | Failed: 0\nAlpha OK"
 	if message.Content != want {
 		t.Fatalf("message.Content = %q, want %q", message.Content, want)
+	}
+}
+
+func TestConcurrentHealthChecksKeepSeparateResults(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("log", 0700); err != nil {
+		t.Fatal(err)
+	}
+	logger.Init()
+	previous := config.Config
+	config.Config = &config.Configuration{}
+	t.Cleanup(func() { config.Config = previous })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	var wg sync.WaitGroup
+	for _, name := range []string{"Scheduled", "Manual"} {
+		wg.Go(func() {
+			sites := []models.WebSite{{Name: name, Link: server.URL + "/" + name, Code: http.StatusOK}}
+			message, err := GetRobotRepository().ClearCheckResult(&sites)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if message.Content != "Robot Check Result:\nAll: 1 | Passed: 1 | Failed: 0\n"+name+" OK" {
+				t.Errorf("unexpected report for %s: %q", name, message.Content)
+			}
+		})
+	}
+	wg.Wait()
+	report, err := os.ReadFile(filepath.Join("log", "robot.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(report)
+	if strings.Contains(html, "Scheduled") == strings.Contains(html, "Manual") || !strings.HasSuffix(strings.TrimSpace(html), "</html>") {
+		t.Error("expected one complete health report")
 	}
 }
 
@@ -184,11 +278,24 @@ func TestSendDiscordWebhookReturnsBodyForNon2xx(t *testing.T) {
 	if err == nil {
 		t.Fatal("sendDiscordWebhook() error = nil, want error")
 	}
-	if !strings.Contains(err.Error(), "status 400") {
-		t.Fatalf("error = %q, want status 400", err.Error())
+	if err.Error() != "discord webhook returned status 400: invalid webhook" {
+		t.Fatalf("error = %q, want status and trimmed response body", err)
 	}
-	if !strings.Contains(err.Error(), "invalid webhook") {
-		t.Fatalf("error = %q, want response body", err.Error())
+}
+
+func TestSendDiscordWebhookRequestFailuresHideURL(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "10")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("short"))
+	}))
+	defer server.Close()
+
+	for _, url := range []string{"http://[invalid/test-token", server.URL + "/test-token"} {
+		err := sendDiscordWebhook(url, DiscordMessage{Content: "test"})
+		if err == nil || err.Error() != "discord webhook request failed" {
+			t.Fatalf("expected a sanitized request failure, got %v", err)
+		}
 	}
 }
 

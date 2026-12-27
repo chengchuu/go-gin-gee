@@ -1,30 +1,35 @@
 package persistence
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"text/template"
 	"time"
 
 	"github.com/chengchuu/go-gin-gee/internal/pkg/config"
 	models "github.com/chengchuu/go-gin-gee/internal/pkg/models/sites"
 	"github.com/chengchuu/go-gin-gee/pkg/logger"
-	"github.com/go-resty/resty/v2"
-	"github.com/samber/lo"
+	"golang.org/x/net/publicsuffix"
 )
 
 const (
-	displayedPassedSitesLimit = 3
+	displayedPassedSitesLimit = 0
 )
 
 var discordWebhookBaseURL = "https://discord.com/api/webhooks"
 
 var errDiscordWebhookConfigMissing = errors.New("discord webhook id or token is empty")
+var errDiscordWebhookRequestFailed = errors.New("discord webhook request failed")
 
 func IsDiscordWebhookConfigMissing(err error) bool {
 	return errors.Is(err, errDiscordWebhookConfigMissing)
@@ -53,46 +58,41 @@ type DiscordMessage struct {
 	Content string `json:"content"`
 }
 
-// Return value
-var robotRepository *Sites
+var robotRepository = &Sites{}
+var reportMu sync.Mutex
 
 func GetRobotRepository() *Sites {
-	if robotRepository == nil {
-		robotRepository = &Sites{}
-	}
 	return robotRepository
 }
 
+func newRobotHTTPClient() *http.Client {
+	// Keep redirect cookies local to each check run or webhook request.
+	jar, _ := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
+	return &http.Client{Timeout: 5 * time.Second, Jar: jar}
+}
+
 func (r *Sites) getWebSiteStatus() (*[]SiteStatus, *[]SiteStatus, error) {
-	// http://c.biancheng.net/view/32.html
 	healthySites := []SiteStatus{}
 	failSites := []SiteStatus{}
-	redirectClient := resty.New().
-		SetTimeout(5 * time.Second).
-		SetRedirectPolicy(resty.FlexibleRedirectPolicy(10))
-	noRedirectClient := resty.New().
-		SetTimeout(5 * time.Second).
-		SetRedirectPolicy(resty.NoRedirectPolicy())
-	// https://github.com/go-resty/resty/blob/master/redirect.go
+	redirectClient := newRobotHTTPClient()
+	noRedirectClient := newRobotHTTPClient()
+	noRedirectClient.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
 	for url, status := range r.List {
 		resCode := 0
 		client := redirectClient
 		if status.Code == http.StatusMovedPermanently {
 			client = noRedirectClient
 		}
-		resp, err := client.R().
-			SetDoNotParseResponse(true).
-			Get(url)
-		if err != nil && !(status.Code == http.StatusMovedPermanently && resp != nil) {
+		resp, err := client.Get(url)
+		if err != nil {
 			logger.Error("error: %v", err)
-			resCode = 0
 		} else {
-			resCode = resp.StatusCode()
-			if resp.RawBody() != nil {
-				resp.RawBody().Close()
-			}
+			resCode = resp.StatusCode
+			resp.Body.Close()
 		}
-		if status.Code == resCode {
+		if err == nil && status.Code == resCode {
 			healthySites = append(healthySites, status)
 		} else {
 			failSites = append(failSites, SiteStatus{status.Name, resCode, url})
@@ -110,17 +110,15 @@ func (r *Sites) ClearCheckResult(WebSites *[]models.WebSite) (*DiscordMessage, e
 		HealthySites: []SiteStatus{},
 		FailedSites:  []SiteStatus{},
 	}
-	logDir := "log"
-	ss := r
-	ss.List = map[string]SiteStatus{}
-	if len(*WebSites) > 0 {
-		for _, site := range *WebSites {
-			ss.List[site.Link] = SiteStatus{site.Name, site.Code, site.Link}
-		}
-	} else {
+	if len(*WebSites) == 0 {
 		return nil, errors.New("WebSites is empty")
 	}
-	healthySites, failSites, err := ss.getWebSiteStatus()
+	// Scheduled and manual checks can run concurrently on the same repository.
+	sites := Sites{List: make(map[string]SiteStatus, len(*WebSites))}
+	for _, site := range *WebSites {
+		sites.List[site.Link] = SiteStatus{site.Name, site.Code, site.Link}
+	}
+	healthySites, failSites, err := sites.getWebSiteStatus()
 	if err != nil {
 		logger.Error("error: %v", err)
 	}
@@ -136,18 +134,18 @@ func (r *Sites) ClearCheckResult(WebSites *[]models.WebSite) (*DiscordMessage, e
 	if err != nil {
 		return nil, err
 	}
-	filePath := filepath.Join(logDir, "robot.html")
-	file, err := os.Create(filePath)
+	var report bytes.Buffer
+	if err := tmpl.Execute(&report, reportData); err != nil {
+		return nil, err
+	}
+	reportMu.Lock()
+	err = os.WriteFile(filepath.Join("log", "robot.html"), report.Bytes(), 0666)
+	reportMu.Unlock()
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
-	// Execute template
-	if err := tmpl.Execute(file, reportData); err != nil {
-		return nil, err
-	}
 
-	mdStr := buildHealthCheckMarkdown(ss, healthySites, failSites)
+	mdStr := buildHealthCheckMarkdown(*healthySites, *failSites)
 	message := DiscordMessage{
 		Content: mdStr,
 	}
@@ -172,11 +170,11 @@ func (r *Sites) SendDiscordMessage(message DiscordMessage) error {
 	return sendDiscordWebhook(webhookURL, message)
 }
 
-func buildHealthCheckMarkdown(ss *Sites, healthySites, failSites *[]SiteStatus) string {
-	successNames := []string{}
-	lo.ForEach(*healthySites, func(site SiteStatus, _ int) {
+func buildHealthCheckMarkdown(healthySites, failSites []SiteStatus) string {
+	successNames := make([]string, 0, len(healthySites))
+	for _, site := range healthySites {
 		successNames = append(successNames, site.Name)
-	})
+	}
 	// Sort Success Names
 	sort.Strings(successNames)
 	displayedSuccessNames := successNames
@@ -185,26 +183,23 @@ func buildHealthCheckMarkdown(ss *Sites, healthySites, failSites *[]SiteStatus) 
 	}
 	mdStr := fmt.Sprintf(
 		"Robot Check Result:\nAll: %d | Passed: %d | Failed: %d\n",
-		len(*healthySites)+len(*failSites),
-		len(*healthySites),
-		len(*failSites),
+		len(healthySites)+len(failSites),
+		len(healthySites),
+		len(failSites),
 	)
-	lo.ForEach(displayedSuccessNames, func(name string, _ int) {
+	for _, name := range displayedSuccessNames {
 		mdStr += fmt.Sprintf("%s OK\n", name)
-	})
-	lo.ForEach(*failSites, func(site SiteStatus, _ int) {
-		siteLink, _ := lo.FindKeyBy(ss.List, func(k string, v SiteStatus) bool {
-			return v.Name == site.Name
-		})
+	}
+	for _, site := range failSites {
 		mdStr += fmt.Sprintf(
 			"%s FAIL\n"+
 				"Error Code: %d\n"+
 				"Link: <%s>\n",
 			site.Name,
 			site.Code,
-			siteLink,
+			site.Link,
 		)
-	})
+	}
 	return strings.TrimSuffix(mdStr, "\n")
 }
 
@@ -233,17 +228,26 @@ func buildDiscordWebhookURL(webhookID, webhookToken string) string {
 }
 
 func sendDiscordWebhook(webhookURL string, message DiscordMessage) error {
-	client := resty.New().
-		SetTimeout(5 * time.Second)
-	resp, err := client.R().
-		SetHeader("Content-Type", "application/json").
-		SetBody(message).
-		Post(webhookURL)
+	payload, err := json.Marshal(message)
 	if err != nil {
-		return errors.New("discord webhook request failed")
+		return err
 	}
-	if resp.StatusCode() < http.StatusOK || resp.StatusCode() >= http.StatusMultipleChoices {
-		return fmt.Errorf("discord webhook returned status %d: %s", resp.StatusCode(), resp.String())
+	resp, err := newRobotHTTPClient().Post(webhookURL, "application/json", bytes.NewReader(payload))
+	if err != nil {
+		// The URL in a transport error contains the webhook token.
+		return errDiscordWebhookRequestFailed
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		body, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return errDiscordWebhookRequestFailed
+		}
+		return fmt.Errorf("discord webhook returned status %d: %s", resp.StatusCode, bytes.TrimSpace(body))
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		return errDiscordWebhookRequestFailed
 	}
 	return nil
 }

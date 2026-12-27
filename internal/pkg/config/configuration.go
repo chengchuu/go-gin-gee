@@ -1,13 +1,13 @@
 package config
 
 import (
+	"encoding/json"
 	"flag"
+	"os"
 
 	modelsLink "github.com/chengchuu/go-gin-gee/internal/pkg/models/link"
 	modelsS "github.com/chengchuu/go-gin-gee/internal/pkg/models/sites"
 	"github.com/chengchuu/go-gin-gee/pkg/logger"
-	"github.com/spf13/pflag"
-	"github.com/spf13/viper"
 )
 
 var Config *Configuration
@@ -50,46 +50,40 @@ type DataConfiguration struct {
 	SpecialLinks        []modelsLink.SpecialLink
 }
 
-// SetupDB initialize configuration
+// Setup loads the selected JSON file and applies the BASE_URL override.
 func Setup() {
-	var configuration *Configuration
-	var err error
+	flags := flag.NewFlagSet(os.Args[0], flag.ExitOnError)
+	configPath := flags.String("config-path", "data/config.json", "path of configuration")
+	flags.Parse(os.Args[1:])
 
-	// Flags
-	flag.String("config-path", "data/config.json", "path of configuration")
-	pflag.CommandLine.AddGoFlagSet(flag.CommandLine)
-	pflag.Parse()
-	viper.BindPFlags(pflag.CommandLine)
-
-	// BASE_URL is the only configuration environment override.
-	if err = viper.BindEnv("BASE_URL"); err != nil {
-		logger.Fatal("Unable to bind BASE_URL, %v", err)
-	}
-	// Default value
-	viper.SetDefault("BASE_URL", "")
-	viper.SetDefault("Data.EnableCORS", "off")
-	viper.SetDefault("Data.EnableWebhookAPI", "off")
-
-	// Configuration File
-	configPath := viper.GetString("config-path")
-	viper.SetConfigFile(configPath)
-	viper.SetConfigType("json")
-	// Read the configuration file
-	if err = viper.ReadInConfig(); err != nil {
-		logger.Println("No configuration file found, using default configuration")
-	}
-	err = viper.Unmarshal(&configuration)
+	configuration, err := loadConfiguration(*configPath)
 	if err != nil {
-		logger.Fatal("Unable to decode into struct, %v", err)
+		logger.Fatal("Invalid configuration in %s: %v", *configPath, err)
+	}
+	Config = configuration
+}
+
+func loadConfiguration(path string) (*Configuration, error) {
+	// Set defaults before decoding so explicit empty switch values are preserved.
+	configuration := &Configuration{
+		Data: DataConfiguration{EnableCORS: "off", EnableWebhookAPI: "off"},
+	}
+	content, err := os.ReadFile(path)
+	if err == nil {
+		err = json.Unmarshal(content, configuration)
+		// Unlike malformed JSON or a non-object root, a field type error
+		// can leave a partially decoded configuration. Never publish it.
+		if typeErr, ok := err.(*json.UnmarshalTypeError); ok && typeErr.Field != "" {
+			return nil, err
+		}
+	}
+	if err != nil {
+		logger.Warn("Cannot load %s, using default configuration: %v", path, err)
 	}
 
-	// A nonempty BASE_URL overrides the JSON value.
-	baseURL := viper.GetString("BASE_URL")
-	if baseURL != "" {
+	if baseURL := os.Getenv("BASE_URL"); baseURL != "" {
 		configuration.Data.BaseURL = baseURL
 	}
-
-	// Fallback
 	if configuration.Server.Port == "" {
 		configuration.Server.Port = "3000"
 	}
@@ -97,7 +91,7 @@ func Setup() {
 		configuration.Server.Mode = "release"
 	}
 
-	Config = configuration
+	return configuration, nil
 }
 
 // GetConfig helps you to get configuration data

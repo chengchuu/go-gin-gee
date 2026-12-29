@@ -355,6 +355,42 @@ try {
     if ([IO.File]::ReadAllText((Join-Path $timestamps.FullName $timestampCases[$name])) -cne $name) { throw "Wrong result for $name" }
   }
 
+  $compact = New-Item -ItemType Directory -Path (Join-Path $testRoot 'compact-timestamps')
+  $shot = [string][char]0x622A + [char]0x56FE
+  $picture = [string][char]0x56FE + [char]0x7247
+  $digit = [char]::ConvertFromUtf32(0x1D7D8)
+  $letter = [char]::ConvertFromUtf32(0x20000)
+  $compactCases = [ordered]@{
+    'IMG20141227204205_01.JPG' = 'IMG_20141227_204205_01.JPG'
+    'photo_20141227_204205_01_2024.2.29.jpg' = 'photo_20141227_204205_01_20240229.jpg'
+    '120141227_204205_01.md' = '120141227_20420501.md'
+    "${digit}20141227204205.jpg" = "${digit}20141227204205.jpg"
+    "20141227204205123${digit}.jpg" = "20141227204205123${digit}.jpg"
+    "${letter}20141227204205${letter}.jpg" = "${letter}_20141227_204205_${letter}.jpg"
+    "QQ_$($shot)_20141010084845.png" = "QQ_$($shot)_20141010_084845.png"
+    "QQ_$($picture)_20141227204205AbC.jpg" = "QQ_$($picture)_20141227_204205_AbC.jpg"
+    "QQ_$($shot)_20141010084845123.png" = "QQ_$($shot)_20141010_084845_123.png"
+    'IMG20141227204205-x.jpg' = 'IMG_20141227_204205-x.jpg'
+    "A$($picture)20141227204205123$($picture).md" = "A$($picture)_20141227_204205_123_$($picture).md"
+    'A_201412272042051.md' = 'A_201412272042051.md'
+    'A_2014122720420512.md' = 'A_2014122720420512.md'
+    'A_201412272042051234.md' = 'A_201412272042051234.md'
+    'A_11796630061100.md' = 'A_11796630061100.md'
+    'A_20041231235959.md' = 'A_20041231235959.md'
+    'A_20140230120000.md' = 'A_20140230120000.md'
+    'A_20390231000000.md' = 'A_20390231000000.md'
+    'A_20400231000000.md' = 'A_20400231000000.md'
+  }
+  foreach ($name in $compactCases.Keys) { [IO.File]::WriteAllText((Join-Path $compact.FullName $name), $name) }
+  $compactWarnings = @(& $scriptPath -Path $compact.FullName 3>&1 | Where-Object { "$_" -like '*Invalid timestamp*' })
+  if ($compactWarnings.Count -ne 2 -or "$compactWarnings" -notlike '*20140230120000*' -or "$compactWarnings" -notlike '*20390231000000*') {
+    throw "Expected invalid compact timestamp warnings for 2014 and 2039 only: $compactWarnings"
+  }
+  foreach ($name in $compactCases.Keys) {
+    if ([IO.File]::ReadAllText((Join-Path $compact.FullName $compactCases[$name])) -cne $name) { throw "Wrong result for $name" }
+  }
+  Assert-NoDateRename @{ Path = $compact.FullName } 'file'
+
   $timestampCollision = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'timestamp-collision'))
   $sameSecond = 'A_1600000000000.md', 'A_1600000000999.md'
   foreach ($name in $sameSecond) { [IO.File]::WriteAllText((Join-Path $timestampCollision.FullName $name), $name) }

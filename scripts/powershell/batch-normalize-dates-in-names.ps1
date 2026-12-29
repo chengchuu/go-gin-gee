@@ -8,6 +8,8 @@
 # 25_0714.md -> 20250714.md
 # A2025_07_14_B.md -> A20250714_B.md
 # PHOTO_2023.1.2.jpg -> PHOTO_20230102.jpg
+# QQ_20141227204205AbC.jpg -> QQ_20141227_204205_AbC.jpg
+# QQ_20141010084845123.png -> QQ_20141010_084845_123.png
 # With -ConvertUnixMilliseconds, 1796630061100 -> 20261207_075421 (after Dec 7 UTC).
 #
 # Windows GitBash
@@ -53,7 +55,7 @@ try {
   . (Join-Path $PSScriptRoot 'lib/media-extensions.ps1')
   . (Join-Path $PSScriptRoot 'lib/rename-helpers.ps1')
   . (Join-Path $PSScriptRoot 'lib/filename-text-filter.ps1')
-  . (Join-Path $PSScriptRoot 'lib/name-date-policy.ps1')
+  . (Join-Path $PSScriptRoot 'lib/name-date-tokens.ps1')
   if ($OnCollision -eq 'SuffixByNumber') { . (Join-Path $PSScriptRoot 'lib/numeric-rename-suffixes.ps1') }
   $exclusions = New-DirectoryExclusionSet $PSBoundParameters
   $presetExtensions = Get-MediaExtensionSet $FileType
@@ -87,6 +89,11 @@ try {
     return $compact + $match.Groups["rest"].Value
   }
 
+  function Test-NameLetter([string]$Text, [int]$Index) {
+    if ($Index -lt 0 -or $Index -ge $Text.Length) { return $false }
+    return (Get-FileDateCharacterCategory $Text $Index) -match '(Letter|Mark)$'
+  }
+
   function Convert-DateName {
     param([string]$Name, [string]$Extension, [int]$Century, $UtcCutoff, $ConvertedTimestamps)
 
@@ -110,11 +117,23 @@ try {
     }
     $stem = $chineseResult.Append($stem, $chineseEnd, $stem.Length - $chineseEnd).ToString()
 
+    # A normalized clock followed by a counter can also look like YYYYMM_DD.
+    $clockStarts = @{}
+    if ($stem -match '[0-9]{8}_[0-9]{6}_[0-9]{2}') {
+      foreach ($token in Get-FileDateTokens $stem) {
+        if ($token.Value.HasTime) { $clockStarts[$token.Match.Index + 9] = $true }
+      }
+    }
+
     # An invalid candidate must not consume the start of an overlapping valid date.
     $calendar = [regex]'(?<![0-9])(?:[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}|[0-9]{4}_[0-9]{2}_?[0-9]{2}|[0-9]{6}_?[0-9]{2})(?![0-9])'
     $result = [Text.StringBuilder]::new()
     $end = 0
     for ($candidate = $calendar.Match($stem); $candidate.Success; $candidate = $calendar.Match($stem, $next)) {
+      if ($clockStarts.ContainsKey($candidate.Index)) {
+        $next = $candidate.Index + 6
+        continue
+      }
       $date = if ($candidate.Value.Contains('.')) {
         ConvertTo-SupportedNameDate $candidate.Value 'yyyy.M.d'
       } else {
@@ -129,6 +148,25 @@ try {
       $end = $next = $candidate.Index + $candidate.Length
     }
     $stem = $result.Append($stem, $end, $stem.Length - $end).ToString()
+
+    # Compact yyyyMMddHHmmss, optionally followed by milliseconds; letters on either side get a separator.
+    $compactSource = $stem
+    $stem = [regex]::Replace($stem, '(?<![0-9])(?<date>[0-9]{8})(?<time>[0-9]{6})(?<ms>[0-9]{3})?(?![0-9])', {
+      param($match)
+      if (!(Test-NameDateDigitBoundaries $compactSource $match)) { return $match.Value }
+      if (!(ConvertTo-SupportedNameDate $match.Value.Substring(0, 14) 'yyyyMMddHHmmss')) {
+        $year = [int]$match.Value.Substring(0, 4)
+        if ($year -ge 2005 -and $year -le 2039) {
+          Write-Warning "Invalid timestamp '$($match.Value)' in '$Name' (minimum $minimumNameDateText), skipping."
+        }
+        return $match.Value
+      }
+      $text = $match.Groups['date'].Value + '_' + $match.Groups['time'].Value
+      if ($match.Groups['ms'].Success) { $text += '_' + $match.Groups['ms'].Value }
+      if (Test-NameLetter $compactSource ($match.Index - 1)) { $text = '_' + $text }
+      if (Test-NameLetter $compactSource ($match.Index + $match.Length)) { $text += '_' }
+      return $text
+    })
     if ($null -ne $UtcCutoff) {
       $stem = [regex]::Replace($stem, '(?<![0-9])[0-9]{13}(?![0-9])', {
         param($match)

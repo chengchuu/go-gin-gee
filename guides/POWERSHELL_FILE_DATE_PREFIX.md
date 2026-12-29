@@ -36,8 +36,9 @@ Any existing winner takes precedence, even a date without a time.
 - When no date wins, the script warns and skips stems containing a separated
   date such as `2020-01-15`, `2020_01_15`, `2020.01.15`, or `2020年01月15日`.
   It also skips `YYYY_MMDD`, `YYYYMM_DD`, and leading `YY-MMDD` or `YY_MMDD`
-  forms handled by the date normalizer. This check does not add those formats
-  to the date parser.
+  forms handled by the date normalizer, and runs of 14 or more digits whose
+  first 14 digits form a valid `YYYYMMDDHHMMSS` timestamp. This check does not
+  add those formats to the date parser.
 - The script compares creation and last-write times in UTC at full precision.
   Both the UTC and local calendar date must be on or after January 1, 2005.
   It ignores unavailable values, times after the command started, and exact

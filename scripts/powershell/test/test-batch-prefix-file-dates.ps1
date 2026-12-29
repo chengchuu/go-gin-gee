@@ -510,13 +510,19 @@ try {
     $meta = New-FileDate $cutoff $false 'IPTC:DateCreated'
     $chinese = '2020{0}01{1}15{2}' -f [char]0x5e74,[char]0x6708,[char]0x65e5
     foreach ($pattern in '2020-01-15','2020_01_15','2020.01.15','2020_0115','202001_15',
-        '20-0115','20_0115',$chinese,"$($chinese)123456") {
+        '20-0115','20_0115',$chinese,"$($chinese)123456",'20141227204205','20141010084845123','IMG20141227204205AbC') {
       $sample.Name = "$pattern-report.PDF"
       Assert-Equal @(Get-DatePrefixedName $sample $null '_' -DateSourceLabel 3>&1).Count 0
       $warning = @(Get-DatePrefixedName $sample $null '_' @options 3>&1)
       Assert-Equal $warning.Count 1
       if ("$warning" -notmatch 'Unsupported date format') { throw "Unexpected output: $warning" }
       Assert-Equal (Get-DatePrefixedName $sample @{Fallback=$meta} '_' @options).Label 'MET'
+    }
+    # A long ID that is not a valid compact timestamp still uses fallback.
+    $digit = [char]::ConvertFromUtf32(0x1D7D8)
+    foreach ($id in '11796630061100', "${digit}20141227204205", "20141227204205123${digit}") {
+      $sample.Name = "$id-report.PDF"
+      Assert-Equal @(Get-DatePrefixedName $sample $null '_' @options 3>$null)[-1].Label 'MOD'
     }
     foreach ($label in 'CRE','MOD') {
       $sample.Name = "20250101_$($label)_report.PDF"

@@ -95,7 +95,11 @@ function Get-DatePrefixedName($Item, $Metadata, [string]$Separator, [switch]$Suf
     if ($stem -match '(?<!\d)[0-9]{4}(?<sep>[-_.])[0-9]{1,2}\k<sep>[0-9]{1,2}(?!\d)' -or
         $stem -match '(?<!\d)[0-9]{4}\u5e74[0-9]{1,2}\u6708[0-9]{1,2}\u65e5' -or
         $stem -match '(?<!\d)(?:[0-9]{4}_[0-9]{4}|[0-9]{6}_[0-9]{2})(?!\d)' -or
-        $stem -match '^[0-9]{2}[-_][0-9]{4}(?:$|[-_.].)') {
+        $stem -match '^[0-9]{2}[-_][0-9]{4}(?:$|[-_.].)' -or
+        @([regex]::Matches($stem, '(?<![0-9])[0-9]{14,}') | Where-Object {
+          (Test-NameDateDigitBoundaries $stem $_) -and
+            (ConvertTo-SupportedNameDate $_.Value.Substring(0, 14) 'yyyyMMddHHmmss')
+        }).Count) {
       Write-Warning "Unsupported date format in '$($Item.FullName)'; skipping filesystem fallback."
       return
     }

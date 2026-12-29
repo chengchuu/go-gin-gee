@@ -30,12 +30,17 @@ function Get-FileDateCharacterCategory([string]$Text, [int]$Index) {
   return [Globalization.CharUnicodeInfo]::GetUnicodeCategory($Text, $Index)
 }
 
+function Test-NameDateDigitBoundaries([string]$Text, [Text.RegularExpressions.Match]$Match) {
+  # Regex digit classes inspect UTF-16 code units, not supplementary digits.
+  $end = $Match.Index + $Match.Length
+  return ($Match.Index -eq 0 -or (Get-FileDateCharacterCategory $Text ($Match.Index - 1)) -ne 'DecimalDigitNumber') -and
+    ($end -eq $Text.Length -or (Get-FileDateCharacterCategory $Text $end) -ne 'DecimalDigitNumber')
+}
+
 function Get-FileDateTokens([string]$Stem) {
   # Check the whole clock token, even if its clock fields turn out to be invalid.
   foreach ($match in [regex]::Matches($Stem, '(?<![0-9])[0-9]{8}(?:_[0-9]{6})?(?![0-9])')) {
-    $end = $match.Index + $match.Length
-    if (($match.Index -gt 0 -and (Get-FileDateCharacterCategory $Stem ($match.Index - 1)) -eq 'DecimalDigitNumber') -or
-        ($end -lt $Stem.Length -and (Get-FileDateCharacterCategory $Stem $end) -eq 'DecimalDigitNumber')) { continue }
+    if (!(Test-NameDateDigitBoundaries $Stem $match)) { continue }
     $format = if ($match.Length -eq 8) { 'yyyyMMdd' } else { 'yyyyMMdd_HHmmss' }
     [pscustomobject]@{ Match = $match; Value = ConvertTo-FileDate $match.Value $format 'filename' }
   }

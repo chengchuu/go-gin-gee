@@ -42,6 +42,7 @@ The current utilities print an `Elapsed:` line after previews, no-op runs, and o
 - [Sample filenames: Normalize names](#sample-filenames-normalize-names)
 - [Image filenames: Normalize dates and Unix timestamps](#image-filenames-normalize-dates-and-unix-timestamps)
 - [Files and directories: Normalize dotted dates](#files-and-directories-normalize-dotted-dates)
+- [Files and directories: Normalize non-leading two-digit years](#files-and-directories-normalize-non-leading-two-digit-years)
 - [Image filenames: Resolve same-second timestamp collisions](#image-filenames-resolve-same-second-timestamp-collisions)
 - [Image filenames: Prefix with metadata dates](#image-filenames-prefix-with-metadata-dates)
 - [MotionPhoto JPEGs: Preserve capture dates](#motionphoto-jpegs-preserve-capture-dates)
@@ -2213,6 +2214,16 @@ The suite exited with code `0`. With `-TargetType All -FileType Image -Recurse`,
 preview and execution agreed: `party.2023.1.2.JPG` became `party.20230102.JPG`
 and its parent `2023.12.2_婚礼` became `20231202_婚礼`. The text file kept its
 name, the image fixture kept its size and SHA-256 hash, and a rerun found no changes.
+
+## Files and directories: Normalize non-leading two-digit years
+
+Ran the PowerShell regression suite on macOS with temporary fixtures to check that two-digit-year dates normalize in place:
+
+```powershell
+pwsh -NoProfile -File ./scripts/powershell/test/test-batch-normalize-dates-in-names.ps1
+```
+
+The suite exited with code `0`. Preview left the fixtures untouched. On apply, `gee-26-0721.md` became `gee-20260721.md`, `gee_26_0721.MD` became `gee_20260721.MD`, and `archive-05_0101` became `archive-21050101` with `-Century 2100`. The checks confirmed unchanged file contents, no overwrites on collision, and no renames on a repeat run.
 
 ## Image filenames: Resolve same-second timestamp collisions
 

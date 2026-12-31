@@ -292,9 +292,9 @@ By default, only immediate files are selected. The example uses `-WhatIf` to pre
 | `-WhatIf` | Switch | Off | Preview without making changes. |
 | `-Confirm` | Switch | Off | Ask before applying each planned operation. |
 
-Leading `YY-MMDD` and `YY_MMDD` are supported.
+`YY-MMDD` and `YY_MMDD` normalize in place to `YYYYMMDD` anywhere in a filename stem or directory name. `-Century` is added to the two-digit year: with the default `2000`, `26-0721.md` becomes `20260721.md`, `gee-26-0721.md` becomes `gee-20260721.md`, and `gee_26_0721` becomes `gee_20260721`. Surrounding text and the final file extension are preserved. Use [Prefix files with their dates](#prefix-files-with-their-dates) to move a date to the beginning instead.
 
-`YYYY_MM_DD`, `YYYY_MMDD`, and `YYYYMM_DD` normalize to `YYYYMMDD` anywhere in a filename stem or directory name. The date can touch letters but cannot be part of a longer digit run. For example, `A2025_07_14_B.MD` becomes `A20250714_B.MD`. Invalid calendar dates are left unchanged with a warning. File extensions are preserved.
+`YYYY_MM_DD`, `YYYY_MMDD`, and `YYYYMM_DD` also normalize in place: `A2025_07_14_B.MD` becomes `A20250714_B.MD`. Date tokens can touch letters but cannot be part of a longer digit run. Invalid dates and dates before `2005-01-01` are left unchanged with a warning. A short date cannot start inside an earlier four-digit-year date candidate or at the two-digit counter following a valid clock. Preview first: a numeric identifier that looks like a valid date can be renamed.
 
 Dotted dates follow the same rules by default: `YYYY.M.D`, `YYYY.MM.D`, `YYYY.M.DD`, and `YYYY.MM.DD`.
 For example, `2023.12.2_婚礼` becomes `20231202_婚礼` and `PHOTO_2023.1.2.ORIGINAL.jpg` becomes `PHOTO_20230102.ORIGINAL.jpg`.
@@ -309,7 +309,7 @@ Add `-ConvertUnixMilliseconds` to convert runs of exactly 13 ASCII digits to UTC
 
 If a collision occurs, `-OnCollision Stop` stops the entire batch before applying any renames. Use `-OnCollision SuffixByNumber` to resolve collisions during planning. The first item gets the normalized name if it is free; other items take the next available `_2`, `_3`, and so on. The suffix goes before a file's final extension or at the end of a directory name. It does not preserve milliseconds. Within each group, items with converted Unix timestamps sort by their first converted timestamp, earliest first; the original path in ordinal order breaks ties and orders items without converted timestamps.
 
-The allocator compares names case-insensitively within each directory. It skips occupied names and names reserved by other planned renames. `-WhatIf` shows the names an apply run would use against the same unchanged tree. Renames do not overwrite existing items or change file contents. A repeat run leaves already normalized names and their suffixes unchanged. See the [worked timestamp-collision example](./PLAYGROUND.read.md#image-filenames-resolve-same-second-timestamp-collisions).
+The allocator compares names case-insensitively within each directory. It skips occupied and reserved names, as well as suffixes that would create a new date to normalize. `-WhatIf` shows the names an apply run would use against the same unchanged tree. Renames do not overwrite existing items or change file contents. A repeat run leaves already normalized names and their suffixes unchanged. See the [worked timestamp-collision example](./PLAYGROUND.read.md#image-filenames-resolve-same-second-timestamp-collisions).
 
 
 ### Pad numeric prefixes

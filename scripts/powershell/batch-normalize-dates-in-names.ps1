@@ -5,7 +5,7 @@
 # 26-0802-project-topic.md -> 20260802-project-topic.md
 # 25-0330_Video.md -> 20250330_Video.md
 # 25-0714 -> 20250714
-# 25_0714.md -> 20250714.md
+# gee_25_0714.md -> gee_20250714.md
 # A2025_07_14_B.md -> A20250714_B.md
 # PHOTO_2023.1.2.jpg -> PHOTO_20230102.jpg
 # QQ_20141227204205AbC.jpg -> QQ_20141227_204205_AbC.jpg
@@ -65,41 +65,16 @@ try {
   [Console]::InputEncoding  = [System.Text.Encoding]::UTF8
   [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-  function Convert-LeadingDateString {
-    param(
-      [Parameter(Mandatory = $true)]
-      [string]$Name,
-
-      [Parameter(Mandatory = $true)]
-      [int]$Century
-    )
-
-    $match = [regex]::Match($Name, '^(?<year>\d{2})[-_](?<month>\d{2})(?<day>\d{2})(?<rest>(?:[-_].+|\..+)?)$')
-    if (!$match.Success) {
-      return $Name
-    }
-
-    $year = [long]$Century + [int]$match.Groups["year"].Value
-    $compact = "{0:D4}{1}{2}" -f $year, $match.Groups["month"].Value, $match.Groups["day"].Value
-    if (!(ConvertTo-SupportedNameDate $compact 'yyyyMMdd')) {
-      Write-Warning "Invalid date '$compact' in '$Name' (minimum $minimumNameDateText); leaving it unchanged."
-      return $Name
-    }
-
-    return $compact + $match.Groups["rest"].Value
-  }
-
   function Test-NameLetter([string]$Text, [int]$Index) {
     if ($Index -lt 0 -or $Index -ge $Text.Length) { return $false }
     return (Get-FileDateCharacterCategory $Text $Index) -match '(Letter|Mark)$'
   }
 
   function Convert-DateName {
+    [CmdletBinding()]
     param([string]$Name, [string]$Extension, [int]$Century, $UtcCutoff, $ConvertedTimestamps)
 
-    # Keep the original leading-date rule (including its handling of dot suffixes).
-    $normalized = Convert-LeadingDateString -Name $Name -Century $Century
-    $stem = $normalized.Substring(0, $normalized.Length - $Extension.Length)
+    $stem = $Name.Substring(0, $Name.Length - $Extension.Length)
     $culture = [Globalization.CultureInfo]::InvariantCulture
     $chineseMonth = [regex]'(?<![0-9])[0-9]{4}\u5E74[0-9]{1,2}\u6708(?=$|[^0-9]|[0-9]{4}\u5E74)'
     $chineseResult = [Text.StringBuilder]::new()
@@ -117,39 +92,7 @@ try {
     }
     $stem = $chineseResult.Append($stem, $chineseEnd, $stem.Length - $chineseEnd).ToString()
 
-    # A normalized clock followed by a counter can also look like YYYYMM_DD.
-    $clockStarts = @{}
-    if ($stem -match '[0-9]{8}_[0-9]{6}_[0-9]{2}') {
-      foreach ($token in Get-FileDateTokens $stem) {
-        if ($token.Value.HasTime) { $clockStarts[$token.Match.Index + 9] = $true }
-      }
-    }
-
-    # An invalid candidate must not consume the start of an overlapping valid date.
-    $calendar = [regex]'(?<![0-9])(?:[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}|[0-9]{4}_[0-9]{2}_?[0-9]{2}|[0-9]{6}_?[0-9]{2})(?![0-9])'
-    $result = [Text.StringBuilder]::new()
-    $end = 0
-    for ($candidate = $calendar.Match($stem); $candidate.Success; $candidate = $calendar.Match($stem, $next)) {
-      if ($clockStarts.ContainsKey($candidate.Index)) {
-        $next = $candidate.Index + 6
-        continue
-      }
-      $date = if ($candidate.Value.Contains('.')) {
-        ConvertTo-SupportedNameDate $candidate.Value 'yyyy.M.d'
-      } else {
-        ConvertTo-SupportedNameDate $candidate.Value.Replace('_', '') 'yyyyMMdd'
-      }
-      if (!$date) {
-        Write-Warning "Invalid date '$($candidate.Value)' in '$Name' (minimum $minimumNameDateText), skipping."
-        $next = $candidate.Index + 1
-        continue
-      }
-      $null = $result.Append($stem, $end, $candidate.Index - $end).Append($date.ToString('yyyyMMdd', $culture))
-      $end = $next = $candidate.Index + $candidate.Length
-    }
-    $stem = $result.Append($stem, $end, $stem.Length - $end).ToString()
-
-    # Compact yyyyMMddHHmmss, optionally followed by milliseconds; letters on either side get a separator.
+    # Normalize timestamps before scanning calendar dates so their clocks and counters are protected.
     $compactSource = $stem
     $stem = [regex]::Replace($stem, '(?<![0-9])(?<date>[0-9]{8})(?<time>[0-9]{6})(?<ms>[0-9]{3})?(?![0-9])', {
       param($match)
@@ -184,7 +127,62 @@ try {
         return $date.ToString('yyyyMMdd_HHmmss', $culture)
       })
     }
-    return $stem + $Extension
+
+    # A normalized clock followed by a counter can also look like YYYYMM_DD.
+    $clockStarts = @{}
+    if ($stem -match '[0-9]{8}_[0-9]{6}_[0-9]{2}') {
+      foreach ($token in Get-FileDateTokens $stem) {
+        if ($token.Value.HasTime) { $clockStarts[$token.Match.Index + 9] = $true }
+      }
+    }
+
+    $calendar = [regex]'(?<![0-9])(?:[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}|[0-9]{4}_[0-9]{2}_?[0-9]{2}|[0-9]{6}_?[0-9]{2}|(?<year>[0-9]{2})[-_](?<monthDay>[0-9]{4}))(?![0-9])'
+    $followingClock = [regex]'\G_(?<time>[0-9]{6})_[0-9]{2}'
+    $result = [Text.StringBuilder]::new()
+    $end = 0
+    $shortYearProtectedUntil = 0
+    for ($candidate = $calendar.Match($stem); $candidate.Success; $candidate = $calendar.Match($stem, $next)) {
+      $candidateEnd = $candidate.Index + $candidate.Length
+      if ($clockStarts.ContainsKey($candidate.Index)) {
+        $next = $candidateEnd
+        continue
+      }
+      $shortYear = $candidate.Groups['year']
+      if ($shortYear.Success -and ($candidate.Index -lt $shortYearProtectedUntil -or
+          !(Test-NameDateDigitBoundaries $stem $candidate))) {
+        $next = $candidate.Index + 1
+        continue
+      }
+      $dateText = $candidate.Value
+      $date = if ($shortYear.Success) {
+        $year = [long]$Century + [int]$shortYear.Value
+        $dateText = '{0:D4}{1}' -f $year, $candidate.Groups['monthDay'].Value
+        ConvertTo-SupportedNameDate $dateText 'yyyyMMdd'
+      } elseif ($dateText.Contains('.')) {
+        ConvertTo-SupportedNameDate $dateText 'yyyy.M.d'
+      } else {
+        ConvertTo-SupportedNameDate $dateText.Replace('_', '') 'yyyyMMdd'
+      }
+      if (!$date) {
+        Write-Warning "Invalid date '$dateText' in '$Name' (minimum $minimumNameDateText), skipping."
+        # Still look for overlapping four-digit dates, but do not reuse their fields as short years.
+        if (!$shortYear.Success) { $shortYearProtectedUntil = [Math]::Max($shortYearProtectedUntil, $candidateEnd) }
+        $next = $candidate.Index + 1
+        continue
+      }
+      $compact = $date.ToString('yyyyMMdd', $culture)
+      $null = $result.Append($stem, $end, $candidate.Index - $end).Append($compact)
+      $end = $next = $candidateEnd
+      if ($compact -cne $candidate.Value) {
+        # A separated calendar date can become the date portion of a normalized clock.
+        $clock = $followingClock.Match($stem, $next)
+        if ($clock.Success -and (Test-NameDateDigitBoundaries $stem $candidate) -and
+            (ConvertTo-SupportedNameDate ($compact + $clock.Groups['time'].Value) 'yyyyMMddHHmmss')) {
+          $clockStarts[$next + 1] = $true
+        }
+      }
+    }
+    return $result.Append($stem, $end, $stem.Length - $end).ToString() + $Extension
   }
 
   if (!(Test-Path -LiteralPath $Path -PathType Container)) {
@@ -236,7 +234,12 @@ try {
     return
   }
 
-  if ($OnCollision -eq 'SuffixByNumber') { Set-NumericRenameSuffixes $renamePlan }
+  if ($OnCollision -eq 'SuffixByNumber') {
+    Set-NumericRenameSuffixes $renamePlan -SkipName {
+      param($Name, $Extension)
+      $Name -cne (Convert-DateName -Name $Name -Extension $Extension -Century $Century -UtcCutoff $utcCutoff -WarningAction SilentlyContinue)
+    }
+  }
   $collisions = @(Get-RenameCollisionGroups $renamePlan)
 
   if ($collisions.Count -gt 0) {

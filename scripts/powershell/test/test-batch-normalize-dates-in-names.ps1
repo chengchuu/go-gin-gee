@@ -105,7 +105,7 @@ try {
   Assert-DirectoryHasName -Directory $testRoot -Name "20250717.md"
   Assert-DirectoryHasName -Directory $testRoot -Name "20250718-project.md"
   Assert-DirectoryHasName -Directory $testRoot -Name "20250719_Project.md"
-  Assert-DirectoryHasName -Directory $testRoot -Name "25-0720topic.md"
+  Assert-DirectoryHasName -Directory $testRoot -Name "20250720topic.md"
   Assert-DirectoryHasName -Directory $childDir -Name "25-0105-child-note.md"
   Assert-DirectoryDoesNotHaveName -Directory $testRoot -Name "26-0802-project-topic.md"
   Assert-DirectoryDoesNotHaveName -Directory $testRoot -Name "25-0330_Video.md"
@@ -138,14 +138,23 @@ try {
   Assert-DirectoryDoesNotHaveName -Directory $testRoot -Name "22_1225"
 
   New-Item -ItemType Directory -Path $collisionRoot | Out-Null
-  New-Item -ItemType File -Path (Join-Path $collisionRoot "25-0721.md") | Out-Null
-  New-Item -ItemType File -Path (Join-Path $collisionRoot "25_0721.md") | Out-Null
+  foreach ($name in 'gee-25-0721.md', 'gee-25_0721.md') {
+    [IO.File]::WriteAllText((Join-Path $collisionRoot $name), $name)
+  }
 
   Assert-Collision @('-Path', $collisionRoot)
 
-  Assert-DirectoryHasName -Directory $collisionRoot -Name "25-0721.md"
-  Assert-DirectoryHasName -Directory $collisionRoot -Name "25_0721.md"
-  Assert-DirectoryDoesNotHaveName -Directory $collisionRoot -Name "20250721.md"
+  Assert-DirectoryHasName $collisionRoot 'gee-25-0721.md'
+  Assert-DirectoryHasName $collisionRoot 'gee-25_0721.md'
+  Assert-DirectoryDoesNotHaveName $collisionRoot 'gee-20250721.md'
+  $occupiedTarget = [IO.Directory]::CreateDirectory((Join-Path $collisionRoot 'gee-20250721.md'))
+  & $scriptPath -Path $collisionRoot -OnCollision SuffixByNumber
+  if (!$occupiedTarget.Exists -or
+      [IO.File]::ReadAllText((Join-Path $collisionRoot 'gee-20250721_2.md')) -cne 'gee-25-0721.md' -or
+      [IO.File]::ReadAllText((Join-Path $collisionRoot 'gee-20250721_3.md')) -cne 'gee-25_0721.md') {
+    throw 'Non-leading date collision did not preserve the existing directory and both sources.'
+  }
+  Assert-NoDateRename @{ Path = $collisionRoot; OnCollision = 'SuffixByNumber' } 'file'
 
   . (Join-Path $PSScriptRoot "rename-test-helpers.ps1")
   $media = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'media'))
@@ -172,7 +181,28 @@ try {
   $calendar = New-Item -ItemType Directory -Path (Join-Path $testRoot 'calendar')
   $chineseYear = [char]0x5E74
   $chineseMonth = [char]0x6708
+  $digit = [char]::ConvertFromUtf32(0x1D7D8)
   $calendarCases = [ordered]@{
+    '26-0721.md' = '20260721.md'
+    '26_0722.MD' = '20260722.MD'
+    'gee-26-0721.md' = 'gee-20260721.md'
+    'gee_26_0721.MD' = 'gee_20260721.MD'
+    'go-gin-gee-startup-26-0705.sh' = 'go-gin-gee-startup-20260705.sh'
+    'ready-20260721.md' = 'ready-20260721.md'
+    'A26-0721B_24_0229-C.tar.gz' = 'A20260721B_20240229-C.tar.gz'
+    'A_202507_14_0721.JPG' = 'A_20250714_0721.JPG'
+    'A_26-2025_0714.JPG' = 'A_26-20250714.JPG'
+    'A_26_0721_201405_10.JPG' = 'A_20260721_201405_10.JPG'
+    'clock_20260721_201405_10_0721.JPG' = 'clock_20260721_201405_10_0721.JPG'
+    'short_26_0721_201405_10_0721.JPG' = 'short_20260721_201405_10_0721.JPG'
+    'long_2026_0721_201405_10-26-0721.JPG' = 'long_20260721_201405_10-20260721.JPG'
+    'bad_2023_02_29_0721_to_26-0721.md' = 'bad_2023_02_29_0721_to_20260721.md'
+    'bad_2023.2.29-0721.md' = 'bad_2023.2.29-0721.md'
+    'old_2004_12_31_0721.md' = 'old_2004_12_31_0721.md'
+    'A_26-0230_to_04_1231.md' = 'A_26-0230_to_04_1231.md'
+    'A_126-0721_26_07210.md' = 'A_126-0721_26_07210.md'
+    "A${digit}26-0721_to_26_0721${digit}.md" = "A${digit}26-0721_to_26_0721${digit}.md"
+    'A.26-0721' = 'A.26-0721'
     'PHOTO_2023.1.2.jpg' = 'PHOTO_20230102.jpg'
     '2023.12.2-clip.MOV' = '20231202-clip.MOV'
     'A2023.1.22B_2024.2.29.jpg' = 'A20230122B_20240229.jpg'
@@ -203,8 +233,12 @@ try {
     ("2025${chineseYear}0${chineseMonth}_topic.md") = "2025${chineseYear}0${chineseMonth}_topic.md"
   }
   foreach ($name in $calendarCases.Keys) { [IO.File]::WriteAllText((Join-Path $calendar.FullName $name), $name) }
+  $changes = @($calendarCases.Keys | Where-Object { $_ -cne $calendarCases[$_] })
+  Assert-RenamePreview -Arguments @($scriptPath, '-Path', $calendar.FullName) `
+    -OriginalNames $changes -FinalNames @($changes | ForEach-Object { $calendarCases[$_] })
+  foreach ($name in $changes) { Assert-DirectoryHasName $calendar.FullName $name }
   $calendarWarnings = & $scriptPath -Path $calendar.FullName 3>&1
-  foreach ($invalid in '2004.12.31','2023.2.29','2023.13.1','2023.4.31') {
+  foreach ($invalid in '2004.12.31','2023.2.29','2023.13.1','2023.4.31','20260230') {
     if (!"$calendarWarnings".Contains("Invalid date '$invalid'")) { throw "Missing warning for $invalid" }
   }
   $invalidThirteen = "2025${chineseYear}13${chineseMonth}"
@@ -217,14 +251,16 @@ try {
   foreach ($name in $calendarCases.Keys) {
     if ([IO.File]::ReadAllText((Join-Path $calendar.FullName $calendarCases[$name])) -cne $name) { throw "Wrong result for $name" }
   }
+  Assert-NoDateRename @{ Path = $calendar.FullName } 'file'
   $boundary = Join-Path $testRoot 'boundary'
   $null = [IO.Directory]::CreateDirectory((Join-Path $boundary '2004_12_31'))
   $null = [IO.Directory]::CreateDirectory((Join-Path $boundary '2005_01_01'))
   [IO.File]::WriteAllText((Join-Path $boundary '04-1231.txt'), 'old')
   [IO.File]::WriteAllText((Join-Path $boundary '05_0101.txt'), 'boundary')
+  $null = [IO.Directory]::CreateDirectory((Join-Path $boundary 'archive-05_0101'))
   $params = @{Path=$boundary; TargetType='All'; Century=1900}
   $log = (& $scriptPath @params -WhatIf 6>&1 3>&1) -join ' '
-  if ($log -notmatch 'Would rename 1 item' -or $log -notmatch '19050101') { throw $log }
+  if ($log -notmatch 'Would rename 1 item' -or $log -notmatch "Invalid date '19050101' in 'archive-05_0101'") { throw $log }
   Assert-DirectoryHasName $boundary '2005_01_01'
   & $scriptPath @params
   Assert-DirectoryHasName $boundary '20050101'
@@ -236,6 +272,10 @@ try {
   & $scriptPath -Path $boundary -Century 2000
   Assert-DirectoryHasName $boundary '20050101.txt'
   Assert-DirectoryHasName $boundary '04-1231.txt'
+  Assert-DirectoryHasName $boundary 'archive-05_0101'
+  & $scriptPath -Path $boundary -TargetType Directory -Century 2100
+  Assert-DirectoryHasName $boundary 'archive-21050101'
+  Assert-NoDateRename @{ Path = $boundary; TargetType = 'Directory'; Century = 2100 } 'directory'
 
   $chineseCases = [ordered]@{
     ("2025${chineseYear}07${chineseMonth}_topic") = '202507_topic'
@@ -339,6 +379,9 @@ try {
   foreach ($name in $timestampCases.Keys) { [IO.File]::WriteAllText((Join-Path $timestamps.FullName $name), $name) }
   & $scriptPath -Path $timestamps.FullName
   foreach ($name in $timestampCases.Keys) { Assert-DirectoryHasName $timestamps.FullName $name }
+  $unixWithCounter = 'unix_1600000000000_10_0721.JPG'
+  [IO.File]::WriteAllText((Join-Path $timestamps.FullName $unixWithCounter), $unixWithCounter)
+  $timestampCases[$unixWithCounter] = 'unix_20200913_122640_10_0721.JPG'
   & {
     function Get-Date { $midnight.AddHours(12).UtcDateTime }
     & $scriptPath -Path $timestamps.FullName -ConvertUnixMilliseconds -OnCollision SuffixByNumber -WhatIf
@@ -348,8 +391,7 @@ try {
       throw 'Expected warnings for midnight, earlier today, and a future date'
     }
     if ("$timestampWarnings" -notlike '*predates the supported range*') { throw 'Missing pre-2005 timestamp warning' }
-    # Converted timestamp names must stay unchanged on a subsequent run.
-    & $scriptPath -Path $timestamps.FullName -ConvertUnixMilliseconds
+    Assert-NoDateRename @{ Path = $timestamps.FullName; ConvertUnixMilliseconds = $true } 'file'
   }
   foreach ($name in $timestampCases.Keys) {
     if ([IO.File]::ReadAllText((Join-Path $timestamps.FullName $timestampCases[$name])) -cne $name) { throw "Wrong result for $name" }
@@ -358,10 +400,10 @@ try {
   $compact = New-Item -ItemType Directory -Path (Join-Path $testRoot 'compact-timestamps')
   $shot = [string][char]0x622A + [char]0x56FE
   $picture = [string][char]0x56FE + [char]0x7247
-  $digit = [char]::ConvertFromUtf32(0x1D7D8)
   $letter = [char]::ConvertFromUtf32(0x20000)
   $compactCases = [ordered]@{
     'IMG20141227204205_01.JPG' = 'IMG_20141227_204205_01.JPG'
+    'compact_20260721201405_10_0721.JPG' = 'compact_20260721_201405_10_0721.JPG'
     'photo_20141227_204205_01_2024.2.29.jpg' = 'photo_20141227_204205_01_20240229.jpg'
     '120141227_204205_01.md' = '120141227_20420501.md'
     "${digit}20141227204205.jpg" = "${digit}20141227204205.jpg"
@@ -423,6 +465,22 @@ try {
     if ([IO.File]::ReadAllText((Join-Path $occupied.FullName $pair[0])) -cne $pair[1]) { throw "Occupied-target case lost $($pair[1])" }
   }
   if (!(Test-Path -LiteralPath (Join-Path $occupied.FullName 'A_20200913_122640_2.md') -PathType Container)) { throw 'Occupied suffix directory changed.' }
+
+  $suffixDates = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'suffix-dates'))
+  $suffixDateSource = 'gee-26-0721-202607.md'
+  [IO.File]::WriteAllText((Join-Path $suffixDates.FullName $suffixDateSource), 'source')
+  [IO.File]::WriteAllText((Join-Path $suffixDates.FullName 'gee-20260721-202607.md'), 'occupied')
+  foreach ($number in 2..9) {
+    [IO.File]::WriteAllText((Join-Path $suffixDates.FullName "gee-20260721-202607_$number.md"), 'occupied')
+  }
+  $suffixDateTarget = 'gee-20260721-202607_32.md'
+  Assert-RenamePreview -Arguments @($scriptPath, '-Path', $suffixDates.FullName, '-OnCollision', 'SuffixByNumber') `
+    -OriginalNames $suffixDateSource -FinalNames $suffixDateTarget
+  & $scriptPath -Path $suffixDates.FullName -OnCollision SuffixByNumber
+  if ([IO.File]::ReadAllText((Join-Path $suffixDates.FullName $suffixDateTarget)) -cne 'source') {
+    throw 'Date collision suffix did not preserve the source contents.'
+  }
+  Assert-NoDateRename @{ Path = $suffixDates.FullName; OnCollision = 'SuffixByNumber' } 'file'
 
   $recursive = [IO.Directory]::CreateDirectory((Join-Path $testRoot 'recursive-suffixes'))
   $early = [IO.Directory]::CreateDirectory((Join-Path $recursive.FullName 'Album_1756398389206.v1'))

@@ -1,6 +1,6 @@
 . (Join-Path $PSScriptRoot 'directory-index.ps1')
 
-function Set-NumericRenameSuffixes($Entries, [switch]$OrdinalSourceOrder) {
+function Set-NumericRenameSuffixes($Entries, [switch]$OrdinalSourceOrder, [scriptblock]$SkipName) {
   $culture = [Globalization.CultureInfo]::InvariantCulture
   foreach ($parent in (Group-DateParents $Entries).GetEnumerator()) {
     $directory = New-DateDirectoryIndex $parent.Key -CaseInsensitive
@@ -29,7 +29,8 @@ function Set-NumericRenameSuffixes($Entries, [switch]$OrdinalSourceOrder) {
           $name = $stem + '_' + $number.ToString($culture) + $entry.Extension
           $number++
           $key = Get-DateTargetKey $directory $name
-        } while ($reserved.Contains($key) -or (Find-DateTarget $directory $name))
+        } while ($reserved.Contains($key) -or (Find-DateTarget $directory $name) -or
+            ($SkipName -and (& $SkipName $name $entry.Extension)))
         $null = $reserved.Add($key)
         $entry.NewName = $name
         $entry.TargetPath = [IO.Path]::Combine($entry.ParentPath, $name)
